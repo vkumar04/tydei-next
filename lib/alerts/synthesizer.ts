@@ -125,6 +125,7 @@ export interface SynthInput {
   paymentSchedules?: SynthPaymentSchedule[]
   bundles?: SynthBundle[]
   existingAlerts: SynthExistingAlert[]
+  expiringWindowDays?: number
   tierBasisUnavailableContractIds?: ReadonlySet<string>
   invoiceFindings?: SynthInvoiceFinding[]
 }
@@ -329,7 +330,7 @@ function synthExpiringContract(input: SynthInput, now: Date): {
   for (const c of input.contracts) {
     if (!isContractInForce(c, now)) continue
     const days = daysBetween(c.expirationDate, now)
-    if (!isWithinExpiringWindow(days)) continue
+    if (!isWithinExpiringWindow(days, input.expiringWindowDays)) continue
 
     const dedupeKey = dedupeKeyFor("expiring_contract", c.id)
     keepKeys.add(dedupeKey)

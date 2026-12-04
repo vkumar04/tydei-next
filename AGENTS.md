@@ -312,8 +312,23 @@ never the test.
 
   Stored status is advanced by `expireContracts()`
   (`lib/contracts/expire-contracts.ts`), which runs at the start of
-  `/api/cron/synthesize-alerts`. Guarded by
+  `/api/cron/synthesize-alerts`. It only moves forward (active → expiring →
+  expired) and never sets a stored `expiring` contract back to `active`;
+  in memory and in `effectiveStatusWhere("expiring")` a stored `expiring`
+  contract stays expiring until it lapses, whatever its days left. Guarded by
   `contract-stored-status-scanner.test.ts`.
+  - **Expiring windows are per surface** (all in `lifecycle-status.ts`, no
+    bare literals: `expiring-window-literal-scanner.test.ts`): the lifecycle
+    buckets and the dashboard use `CONTRACT_EXPIRING_WINDOW_DAYS` (90); the
+    facility contracts hero's "expiring soon" uses
+    `CONTRACTS_HERO_EXPIRING_WINDOW_DAYS` (30); the Compare tab's badge is
+    `isCompareExpiringSoon` (0 < days < 180,
+    `COMPARE_EXPIRING_SOON_WINDOW_DAYS`); the facility `expiring_contract`
+    alert window follows the facility members' saved settings
+    (`resolveExpiringWindowDays`, `lib/alerts/expiring-window.ts`: the
+    largest of their `expirationAlertDays` and reminder days; 90 when no member has settings).
+    Renewal reminders offer 180, 90, 60 and 30 days (default 180 / 90 / 30),
+    and the facility settings keep the urgent `expirationAlertDays` field.
 - **Canonical reducers.** Every business metric — rebates earned/collected,
   COG in-term-scope spend, vendor compliance, market share, per-supply rebate
   attribution, CPT reimbursement backfill — has exactly ONE helper that owns
@@ -780,19 +795,18 @@ never the test.
   pays more. Do not pick
   a next tier by hand (`rebate-optimizer-open-period.test.ts` compares
   the surfaces). Renewal risk does not read that
-  period-to-date figure: its utilization input is the last closed
-  evaluation period's (`lastClosed` on the projection, which carries that
-  period's paid `share`), measured payable over payable ceiling
-  (`closedPeriodUtilization`), and it is omitted (the other weights
-  renormalized) when no period has closed or that period had nothing
-  payable — no ladder ceiling, or matched spend that was all carve-out.
+  period-to-date figure: its utilization input is lifetime earned rebates
+  (`sumEarnedRebatesLifetime`) over annual value × the top tier's rate of
+  the first spend-dollar ladder (`lifetimeRebateUtilizationPct`), capped at
+  100, and 50 when that ceiling is unknown or the top tier is not
+  `percent_of_spend`.
   Renewal risk has one reducer and one loader,
   `calculateRenewalRisk` / `loadContractRenewalRisk`
   (`lib/contracts/renewal-risk.ts`), used by the contract detail page, the
   facility analytics action and the vendor renewal batch, so a contract
   scores the same everywhere (`renewal-risk-surface-parity.test.ts`). Its
-  other inputs: days to expiration, the stored compliance rate (omitted
-  when null), the mean absolute variance of the latest 50 invoice lines from
+  other inputs: days to expiration, the stored compliance rate (50 when
+  null), the mean absolute variance of the latest 50 invoice lines from
   the contract's vendors at its participating facilities, and the count of
   unread facility-portal alerts on the contract at those facilities.
   On the vendor surfaces (the renewal batch and the vendor side of
@@ -801,14 +815,12 @@ never the test.
   on a grouped contract the vendor score may differ from the facility
   score, which reads every vendor on the contract. The vendor batch takes at
   most 200 contract ids (`vendorRenewalRiskBatchInputSchema`). Compliance
-  and utilization are clamped to 0..100. Responsiveness has no data source
-  and was retired; the remaining weights (days 0.2, compliance 0.25,
-  variance 0.2, utilization 0.1, issues 0.1) are renormalized over the
-  inputs present. The level cutoffs are the legacy 30 / 60 rescaled for the
-  retired input, which used to contribute a fixed 8-hour score (33.3 × 0.15
-  = 5 points): medium from (30 − 5) ÷ 0.85 ≈ 29.4, high from (60 − 5) ÷ 0.85
-  ≈ 64.7 (`RENEWAL_RISK_MEDIUM_AT`, `RENEWAL_RISK_HIGH_AT`). A contract with
-  every input present lands at the level the old formula gave it.
+  and utilization are clamped to 0..100. The score is the fixed six-factor
+  weighted sum (days 0.2, compliance 0.25, variance 0.2, responsiveness
+  0.15, utilization 0.1, issues 0.1), with no renormalization.
+  Responsiveness has no data source and uses a fixed 8-hour response time
+  (33.3 × 0.15 = 5 points). Levels: medium from 30, high from 60
+  (`RENEWAL_RISK_MEDIUM_AT`, `RENEWAL_RISK_HIGH_AT`).
 - **Outstanding is earned minus collected.** Every outstanding / uncollected
   number goes through `lib/contracts/rebate-outstanding.ts`
   (`sumOutstandingRebates`, `rebateOutstanding`; for ledger rows
@@ -825,10 +837,17 @@ never the test.
   (`isPeriodSubtotal`) with the month rows, so read `totals` — never sum
   `rows`.
 - **A collection rate is collected ÷ earned on the same rebate rows.** The
-  dashboard's `rebateCollectionRateYTD` divides
+  dashboard's rebates card shows lifetime figures: earned is
+  `sumEarnedRebatesLifetime`, and `rebateCollectionRateLifetime` divides the
+  collections against those same ended rows
+  (`totalRebatesCollectedOnEarnedLifetime`) by it, so the rate never exceeds
+  100%. `rebateCollectionRateYTD` (digest emails, AI tools) divides
   `sumCollectedOnRebatesEarnedInWindow` (`lib/contracts/rebate-collected-filter.ts`:
   collections against rows whose pay period ended in the window) by
-  `sumEarnedRebatesInWindow`; both use `isRebateEarnedInWindow`. Cash received
+  `sumEarnedRebatesInWindow`; both use `isRebateEarnedInWindow`. The
+  dashboard's rebate yield is rebates earned YTD over on-contract spend YTD
+  (`facilityRebateYield`, `lib/dashboard/rebate-yield.ts`), both on the
+  Jan 1 – today window. Cash received
   in the window (`sumCollectedRebatesInWindow`, `totalRebatesCollectedYTD`) is
   a separate figure — a prior-year rebate paid this year belongs to it and
   never to the rate. Components display the server rate; they do not divide
@@ -850,36 +869,21 @@ never the test.
     is primary (`reportVendorFilterScope`, `lib/reports/vendor-filter-scope.ts`)
     and scopes contracts and rebates to those contracts, and COG to that
     vendor's rows plus rows on those contracts (`cogWhere`).
-    - **One contract scope for report rebates.** The per-type tabs, the
-      Overview's rebate total and the By Rebate Type tab
-      (`getRebateBreakdownByType`, bucketed by
-      `bucketRebatesByTypeInWindow` on the same window from
-      `reportEarnedWindow`) read rebates of `reportContractWhere(facilityId)`
-      (`lib/reports/report-contract-scope.ts`): contracts the facility owns
-      (`contract.facilityId`), engine-eligible status, and a report contract
-      type (`REPORT_CONTRACT_TYPES`; `pricing_only` contracts are on no
-      report). A contract the facility only joins through
-      `contractFacilities` is reported by its owner, a draft contract's
-      rebates are on no report, and `rebate.facilityId` is never the
-      filter. The Overview's contract count, contract value and lifecycle
-      pie read the same contracts, so the pie sums to the count and every
-      rebate in the total comes from a counted contract. Every surface
-      clamps the range with `reportEarnedWindow`, the Overview included
-      (its rebate filter and its reference date), so a range that ends in
-      the future counts nothing past today. So for one range, By Rebate
-      Type's earned and collected equal the sum of the per-type tabs, and
-      the Overview's rebate total equals their earned
-      (`report-rebate-scope-parity.integration.test.ts`, with a shared
-      contract, a draft contract and a future-ending range). Two surfaces
-      outside Reports use a wider scope on purpose and do not match it:
-      the dashboard's rebate KPIs (`lib/dashboard/kpi-summary.ts`: owned or
-      participant contracts, `contractsOwnedByFacility`, and
-      `rebate.facilityId` equal to the session facility) and the
-      dashboard's contract lifecycle (`lib/actions/dashboard/lifecycle.ts`:
-      every owned or participant contract, any status, so drafts and
-      pending contracts appear there and not on the Reports Overview). The
-      vendor By Rebate Type tab (`lib/actions/vendor-reports/by-rebate-type.ts`)
-      is still lifetime and is not on this basis yet.
+    - **Report rebate scope is per surface.** The per-type tabs read
+      contracts the facility owns (`reportContractWhere(facilityId, type)`,
+      `lib/reports/report-contract-scope.ts`, engine-eligible status). The
+      Overview counts and values every contract the facility owns or
+      participates in (`contractsOwnedByFacility`, any status) and totals the
+      session facility's rebate rows (`rebate.facilityId`) on engine-eligible
+      contracts in the range, clamped with `reportEarnedWindow`. The By
+      Rebate Type tab (`getRebateBreakdownByType`) is lifetime and ignores
+      the range: every rebate of `reportRebateContractWhere(facilityId)`
+      (owned or participant, engine-eligible), earned on ended periods,
+      collected as cash (`sumCollectedRebates`). Their totals differ by
+      design. On every surface a draft or pending contract's rebates count
+      nowhere (`report-rebate-scope-per-surface.integration.test.ts`).
+      Reports open on the last 3 months (`REPORTS_DEFAULT_RANGE_MONTHS`);
+      the rebate PDF defaults to the current quarter.
 - **Engine accrual rows are locked.** A `Rebate` row whose `notes` starts with
   one of `AUTO_ACCRUAL_PREFIXES` belongs to the accrual engine: test with
   `isEngineAccrualNotes`, refuse delete and earned-amount edits, and keep the

@@ -2,12 +2,7 @@ import {
   AUTO_ACCRUAL_PREFIXES,
   isEngineAccrualNotes,
 } from "@/lib/contracts/recompute/auto-accrual-prefixes"
-import {
-  isRebateEarnedInWindow,
-  sumEarnedRebatesInWindow,
-} from "@/lib/contracts/rebate-earned-filter"
-import { sumCollectedOnRebatesEarnedInWindow } from "@/lib/contracts/rebate-collected-filter"
-import { sumOutstandingRebates } from "@/lib/contracts/rebate-outstanding"
+import { isRebateEarnedInWindow } from "@/lib/contracts/rebate-earned-filter"
 
 type EnginePrefix = (typeof AUTO_ACCRUAL_PREFIXES)[number]
 
@@ -113,41 +108,6 @@ export function bucketRebatesByType(
       rowCount: b.rowCount,
       contractCount: b.contracts.size,
       inferred: b.inferred,
-    })
-  }
-  result.sort((a, b) => b.earned - a.earned)
-  return result
-}
-
-export interface RebateTypeWindowBucket extends RebateTypeBucket {
-  outstanding: number
-}
-
-export function bucketRebatesByTypeInWindow(
-  rebates: readonly RebateRowForBucket[],
-  termTypeById: Map<string, string>,
-  rangeStart: Date,
-  asOf: Date,
-): RebateTypeWindowBucket[] {
-  const groups = new Map<string, { rows: RebateRowForBucket[]; inferred: boolean }>()
-  for (const r of rebates) {
-    if (!isRebateEarnedInWindow(r, rangeStart, asOf)) continue
-    const { termType, inferred } = rebateRowTermType(r.notes, termTypeById)
-    const group = groups.get(termType) ?? { rows: [], inferred: false }
-    group.rows.push(r)
-    if (inferred) group.inferred = true
-    groups.set(termType, group)
-  }
-  const result: RebateTypeWindowBucket[] = []
-  for (const [termType, g] of groups.entries()) {
-    result.push({
-      termType,
-      earned: sumEarnedRebatesInWindow(g.rows, rangeStart, asOf),
-      collected: sumCollectedOnRebatesEarnedInWindow(g.rows, rangeStart, asOf),
-      outstanding: sumOutstandingRebates(g.rows, asOf),
-      rowCount: g.rows.length,
-      contractCount: new Set(g.rows.map((r) => r.contractId)).size,
-      inferred: g.inferred,
     })
   }
   result.sort((a, b) => b.earned - a.earned)

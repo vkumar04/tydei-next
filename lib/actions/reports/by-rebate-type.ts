@@ -2,33 +2,24 @@
 
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
-import { reportContractWhere } from "@/lib/reports/report-contract-scope"
 import { serialize } from "@/lib/serialize"
-import { bucketRebatesByTypeInWindow } from "@/lib/reports/infer-type"
-import { reportEarnedWindow } from "@/lib/reports/report-data-core"
+import { sumCollectedRebates } from "@/lib/contracts/rebate-collected-filter"
+import { bucketRebatesByType } from "@/lib/reports/infer-type"
+import { reportRebateContractWhere } from "@/lib/reports/report-contract-scope"
 
-export type { RebateTypeBucket, RebateTypeWindowBucket } from "@/lib/reports/infer-type"
+export type { RebateTypeBucket } from "@/lib/reports/infer-type"
 
-export async function getRebateBreakdownByType(input: {
-  vendorId?: string
-  dateFrom: string
-  dateTo: string
-}) {
+export async function getRebateBreakdownByType(input?: { vendorId?: string }) {
   try {
     const { facility } = await requireFacility()
 
-    const vendorId = input.vendorId && input.vendorId !== "all" ? input.vendorId : null
+    const vendorId = input?.vendorId && input.vendorId !== "all" ? input.vendorId : null
     const baseWhere = vendorId
-      ? { AND: [reportContractWhere(facility.id), { vendorId }] }
-      : reportContractWhere(facility.id)
-    const { rangeStart, asOf } = reportEarnedWindow(
-      new Date(input.dateFrom),
-      new Date(input.dateTo),
-    )
+      ? { AND: [reportRebateContractWhere(facility.id), { vendorId }] }
+      : reportRebateContractWhere(facility.id)
     const rebates = await prisma.rebate.findMany({
       where: {
         contract: baseWhere,
-        payPeriodEnd: { gte: rangeStart, lte: asOf },
       },
       select: {
         contractId: true,
@@ -46,7 +37,7 @@ export async function getRebateBreakdownByType(input: {
     })
     const termTypeById = new Map(terms.map((t) => [t.id, t.termType]))
 
-    return serialize(bucketRebatesByTypeInWindow(rebates, termTypeById, rangeStart, asOf))
+    return serialize(bucketRebatesByType(rebates, termTypeById, sumCollectedRebates))
   } catch (err) {
     console.error("[getRebateBreakdownByType]", err)
     throw err

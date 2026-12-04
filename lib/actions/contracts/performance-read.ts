@@ -37,15 +37,10 @@ export async function getContractPerformance(contractId: string): Promise<{
     })
     if (!contract) return { utilization: null, renewalRisk: null }
     const asOf = new Date()
-    const { utilization, lastClosedUtilizationPct } = await computeContractUtilization(
-      contract,
-      facility.id,
-      asOf,
-    )
+    const { utilization } = await computeContractUtilization(contract, facility.id, asOf)
     const renewalRisk = await loadContractRenewalRisk(contract, {
       callerFacilityId: facility.id,
       asOf,
-      lastClosedUtilizationPct,
     })
 
     return serialize({ utilization, renewalRisk })

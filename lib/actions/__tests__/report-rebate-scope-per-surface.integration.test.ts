@@ -79,7 +79,7 @@ async function rebate(input: {
   })
 }
 
-describe.skipIf(!hasDb)("report rebate scope: By Rebate Type == overview == per-type tabs", () => {
+describe.skipIf(!hasDb)("report rebate scope per surface (pre-Dec-1 scopes, draft rebates excluded)", () => {
   beforeAll(async () => {
     const caller = await prisma.facility.create({ data: { name: `${tag} caller` } })
     const other = await prisma.facility.create({ data: { name: `${tag} other` } })
@@ -115,7 +115,7 @@ describe.skipIf(!hasDb)("report rebate scope: By Rebate Type == overview == per-
     await prisma.facility.deleteMany({ where: { id: { in: created.facilities } } })
   })
 
-  it("agrees on earned and collected-on-earned for the same range", async () => {
+  it("each surface keeps its own scope: tabs own contracts in range, Overview the facility's rebate rows in range, By Rebate Type lifetime over owned and shared contracts", async () => {
     const tabs = await Promise.all(
       REPORT_CONTRACT_TYPES.map((reportType) => getReportData({ reportType, ...RANGE })),
     )
@@ -128,28 +128,29 @@ describe.skipIf(!hasDb)("report rebate scope: By Rebate Type == overview == per-
       dateTo: d(RANGE.dateTo),
     })
 
-    const byType = await getRebateBreakdownByType(RANGE)
+    const byType = await getRebateBreakdownByType()
     const byTypeEarned = byType.reduce((s, b) => s + b.earned, 0)
     const byTypeCollected = byType.reduce((s, b) => s + b.collected, 0)
 
     expect(tabEarned).toBeCloseTo(1_550, 2)
     expect(tabCollected).toBeCloseTo(700, 2)
-    expect(overview.stats.totalRebates).toBeCloseTo(tabEarned, 2)
-    expect(byTypeEarned).toBeCloseTo(tabEarned, 2)
-    expect(byTypeCollected).toBeCloseTo(tabCollected, 2)
+    expect(overview.stats.totalRebates).toBeCloseTo(1_550 + 700, 2)
+    expect(byTypeEarned).toBeCloseTo(8_250 + 300 + 5_000 + 700, 2)
+    expect(byTypeCollected).toBeCloseTo(400 + 7_000 + 300, 2)
   }, 120_000)
 
-  it("counts and values the same contracts the rebates come from", async () => {
+  it("Overview counts every contract the facility owns or shares, drafts included; their rebates stay out", async () => {
     const overview = await getReportsOverview({
       dateFrom: d(RANGE.dateFrom),
       dateTo: d(RANGE.dateTo),
     })
-    expect(overview.stats.totalContracts).toBe(2)
+    expect(overview.stats.totalContracts).toBe(4)
     const lifecycle = overview.lifecycle
-    expect(lifecycle.active + lifecycle.expiring + lifecycle.expired + lifecycle.other).toBe(2)
+    expect(lifecycle.active + lifecycle.expiring + lifecycle.expired + lifecycle.other).toBe(4)
+    expect(overview.stats.totalRebates).toBeLessThan(9_000)
   }, 60_000)
 
-  it("clamps a range that ends in the future to today on every surface", async () => {
+  it("clamps a range that ends in the future to today on the range surfaces; By Rebate Type counts ended periods only", async () => {
     const now = new Date()
     const pastEnd = new Date(now.getTime() - 3 * 86_400_000).toISOString().slice(0, 10)
     const futureEnd = new Date(now.getTime() + 20 * 86_400_000).toISOString().slice(0, 10)
@@ -169,24 +170,24 @@ describe.skipIf(!hasDb)("report rebate scope: By Rebate Type == overview == per-
       dateFrom: d(range.dateFrom),
       dateTo: d(range.dateTo),
     })
-    const byType = await getRebateBreakdownByType(range)
+    const byType = await getRebateBreakdownByType()
     const byTypeEarned = byType.reduce((s, b) => s + b.earned, 0)
 
     expect(tabEarned).toBeCloseTo(1_590, 2)
-    expect(overview.stats.totalRebates).toBeCloseTo(tabEarned, 2)
-    expect(byTypeEarned).toBeCloseTo(tabEarned, 2)
+    expect(overview.stats.totalRebates).toBeCloseTo(1_590 + 700, 2)
+    expect(byTypeEarned).toBeCloseTo(14_250 + 40, 2)
   }, 120_000)
 
-  it("keeps the same scope under a vendor filter", async () => {
+  it("keeps each surface's scope under a vendor filter", async () => {
     const vendorId = created.vendors[0]
     const overview = await getReportsOverview({
       dateFrom: d(RANGE.dateFrom),
       dateTo: d(RANGE.dateTo),
       vendorId,
     })
-    const byType = await getRebateBreakdownByType({ vendorId, ...RANGE })
+    const byType = await getRebateBreakdownByType({ vendorId })
     const byTypeEarned = byType.reduce((s, b) => s + b.earned, 0)
-    expect(byTypeEarned).toBeCloseTo(1_550, 2)
-    expect(overview.stats.totalRebates).toBeCloseTo(byTypeEarned, 2)
+    expect(byTypeEarned).toBeCloseTo(14_290, 2)
+    expect(overview.stats.totalRebates).toBeCloseTo(2_250, 2)
   }, 60_000)
 })

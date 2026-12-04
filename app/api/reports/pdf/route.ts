@@ -1,4 +1,4 @@
-import { reportYearToDateRange } from "@/lib/reports/date-presets"
+import { reportCurrentQuarterRange } from "@/lib/reports/date-presets"
 import { NextResponse, type NextRequest } from "next/server"
 import { headers } from "next/headers"
 import { getActiveSession } from "@/lib/auth/active-session"
@@ -385,7 +385,7 @@ export async function POST(request: NextRequest) {
         if (facilityId !== userFacilityId) {
           return NextResponse.json({ error: "Forbidden" }, { status: 403 })
         }
-        const range = dateRange ?? reportYearToDateRange()
+        const range = dateRange ?? reportCurrentQuarterRange()
         pdfBytes = await generateRebateReport(facilityId, range)
         filename = `rebate-report-${facilityId}.pdf`
         break

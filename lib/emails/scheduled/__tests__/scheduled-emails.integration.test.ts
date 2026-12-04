@@ -397,7 +397,7 @@ d("scheduled emails (real Postgres)", () => {
     })
     const cAExpiry = (await prisma.contract.findUniqueOrThrow({ where: { id: ids.cA } })).expirationDate
     expect(fa1.filter((r) => r.key.startsWith(`renewal:${ids.cA}:`)).map((r) => r.key).sort()).toEqual(
-      [30, 90].map((t) => `renewal:${ids.cA}:${cAExpiry.toISOString()}:${t}`).sort(),
+      [180, 30, 90].map((t) => `renewal:${ids.cA}:${cAExpiry.toISOString()}:${t}`).sort(),
     )
     expect(fa1.every((r) => r.sentAt !== null)).toBe(true)
   })

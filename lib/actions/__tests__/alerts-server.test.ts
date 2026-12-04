@@ -40,6 +40,7 @@ let contractRows: Array<Record<string, unknown>> = []
 let rebateRows: Array<Record<string, unknown>> = []
 let termSpend = 0
 let renewalAlertSettingsRows: Array<{
+  expirationAlertDays: number
   renewalReminderDaysBefore: number[]
 }> = []
 
@@ -507,7 +508,7 @@ describe("synthesizeAndPersistAlerts", () => {
     expect(logAuditMock).toHaveBeenCalled()
   })
 
-  it("keeps the 90-day expiring window whatever the facility members' reminder settings say", async () => {
+  it("widens the expiring window from facility members' RenewalAlertSettings", async () => {
     const expDate = new Date()
     expDate.setDate(expDate.getDate() + 120)
     contractRows = [
@@ -528,11 +529,12 @@ describe("synthesizeAndPersistAlerts", () => {
     expect(result.created).toBe(0)
 
     renewalAlertSettingsRows = [
-      { renewalReminderDaysBefore: [180, 90, 30] },
+      { expirationAlertDays: 60, renewalReminderDaysBefore: [180, 90, 30] },
     ]
     result = await synthesizeAndPersistAlerts()
-    expect(result.created).toBe(0)
-    expect(alertRows.find((r) => r.alertType === "expiring_contract")).toBeUndefined()
+    expect(result.created).toBe(1)
+    const created = alertRows.find((r) => r.alertType === "expiring_contract")
+    expect(created?.contractId).toBe("c-far")
   })
 
   it("raises one rebate_due alert from uncollected closed-period Rebate rows", async () => {

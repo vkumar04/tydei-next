@@ -6,26 +6,23 @@ import {
   offeredReminderDays,
   validateRenewalAlertSettings,
 } from "../alert-settings"
-import { CONTRACT_EXPIRING_WINDOW_DAYS } from "@/lib/contracts/lifecycle-status"
 
 const baseInput = () => ({
-  renewalReminderDaysBefore: [90, 60, 30],
+  renewalReminderDaysBefore: [180, 90, 30],
+  expirationAlertDays: 60,
   includeUnderperformingContracts: true,
   includeOverperformingContracts: false,
   notifyChannels: ["email", "in_app"] as const,
 })
 
 describe("renewal reminder options", () => {
-  it("offers 30, 60 and 90 days only, all inside the expiring window", () => {
-    expect([...RENEWAL_REMINDER_DAY_OPTIONS]).toEqual([90, 60, 30])
-    for (const d of RENEWAL_REMINDER_DAY_OPTIONS) {
-      expect(d).toBeLessThanOrEqual(CONTRACT_EXPIRING_WINDOW_DAYS)
-    }
-    expect([...DEFAULT_RENEWAL_REMINDER_DAYS]).toEqual([90, 30])
+  it("offers 180, 90, 60 and 30 days and defaults to 180 / 90 / 30", () => {
+    expect([...RENEWAL_REMINDER_DAY_OPTIONS]).toEqual([180, 90, 60, 30])
+    expect([...DEFAULT_RENEWAL_REMINDER_DAYS]).toEqual([180, 90, 30])
   })
 
   it("drops stored values that are no longer offered", () => {
-    expect(offeredReminderDays([180, 90, 30])).toEqual([90, 30])
+    expect(offeredReminderDays([180, 90, 30])).toEqual([180, 90, 30])
     expect(offeredReminderDays([365, 120])).toEqual([])
     expect(offeredReminderDays([30, 60, 30])).toEqual([60, 30])
   })
@@ -34,15 +31,26 @@ describe("renewal reminder options", () => {
 describe("validateRenewalAlertSettings", () => {
   it("accepts a well-formed happy-path input", () => {
     const result = validateRenewalAlertSettings(baseInput())
-    expect(result.renewalReminderDaysBefore).toEqual([90, 60, 30])
+    expect(result.renewalReminderDaysBefore).toEqual([180, 90, 30])
+    expect(result.expirationAlertDays).toBe(60)
     expect(result.includeUnderperformingContracts).toBe(true)
     expect(result.includeOverperformingContracts).toBe(false)
     expect(result.notifyChannels).toEqual(["email", "in_app"])
   })
 
-  it("no longer carries an urgent expiration threshold", () => {
-    const result = validateRenewalAlertSettings({ ...baseInput(), expirationAlertDays: 45 })
-    expect(result).not.toHaveProperty("expirationAlertDays")
+  it("carries the urgent expiration threshold when given and leaves it out when not", () => {
+    expect(validateRenewalAlertSettings({ ...baseInput(), expirationAlertDays: 45 }).expirationAlertDays).toBe(45)
+    const { expirationAlertDays: _omit, ...withoutThreshold } = baseInput()
+    expect(validateRenewalAlertSettings(withoutThreshold)).not.toHaveProperty("expirationAlertDays")
+  })
+
+  it("rejects expirationAlertDays that are not positive integers or above 365", () => {
+    for (const bad of [0, -1, 3.14]) {
+      expect(() => validateRenewalAlertSettings({ ...baseInput(), expirationAlertDays: bad })).toThrow(
+        /positive integer/,
+      )
+    }
+    expect(() => validateRenewalAlertSettings({ ...baseInput(), expirationAlertDays: 400 })).toThrow(/<= 365/)
   })
 
   it("auto-sorts renewalReminderDaysBefore in descending order", () => {
@@ -53,14 +61,14 @@ describe("validateRenewalAlertSettings", () => {
     expect(result.renewalReminderDaysBefore).toEqual([90, 60, 30])
   })
 
-  it("rejects a reminder that is not 30, 60 or 90 days", () => {
-    for (const bad of [180, 120, 45, 7, 365]) {
+  it("rejects a reminder that is not 180, 90, 60 or 30 days", () => {
+    for (const bad of [120, 45, 7, 365]) {
       expect(() =>
         validateRenewalAlertSettings({
           ...baseInput(),
           renewalReminderDaysBefore: [90, bad],
         }),
-      ).toThrow(/one of 90, 60, 30/)
+      ).toThrow(/one of 180, 90, 60, 30/)
     }
   })
 
@@ -162,7 +170,7 @@ describe("validateRenewalAlertSettings", () => {
     try {
       validateRenewalAlertSettings({
         ...baseInput(),
-        renewalReminderDaysBefore: [180],
+        renewalReminderDaysBefore: [120],
       })
     } catch (err) {
       caught = err
@@ -170,7 +178,7 @@ describe("validateRenewalAlertSettings", () => {
     expect(caught).toBeInstanceOf(RenewalAlertSettingsValidationError)
     expect(caught).toMatchObject({
       field: "renewalReminderDaysBefore",
-      reason: expect.stringMatching(/one of 90, 60, 30/),
+      reason: expect.stringMatching(/one of 180, 90, 60, 30/),
     })
   })
 })

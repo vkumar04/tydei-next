@@ -13,7 +13,7 @@ import {
 } from "@/lib/actions/contracts-auth"
 import { getCallerFacilityIds } from "@/lib/actions/facility-assignment"
 import {
-  CONTRACT_EXPIRING_WINDOW_DAYS,
+  CONTRACTS_HERO_EXPIRING_WINDOW_DAYS,
   countContractLifecycle,
   isExpiringWithin,
 } from "@/lib/contracts/lifecycle-status"
@@ -76,7 +76,7 @@ async function computeContractStats(
   const rows = lifecycleRows ?? []
   const lifecycle = countContractLifecycle(rows, today)
   const expiringSoon = rows.filter((row) =>
-    isExpiringWithin(row, CONTRACT_EXPIRING_WINDOW_DAYS, today),
+    isExpiringWithin(row, CONTRACTS_HERO_EXPIRING_WINDOW_DAYS, today),
   ).length
 
   const totalContracts = rows.length
@@ -86,7 +86,7 @@ async function computeContractStats(
     totalContracts,
     activeContracts,
     expiringSoon,
-    expiringSoonWindowDays: CONTRACT_EXPIRING_WINDOW_DAYS,
+    expiringSoonWindowDays: CONTRACTS_HERO_EXPIRING_WINDOW_DAYS,
     totalValue: Number(aggregates._sum.totalValue ?? 0),
     totalRebates: Number(rebateResult._sum?.rebateEarned ?? 0),
   })

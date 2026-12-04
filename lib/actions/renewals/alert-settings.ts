@@ -6,6 +6,7 @@ import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { logAudit } from "@/lib/audit"
 import { serialize } from "@/lib/serialize"
 import {
+  DEFAULT_EXPIRATION_ALERT_DAYS,
   DEFAULT_RENEWAL_REMINDER_DAYS,
   effectiveReminderDays,
   validateRenewalAlertSettings,
@@ -16,6 +17,7 @@ export interface RenewalAlertSettings {
   id: string
   userId: string
   renewalReminderDaysBefore: number[]
+  expirationAlertDays: number
   includeUnderperformingContracts: boolean
   includeOverperformingContracts: boolean
   notifyChannels: string[]
@@ -38,6 +40,7 @@ export async function getRenewalAlertSettings(): Promise<RenewalAlertSettings> {
     data: {
       userId: user.id,
       renewalReminderDaysBefore: [...DEFAULT_RENEWAL_REMINDER_DAYS],
+      expirationAlertDays: DEFAULT_EXPIRATION_ALERT_DAYS,
       includeUnderperformingContracts: true,
       includeOverperformingContracts: false,
       notifyChannels: ["email"],
@@ -60,12 +63,16 @@ export async function saveRenewalAlertSettings(
     create: {
       userId: user.id,
       renewalReminderDaysBefore: validated.renewalReminderDaysBefore,
+      expirationAlertDays: validated.expirationAlertDays ?? DEFAULT_EXPIRATION_ALERT_DAYS,
       includeUnderperformingContracts: validated.includeUnderperformingContracts,
       includeOverperformingContracts: validated.includeOverperformingContracts,
       notifyChannels: validated.notifyChannels,
     },
     update: {
       renewalReminderDaysBefore: validated.renewalReminderDaysBefore,
+      ...(validated.expirationAlertDays !== undefined
+        ? { expirationAlertDays: validated.expirationAlertDays }
+        : {}),
       includeUnderperformingContracts: validated.includeUnderperformingContracts,
       includeOverperformingContracts: validated.includeOverperformingContracts,
       notifyChannels: validated.notifyChannels,
@@ -79,6 +86,7 @@ export async function saveRenewalAlertSettings(
     entityId: row.id,
     metadata: {
       reminderCount: validated.renewalReminderDaysBefore.length,
+      expirationAlertDays: row.expirationAlertDays,
       notifyChannels: validated.notifyChannels,
     },
   })
@@ -90,6 +98,7 @@ async function toRenewalAlertSettings(row: {
   id: string
   userId: string
   renewalReminderDaysBefore: number[]
+  expirationAlertDays: number
   includeUnderperformingContracts: boolean
   includeOverperformingContracts: boolean
   notifyChannels: string[]
@@ -101,6 +110,7 @@ async function toRenewalAlertSettings(row: {
     userId: row.userId,
     renewalReminderDaysBefore:
       effectiveReminderDays(row.renewalReminderDaysBefore),
+    expirationAlertDays: row.expirationAlertDays,
     includeUnderperformingContracts: row.includeUnderperformingContracts,
     includeOverperformingContracts: row.includeOverperformingContracts,
     notifyChannels: row.notifyChannels,

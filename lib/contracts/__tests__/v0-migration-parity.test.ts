@@ -104,11 +104,12 @@ describe("spendConcentration — golden", () => {
 })
 
 describe("renewalRisk — golden", () => {
-  it("a worst-case contract scores 100 -> high", () => {
+  it("weights sum to exactly 1 — the 0-100 scale depends on it", () => {
     const r = renewalRisk({
       daysRemaining: 0,
       compliancePct: 0,
       avgPriceVariancePct: 100,
+      avgResponseTimeHours: 1000,
       rebateUtilizationPct: 0,
       openIssues: 99,
     })
@@ -116,45 +117,50 @@ describe("renewalRisk — golden", () => {
     expect(r.riskLevel).toBe("high")
   })
 
-  it("the healthiest possible contract scores 5 / 0.85 -> low", () => {
+  it("the healthiest possible contract scores 5.625 -> low", () => {
     const r = renewalRisk({
       daysRemaining: 365,
       compliancePct: 100,
       avgPriceVariancePct: 0,
+      avgResponseTimeHours: 1,
       rebateUtilizationPct: 100,
       openIssues: 0,
     })
-    expect(r.riskScore).toBeCloseTo((25 * 0.2) / 0.85, 10)
+    expect(r.riskScore).toBeCloseTo(5.625, 10)
     expect(r.riskLevel).toBe("low")
   })
 
-  it("mid-range case -> 53.5 / 0.85 medium, the level the 8-hour responsiveness constant gave it (58.5)", () => {
+  it("mid-range case -> 68.5 high", () => {
     const r = renewalRisk({
       daysRemaining: 10,
       compliancePct: 50,
       avgPriceVariancePct: 5,
+      avgResponseTimeHours: 48,
       rebateUtilizationPct: 20,
       openIssues: 3,
     })
-    expect(r.riskScore).toBeCloseTo((100 * 0.2 + 50 * 0.25 + 50 * 0.2 + 80 * 0.1 + 3 * 10 * 0.1) / 0.85, 10)
-    expect(r.riskLevel).toBe("medium")
+    expect(r.riskScore).toBeCloseTo(68.5, 10)
+    expect(r.riskLevel).toBe("high")
   })
 
-  it("rescales the legacy 30 / 60 cutoffs for the retired fixed responsiveness input", () => {
-    const legacyScore = (score: number) => score * 0.85 + (8 / 24) * 100 * 0.15
-    expect(RENEWAL_RISK_MEDIUM_AT).toBeCloseTo(25 / 0.85, 10)
-    expect(RENEWAL_RISK_HIGH_AT).toBeCloseTo(55 / 0.85, 10)
-    expect(legacyScore(RENEWAL_RISK_MEDIUM_AT)).toBeCloseTo(30, 10)
-    expect(legacyScore(RENEWAL_RISK_HIGH_AT)).toBeCloseTo(60, 10)
+  it("uses the v0 30 / 60 cutoffs", () => {
+    expect(RENEWAL_RISK_MEDIUM_AT).toBe(30)
+    expect(RENEWAL_RISK_HIGH_AT).toBe(60)
   })
 
   it("clamps the stored compliance rate to 0..100, so the score never goes negative", () => {
-    const base = { daysRemaining: 365, avgPriceVariancePct: 0, openIssues: 0 }
+    const base = {
+      daysRemaining: 365,
+      avgPriceVariancePct: 0,
+      avgResponseTimeHours: 0,
+      rebateUtilizationPct: 100,
+      openIssues: 0,
+    }
     const over = renewalRisk({ ...base, compliancePct: 140 })
-    expect(over.riskScore).toBeCloseTo((25 * 0.2) / (0.2 + 0.2 + 0.1 + 0.25), 10)
+    expect(over.riskScore).toBeCloseTo(25 * 0.2, 10)
     expect(over.riskScore).toBeGreaterThanOrEqual(0)
     expect(renewalRisk({ ...base, compliancePct: -20 }).riskScore).toBeCloseTo(
-      (25 * 0.2 + 100 * 0.25) / (0.2 + 0.2 + 0.1 + 0.25),
+      25 * 0.2 + 100 * 0.25,
       10,
     )
   })
