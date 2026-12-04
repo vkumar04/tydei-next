@@ -156,16 +156,12 @@ import { getFacilityPayorMix } from "@/lib/actions/case-costing/payor-mix"
 import { reimbursementBasisCounts } from "@/lib/case-costing/priced-margin"
 import type { ReimbursementBasis } from "@/lib/case-costing/reimbursement-basis"
 import { getFacilityAnalysisData } from "@/lib/actions/facility-analysis-data"
-import { getFacilityCurrentStateForVendor } from "@/lib/actions/vendor-prospective"
 
-async function analysisAndVendorTotals() {
+async function analysisTotals() {
   const analysis = await getFacilityAnalysisData({ start: "2026-01-01", end: "2026-12-31" })
-  const vendor = await getFacilityCurrentStateForVendor("fac-1")
   return {
     analysis: analysis.avgCoveredCaseReimbursement * analysis.reimbursementCoverage.withRate,
     analysisPriced: analysis.reimbursementCoverage.withRate,
-    vendor: vendor.measuredReimbursement,
-    vendorPriced: vendor.reimbursementCoverage.withRate,
   }
 }
 
@@ -531,11 +527,10 @@ describe("a multi-CPT case is paid its single highest CPT on every surface, what
     expect((await loadSurgeonScorecardReportData("fac-1")).totalReimbursement).toBe(total)
     const scorecards = await getSurgeonScorecardsForFacility()
     expect(scorecards.reduce((s, x) => s + x.totalReimbursement, 0)).toBe(total)
-    const extra = await analysisAndVendorTotals()
+    const extra = await analysisTotals()
     const priced = fixtures.filter((f) => f.expected > 0).length
     expect(extra.analysis).toBeCloseTo(total, 6)
-    expect(extra.vendor).toBe(total)
-    expect([extra.analysisPriced, extra.vendorPriced]).toEqual([priced, priced])
+    expect(extra.analysisPriced).toBe(priced)
   })
 
   it("the single-contract surfaces agree with each other and add up to the facility total", async () => {
@@ -602,7 +597,7 @@ describe("a case prices only from contracts its payor name matches, on every fac
       periodStart: "2026-01-01",
       periodEnd: "2026-12-31",
     })
-    const extra = await analysisAndVendorTotals()
+    const extra = await analysisTotals()
     return {
       byId: Object.fromEntries(list.map((r) => [r.id, r.totalReimbursement])),
       basis: Object.fromEntries(list.map((r) => [r.id, r.reimbursementBasis])),
@@ -612,7 +607,6 @@ describe("a case prices only from contracts its payor name matches, on every fac
         (await getCaseCostingReportData({})).totalReimbursement,
         (await loadSurgeonScorecardReportData("fac-1")).totalReimbursement,
         Math.round(extra.analysis * 100) / 100,
-        extra.vendor,
       ],
     }
   }
@@ -627,7 +621,7 @@ describe("a case prices only from contracts its payor name matches, on every fac
       "anthem-own": "name_matched",
       "aetna-own": "name_matched",
     })
-    expect(wide.totals).toEqual([20000, 20000, 20000, 20000, 20000, 20000])
+    expect(wide.totals).toEqual([20000, 20000, 20000, 20000, 20000])
     const anthemCard = await getPayorContractMarginSummary("pc-anthem")
     const aetnaCard = await getPayorContractMarginSummary("pc-aetna")
     expect([anthemCard?.totalCases, anthemCard?.estReimbursement]).toEqual([1, 10000])
@@ -641,7 +635,7 @@ describe("a case prices only from contracts its payor name matches, on every fac
     state.cases = nameRows
     const wide = await facilityWide()
     expect(wide.byId).toEqual({ "cigna-no-contract": 0, "anthem-own": 0, "aetna-own": 9000 })
-    expect(wide.totals).toEqual([9000, 9000, 9000, 9000, 9000, 9000])
+    expect(wide.totals).toEqual([9000, 9000, 9000, 9000, 9000])
     const older = await getPayorContractMarginSummary("pc-aetna")
     const renewal = await getPayorContractMarginSummary("pc-aetna-renewal")
     expect([older?.totalCases, older?.estReimbursement]).toEqual([1, 10000])
@@ -723,7 +717,7 @@ describe("every surface agrees on how each case was priced", () => {
     const pdf = await loadSurgeonScorecardReportData("fac-1")
     const report = await getCaseCostingReportData({})
     const mix = await getFacilityPayorMix()
-    const extra = await analysisAndVendorTotals()
+    const extra = await analysisTotals()
 
     const surfaces: Record<string, [number, number]> = {
       "cases list": [
@@ -747,29 +741,10 @@ describe("every surface agrees on how each case was priced", () => {
       "costing report": [report.totalReimbursement, report.pricedCaseCount],
       "payor mix": [mix.totalReimbursement, priced],
       "facility analysis": [Math.round(extra.analysis), extra.analysisPriced],
-      vendor: [extra.vendor, extra.vendorPriced],
     }
     for (const [name, got] of Object.entries(surfaces)) {
       expect(got, `${name}`).toEqual([expectedTotal, priced])
     }
-  })
-
-  it("the vendor sees the facility's total only, never how it was priced", async () => {
-    const vendor = await getFacilityCurrentStateForVendor("fac-1")
-    expect(Object.keys(vendor).sort()).toEqual(
-      [
-        "annualCaseVolume",
-        "currentVendorSpend",
-        "facilityId",
-        "facilityName",
-        "hasData",
-        "measuredReimbursement",
-        "mode",
-        "reimbursementCoverage",
-      ].sort(),
-    )
-    expect(Object.keys(vendor.reimbursementCoverage).sort()).toEqual(["totalCases", "withRate"])
-    expect(JSON.stringify(vendor)).not.toMatch(/estimated|contracted|pooled|basis/i)
   })
 
   it("the margin card and the calculator mark the same cases stored, linked and name-matched", async () => {

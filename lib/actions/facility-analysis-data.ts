@@ -15,6 +15,7 @@ import {
 } from "@/lib/case-costing/cpt-rate-map"
 import { pricedCaseMargin } from "@/lib/case-costing/priced-margin"
 import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
+import { IMPLIED_SUPPLY_COST_PCT } from "@/lib/financial-analysis/prospective-impact-model"
 
 export interface AnalysisCategoryRow {
   category: string
@@ -57,7 +58,6 @@ export interface FacilityAnalysisData {
   hasData: boolean
 }
 
-const IMPLIED_SUPPLY_COST_PCT = 0.3
 const DEFAULT_MARGIN_PCT = 0.7
 
 const MS_PER_MONTH = (365.25 / 12) * 24 * 60 * 60 * 1000

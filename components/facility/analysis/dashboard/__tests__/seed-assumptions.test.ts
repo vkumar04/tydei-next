@@ -4,6 +4,10 @@ import {
   seedRevenue,
 } from "@/components/facility/analysis/dashboard/analysis-dashboard-client"
 import { DEFAULT_FACILITY_ASSUMPTIONS } from "@/lib/financial-analysis/prospective-impact-model"
+import {
+  AVG_REIMBURSEMENT_SLIDER_MAX,
+  avgReimbursementSliderMax,
+} from "@/components/facility/analysis/dashboard/current-state-and-assumptions"
 import type { FacilityAnalysisData } from "@/lib/actions/facility-analysis-data"
 
 function emptyData(over: Partial<FacilityAnalysisData> = {}): FacilityAnalysisData {
@@ -96,6 +100,19 @@ describe("seedRevenue — implied revenue must not revert to the rejected figure
     const manualNetRevenue = avgReimbursementPerCase * CASES
     expect(Math.round(manualNetRevenue)).toBe(Math.round(PROXY))
     expect(Math.round(manualNetRevenue)).not.toBe(MEASURED)
+  })
+
+  it("seeds the per-case proxy uncapped", () => {
+    const { avgReimbursementPerCase } = seedRevenue(impliedData())
+    expect(PROXY / CASES).toBeGreaterThan(AVG_REIMBURSEMENT_SLIDER_MAX)
+    expect(avgReimbursementPerCase).toBeCloseTo(PROXY / CASES, 6)
+  })
+
+  it("widens the slider to fit the seed so it is never clamped", () => {
+    const { avgReimbursementPerCase } = seedRevenue(impliedData())
+    expect(avgReimbursementSliderMax(avgReimbursementPerCase)).toBe(avgReimbursementPerCase)
+    expect(avgReimbursementSliderMax(25_000)).toBe(AVG_REIMBURSEMENT_SLIDER_MAX)
+    expect(avgReimbursementSliderMax(150_000, 180_000)).toBe(180_000)
   })
 
   it("never renders net revenue below the facility's own supply spend", () => {

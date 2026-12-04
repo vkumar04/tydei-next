@@ -18,6 +18,12 @@ import { cn } from "@/lib/utils"
 import { usdCompact } from "./format"
 import { SliderField } from "./slider-field"
 
+export const AVG_REIMBURSEMENT_SLIDER_MAX = 100_000
+
+export function avgReimbursementSliderMax(...values: number[]): number {
+  return Math.max(AVG_REIMBURSEMENT_SLIDER_MAX, ...values.filter(Number.isFinite))
+}
+
 function StatCard({
   icon: Icon,
   label,
@@ -95,6 +101,7 @@ export interface RevenueControl {
   coverage: { withRate: number; totalCases: number }
   annualCaseVolume: number
   netRevenue: number
+  sliderMax?: number
 }
 
 function ModeToggle({
@@ -154,7 +161,7 @@ function RevenueField({ revenue }: { revenue: RevenueControl }) {
             label="Avg reimbursement / case"
             value={revenue.avgReimbursementPerCase}
             min={0}
-            max={100_000}
+            max={revenue.sliderMax ?? AVG_REIMBURSEMENT_SLIDER_MAX}
             step={500}
             format={(v) => usdCompact(v)}
             onChange={revenue.onAvgReimbursementChange}

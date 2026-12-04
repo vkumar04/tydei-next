@@ -440,7 +440,6 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
       "lib/actions/case-costing/payor-margin.ts": /pricedCaseMargin\(/,
       "lib/actions/payor-contracts.ts": /pricedCaseMargin\(/,
       "lib/actions/facility-analysis-data.ts": /pricedCaseMargin\(/,
-      "lib/actions/vendor-prospective.ts": /pricedCaseMargin\(/,
       "lib/case-costing/payor-mix.ts": /pricedCaseMargin\(/,
       "lib/case-costing/surgeon-derivation.ts": /pricedCaseMargin\(/,
       "lib/case-costing/facility-averages.ts": /pricedCaseMargin\(/,
@@ -677,7 +676,6 @@ describe("payor CPT rates are loaded through one canonical helper", () => {
       "lib/actions/case-costing/surgeons.ts",
       "lib/pdf/surgeon-scorecard-data.ts",
       "lib/actions/facility-analysis-data.ts",
-      "lib/actions/vendor-prospective.ts",
       "lib/actions/case-costing/payor-mix.ts",
       "scripts/qa-sanity.ts",
     ]

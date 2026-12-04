@@ -17,16 +17,9 @@ import {
   divisionCategoryKeySet,
   categoryInDivisionScope,
 } from "@/lib/divisions/category-scope"
-import {
-  pricedCaseFields,
-  resolveCaseReimbursement,
-} from "@/lib/case-costing/cpt-rate-map"
-import { pricedCaseMargin } from "@/lib/case-costing/priced-margin"
-import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
 import { vendorRelatedFacilityWhere } from "@/lib/vendors/related-facilities"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
-import { vendorCogScopedByDivisions } from "@/lib/contracts/vendor-cog-scope"
 import {
   filterRowsToCategories,
   loadFacilityCogForCallerVendor,
@@ -101,132 +94,6 @@ export async function getVendorRelatedFacilities(): Promise<
     orderBy: { name: "asc" },
   })
   return serialize(facilities)
-}
-
-export interface VendorFacilityCurrentState {
-  facilityId: string
-  facilityName: string
-  mode: "one_way" | "two_way"
-  currentVendorSpend: number
-  annualCaseVolume: number
-  measuredReimbursement: number
-  reimbursementCoverage: { withRate: number; totalCases: number }
-  hasData: boolean
-}
-
-export async function getFacilityCurrentStateForVendor(
-  facilityId: string,
-): Promise<VendorFacilityCurrentState> {
-  const { vendor, divisionIds } = await requireVendorDivisionScope()
-
-  const facility = await prisma.facility.findFirst({
-    where: { id: facilityId, ...vendorRelatedFacilityWhere(vendor.id) },
-    select: { id: true, name: true },
-  })
-  if (!facility) {
-    throw new Error(
-      "Facility not found or not related to your organization",
-    )
-  }
-
-  const connection = await prisma.connection.findFirst({
-    where: {
-      facilityId,
-      vendorId: vendor.id,
-      status: "accepted",
-      mode: "two_way",
-    },
-    select: { id: true },
-  })
-  const { start, end } = getTrailing12MonthWindow()
-  if (!connection) {
-    const ownSales = await prisma.vendorCogRecord.aggregate({
-      where: {
-        AND: [
-          vendorCogScopedByDivisions(vendor.id, divisionIds),
-          { facilityId, transactionDate: { gte: start, lte: end } },
-        ],
-      },
-      _sum: { extendedPrice: true },
-      _count: { _all: true },
-    })
-    return serialize({
-      facilityId: facility.id,
-      facilityName: facility.name,
-      mode: "one_way" as const,
-      currentVendorSpend: Number(ownSales._sum.extendedPrice ?? 0),
-      annualCaseVolume: 0,
-      measuredReimbursement: 0,
-      reimbursementCoverage: { withRate: 0, totalCases: 0 },
-      hasData: ownSales._count._all > 0,
-    })
-  }
-
-  const [vendorRows, cases, cptRateSchedule] = await Promise.all([
-    loadFacilityCogForCallerVendor({
-      facilityId,
-      vendorId: vendor.id,
-      divisionIds,
-      start,
-      end,
-    }),
-    prisma.case.findMany({
-      where: { facilityId },
-      select: {
-        totalReimbursement: true,
-        payorClass: true,
-        payorContractId: true,
-        primaryCptCode: true,
-        dateOfSurgery: true,
-        procedures: { select: { cptCode: true } },
-      },
-    }),
-    loadPayorRateSchedule(facilityId),
-  ])
-
-  const totalSpend = sumFacilityVendorSpend(vendorRows)
-
-  let minSurgeryMs = Number.POSITIVE_INFINITY
-  let maxSurgeryMs = Number.NEGATIVE_INFINITY
-  for (const c of cases) {
-    const t = c.dateOfSurgery.getTime()
-    if (t < minSurgeryMs) minSurgeryMs = t
-    if (t > maxSurgeryMs) maxSurgeryMs = t
-  }
-  const split = pricedCaseMargin(
-    cases.map((c) => ({
-      totalSpend: 0,
-      ...pricedCaseFields(
-        resolveCaseReimbursement(
-          {
-            storedReimbursement: Number(c.totalReimbursement),
-            payorClass: c.payorClass,
-            payorContractId: c.payorContractId,
-            primaryCptCode: c.primaryCptCode,
-            procedureCptCodes: c.procedures.map((p) => p.cptCode),
-          },
-          cptRateSchedule,
-          c.dateOfSurgery,
-        ),
-      ),
-    })),
-  )
-
-  const spanYears =
-    cases.length > 0
-      ? Math.max(1, (maxSurgeryMs - minSurgeryMs) / (365.25 * 86_400_000))
-      : 1
-
-  return serialize({
-    facilityId: facility.id,
-    facilityName: facility.name,
-    mode: "two_way" as const,
-    currentVendorSpend: totalSpend,
-    annualCaseVolume: Math.round(cases.length / spanYears),
-    measuredReimbursement: split.pricedReimbursement,
-    reimbursementCoverage: { withRate: split.pricedCaseCount, totalCases: cases.length },
-    hasData: vendorRows.length > 0,
-  })
 }
 
 export interface FacilityActualsItem {

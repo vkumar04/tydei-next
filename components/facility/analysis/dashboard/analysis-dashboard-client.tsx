@@ -16,6 +16,7 @@ import type { FacilityInsightSnapshot } from "@/lib/ai/analysis-insight-schemas"
 import { useFacilityAnalysisInsights } from "@/hooks/use-analysis-insights"
 import { buildDashboardModel, DEFAULT_AI_INPUTS, type DashboardModel } from "./model"
 import {
+  avgReimbursementSliderMax,
   CurrentStateCards,
   FinancialAssumptionsCard,
   type RevenueMode,
@@ -502,6 +503,10 @@ export function AnalysisDashboardClient({
           coverage: effectiveData.reimbursementCoverage,
           annualCaseVolume: assumptions.annualCaseVolume,
           netRevenue: effectiveNetRevenue,
+          sliderMax: avgReimbursementSliderMax(
+            seedRevenue(effectiveData, sampleMode).avgReimbursementPerCase,
+            avgReimbursementPerCase,
+          ),
         }}
       />
 
@@ -554,7 +559,7 @@ export function AnalysisDashboardClient({
         <ManagedCareCard prediction={model.managedCare} />
       </div>
 
-          <GrowthSimulatorCard assumptions={assumptions} />
+          <GrowthSimulatorCard assumptions={effectiveAssumptions} />
         </>
       )}
     </div>
