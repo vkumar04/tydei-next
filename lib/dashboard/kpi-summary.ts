@@ -1,5 +1,4 @@
 import "server-only"
-import { CAPITAL_SPLIT_CONTRACT_SELECT, loadTieInCapitalTargets } from "@/lib/contracts/rebate-capital-filter"
 import { prisma } from "@/lib/db"
 import { excludeNonInboxAlerts } from "@/lib/alerts/alert-scope"
 import { ContractStatus } from "@/lib/generated/prisma/client"
@@ -36,6 +35,32 @@ import {
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { loadFacilityRebateYield } from "@/lib/dashboard/rebate-yield"
 import type { FacilityRebateYield } from "@/lib/dashboard/rebate-yield-display"
+import {
+  CAPITAL_SPLIT_CONTRACT_SELECT,
+  loadTieInCapitalTargets,
+} from "@/lib/contracts/rebate-capital-filter"
+
+export async function loadFacilityDashboardRebateRows(facilityId: string) {
+  const rows = await prisma.rebate.findMany({
+    where: {
+      contract: contractsOwnedByFacility(facilityId),
+      facilityId,
+    },
+    select: {
+      contractId: true,
+      payPeriodEnd: true,
+      rebateEarned: true,
+      collectionDate: true,
+      rebateCollected: true,
+      contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT },
+    },
+  })
+  return loadTieInCapitalTargets(prisma, rows)
+}
+
+export type FacilityDashboardRebateRow = Awaited<
+  ReturnType<typeof loadFacilityDashboardRebateRows>
+>[number]
 
 export interface DashboardKPISummary extends DashboardKPIs {
   rebateSplit: DashboardRebateSplit
@@ -158,19 +183,7 @@ export async function loadDashboardKPISummary(
       },
       _sum: { extendedPrice: true },
     }),
-    prisma.rebate.findMany({
-      where: {
-        contract: contractsOwnedByFacility(facilityId),
-        facilityId,
-      },
-      select: {
-        payPeriodEnd: true,
-        rebateEarned: true,
-        collectionDate: true,
-        rebateCollected: true,
-        contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT },
-      },
-    }).then((rows) => loadTieInCapitalTargets(prisma, rows)),
+    loadFacilityDashboardRebateRows(facilityId),
     prisma.alert.findMany({
       where: dashboardInboxAlertWhere(facilityId),
       select: {

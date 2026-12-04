@@ -1,21 +1,19 @@
 import { tool } from "ai"
 import { z } from "zod"
 import { prisma } from "@/lib/db"
-import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
 import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
 import {
   contractsOwnedByVendor,
   contractsPrimaryOwnedByVendor,
-  primaryContractOwnershipWhereVendor,
 } from "@/lib/actions/contracts-vendor-auth"
 import { vendorAlertScope } from "@/lib/alerts/vendor-alert-scope"
-import { resolveTierBy } from "@/lib/rebates/engine/shared/determine-tier"
-import {
-  bucketRebatesByPeriod,
-  withBucketedRebates,
-} from "@/lib/reports/rebate-period-buckets"
 import { insensitiveContains } from "@/lib/db/insensitive-equals"
 import { loadFacilityAiContractPerformance } from "@/lib/ai/facility-contract-performance"
+import { loadFacilityAiOptimizationSuggestions } from "@/lib/ai/facility-optimization-suggestions"
+import { loadFacilityAiRebateTotals } from "@/lib/ai/facility-rebate-totals"
+import { loadFacilityAiSpendAnalysis } from "@/lib/ai/facility-spend-analysis"
+import { loadVendorAiContractPerformance } from "@/lib/ai/vendor-contract-performance"
+import { loadContractsMatchedSpend } from "@/lib/contracts/contract-matched-spend"
 
 export type VendorChatToolContext = {
   vendorId: string
@@ -28,54 +26,24 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
   return {
     getContractPerformance: tool({
       description:
-        "Get contract spend, tier progress, and rebate data for a specific contract owned by your vendor",
+        "Get a contract's earned, collected and outstanding rebates (from the rebate ledger) and its open evaluation period: matched spend so far, current tier, spend to the next payable tier and the projected rebate. Must be your vendor's contract.",
       inputSchema: z.object({
         contractId: z.string().describe("The contract ID to analyze"),
       }),
       execute: async ({ contractId }) => {
-        const contract = await prisma.contract.findFirst({
-          where: primaryContractOwnershipWhereVendor(contractId, ctx.vendorId, ctx.divisionIds),
-          include: {
-            vendor: { select: { name: true } },
-            terms: { include: { tiers: true } },
-            periods: { orderBy: { periodStart: "desc" }, take: 4 },
-            rebates: {
-              select: {
-                payPeriodEnd: true,
-                rebateEarned: true,
-                collectionDate: true,
-                rebateCollected: true,
-              },
-            },
-          },
-        })
-        if (!contract) return { error: "Contract not found" }
-
-        return {
-          name: contract.name,
-          vendor: contract.vendor.name,
-          status: contract.status,
-          type: contract.contractType,
-          effectiveDate: contract.effectiveDate.toISOString().slice(0, 10),
-          expirationDate: contract.expirationDate.toISOString().slice(0, 10),
-          termsCount: contract.terms.length,
-          recentPeriods: withBucketedRebates(
-            contract.periods,
-            contract.rebates,
-          ).map((p) => ({
-            start: p.periodStart.toISOString().slice(0, 10),
-            end: p.periodEnd.toISOString().slice(0, 10),
-            spend: Number(p.totalSpend),
-            rebateEarned: p.rebateEarned,
-            currentTier: p.tierAchieved,
-          })),
-        }
+        const performance = await loadVendorAiContractPerformance(
+          contractId,
+          ctx.vendorId,
+          ctx.divisionIds,
+        )
+        if (!performance) return { error: "Contract not found" }
+        return performance
       },
     }),
 
     getMarketShareAnalysis: tool({
       description:
-        "Get your in-force contracts' latest-period spend by category at a facility you have a relationship with. This is contract spend, not market share: market share on the vendor portal means share in your categories (your sales over all vendors' spend in the categories you sell, at the facilities you sell to), shown on the Market Share page.",
+        "Get your in-force contracts' matched spend year to date by category at a facility you have a relationship with. This is contract spend, not market share: market share on the vendor portal means share in your categories (your sales over all vendors' spend in the categories you sell, at the facilities you sell to), shown on the Market Share page.",
       inputSchema: z.object({
         facilityId: z
           .string()
@@ -91,6 +59,8 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
           return { error: "No relationship with that facility" }
         }
 
+        const asOf = new Date()
+        const from = new Date(Date.UTC(asOf.getUTCFullYear(), 0, 1))
         const contracts = await prisma.contract.findMany({
           where: {
             AND: [
@@ -99,94 +69,74 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
               inForceContractWhere(),
             ],
           },
-          include: {
-            periods: { orderBy: { periodStart: "desc" }, take: 1 },
+          select: {
+            id: true,
+            name: true,
+            facilityId: true,
+            contractFacilities: { select: { facilityId: true } },
             productCategory: { select: { name: true } },
           },
         })
-
-        const totalSpend = contracts.reduce(
-          (sum, c) => sum + Number(c.periods[0]?.totalSpend ?? 0),
-          0
-        )
+        const spendById = await loadContractsMatchedSpend(contracts, { from, to: asOf })
+        const categories = contracts.map((c) => ({
+          contractId: c.id,
+          contract: c.name,
+          category: c.productCategory?.name ?? "Uncategorized",
+          spend: spendById.get(c.id) ?? 0,
+        }))
 
         return {
-          basis:
-            "Latest-period contract spend by category. Not market share; for share in your categories see the Market Share page.",
+          basis: `Matched contract spend from ${from.toISOString().slice(0, 10)} to today, across each contract's participating facilities. Not market share; for share in your categories see the Market Share page.`,
           contractCount: contracts.length,
-          totalSpend,
-          categories: contracts.map((c) => ({
-            category: c.productCategory?.name ?? "Uncategorized",
-            spend: Number(c.periods[0]?.totalSpend ?? 0),
-            contract: c.name,
-          })),
+          totalSpend: categories.reduce((sum, c) => sum + c.spend, 0),
+          categories,
         }
       },
     }),
 
     getRebateProjection: tool({
       description:
-        "Get projected rebate for a contract's current period (must be your vendor's contract)",
+        "Get the projected rebate for a contract's open evaluation period, its current tier, and the spend to the next tier that adds payable rebate (must be your vendor's contract)",
       inputSchema: z.object({
         contractId: z.string().describe("The contract ID"),
       }),
       execute: async ({ contractId }) => {
-        const latestPeriod = await prisma.contractPeriod.findFirst({
-          where: {
-            contractId,
-            contract: contractsPrimaryOwnedByVendor(ctx.vendorId, ctx.divisionIds),
-          },
-          orderBy: { periodStart: "desc" },
-          include: {
-            contract: {
-              include: {
-                terms: {
-                  include: { tiers: { orderBy: { tierNumber: "asc" } } },
-                },
-                rebates: {
-                  select: {
-                    payPeriodEnd: true,
-                    rebateEarned: true,
-                    collectionDate: true,
-                    rebateCollected: true,
-                  },
-                },
-              },
-            },
-          },
-        })
-
-        if (!latestPeriod) return { error: "No performance period found" }
-
-        const currentSpend = Number(latestPeriod.totalSpend)
-        const term = latestPeriod.contract.terms[0]
-        const tiers = term?.tiers ?? []
-        const currentTier = resolveTierBy(
-          currentSpend,
-          tiers,
-          (t) => Number(t.spendMin ?? 0),
-          "EXCLUSIVE",
+        const performance = await loadVendorAiContractPerformance(
+          contractId,
+          ctx.vendorId,
+          ctx.divisionIds,
         )
-        const nextTier = tiers.find(
-          (t) => Number(t.spendMin ?? 0) > currentSpend
-        )
-
+        if (!performance) return { error: "Contract not found" }
+        const open = performance.openPeriod
+        if (!open) {
+          if (performance.projectedOpenPeriodRebate == null) {
+            return {
+              error: "No open evaluation period for this contract",
+              rebateEarned: performance.rebateEarned,
+            }
+          }
+          return {
+            projectedRebate: performance.projectedOpenPeriodRebate,
+            projectionLabel: performance.projectionLabel,
+            rebateEarned: performance.rebateEarned,
+          }
+        }
         return {
-          currentSpend,
-          currentTierNumber: currentTier?.tierNumber ?? 0,
-          currentRebateValue: currentTier
-            ? toDisplayRebateValue(
-                String(currentTier.rebateType ?? "percent_of_spend"),
-                Number(currentTier.rebateValue),
-              )
-            : 0,
-          rebateEarned: bucketRebatesByPeriod(latestPeriod.contract.rebates, [
-            latestPeriod,
-          ])[0].rebateEarned,
-          nextTierSpendMin: nextTier ? Number(nextTier.spendMin) : null,
-          spendToNextTier: nextTier
-            ? Number(nextTier.spendMin ?? 0) - currentSpend
-            : null,
+          projectedRebate: performance.projectedOpenPeriodRebate,
+          projectionLabel: performance.projectionLabel,
+          periodStart: open.periodStart,
+          periodEnd: open.periodEnd,
+          currentSpend: open.currentSpend,
+          currentTierNumber: open.currentTier,
+          nextTierNumber: open.nextTierNumber,
+          nextTierSpendMin: open.nextTierThreshold,
+          spendToNextTier: open.spendToNextTier,
+          additionalRebateAtNextTier: open.additionalRebateAtNextTier,
+          noPayableStepReason: open.noPayableStepReason,
+          tierDipNote: open.tierDipNote,
+          monthsToNextTier: open.monthsToNextTier,
+          reachableThisPeriod: open.reachableThisPeriod,
+          rebateEarned: performance.rebateEarned,
         }
       },
     }),
@@ -253,43 +203,20 @@ export function buildFacilityChatTools(ctx: FacilityChatToolContext) {
 
     getSpendAnalysis: tool({
       description:
-        "Get spend analysis for your facility within a date range",
+        "Get matched contract spend for your facility's contracts within a date range, by vendor, by category and per contract (with contract IDs)",
       inputSchema: z.object({
         startDate: z.string().describe("Start date YYYY-MM-DD"),
         endDate: z.string().describe("End date YYYY-MM-DD"),
       }),
-      execute: async ({ startDate, endDate }) => {
-        const periods = await prisma.contractPeriod.findMany({
-          where: {
-            contract: { facilityId: ctx.facilityId },
-            periodStart: { gte: new Date(startDate) },
-            periodEnd: { lte: new Date(endDate) },
-          },
-          include: {
-            contract: {
-              include: {
-                vendor: { select: { name: true } },
-                productCategory: { select: { name: true } },
-              },
-            },
-          },
-        })
+      execute: async ({ startDate, endDate }) =>
+        loadFacilityAiSpendAnalysis(ctx.facilityId, startDate, endDate),
+    }),
 
-        const byVendor: Record<string, number> = {}
-        const byCategory: Record<string, number> = {}
-        let total = 0
-
-        for (const p of periods) {
-          const spend = Number(p.totalSpend)
-          total += spend
-          const vendor = p.contract.vendor.name
-          const category = p.contract.productCategory?.name ?? "Uncategorized"
-          byVendor[vendor] = (byVendor[vendor] ?? 0) + spend
-          byCategory[category] = (byCategory[category] ?? 0) + spend
-        }
-
-        return { totalSpend: total, byVendor, byCategory }
-      },
+    getRebateTotals: tool({
+      description:
+        "Get your facility's total rebates across all contracts, year to date and lifetime: earned, collected on those earned rebates, outstanding and cash received, from the rebate ledger (the dashboard's figures), with the top contracts and their contract IDs",
+      inputSchema: z.object({}),
+      execute: async () => loadFacilityAiRebateTotals(ctx.facilityId),
     }),
 
     getRebateProjection: tool({
@@ -437,49 +364,10 @@ export function buildFacilityChatTools(ctx: FacilityChatToolContext) {
     }),
 
     getOptimizationSuggestions: tool({
-      description: "Get rebate optimization suggestions for your facility",
+      description:
+        "Get rebate optimization suggestions for your facility from the rebate optimizer: for each in-force contract term, the open period's matched spend so far, the spend to the next tier that adds payable rebate and the additional rebate it would add, with contract IDs",
       inputSchema: z.object({}),
-      execute: async () => {
-        const contracts = await prisma.contract.findMany({
-          where: { facilityId: ctx.facilityId, ...inForceContractWhere() },
-          include: {
-            vendor: { select: { name: true } },
-            terms: {
-              include: { tiers: { orderBy: { tierNumber: "asc" } } },
-            },
-            periods: { orderBy: { periodStart: "desc" }, take: 1 },
-          },
-        })
-
-        const suggestions = contracts
-          .map((c) => {
-            const spend = Number(c.periods[0]?.totalSpend ?? 0)
-            const term = c.terms[0]
-            const tiers = term?.tiers ?? []
-            const nextTier = tiers.find(
-              (t) => Number(t.spendMin ?? 0) > spend
-            )
-
-            if (!nextTier) return null
-
-            const gap = Number(nextTier.spendMin ?? 0) - spend
-            const potentialRebate = toDisplayRebateValue(
-              String(nextTier.rebateType ?? "percent_of_spend"),
-              Number(nextTier.rebateValue ?? 0),
-            )
-
-            return {
-              contract: c.name,
-              vendor: c.vendor.name,
-              currentSpend: spend,
-              spendToNextTier: gap,
-              nextTierRebateValue: potentialRebate,
-            }
-          })
-          .filter(Boolean)
-
-        return { suggestions }
-      },
+      execute: async () => loadFacilityAiOptimizationSuggestions(ctx.facilityId),
     }),
 
     calculateProspectiveRebate: prospectiveRebateTool(),
