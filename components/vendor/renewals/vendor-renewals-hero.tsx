@@ -4,13 +4,14 @@ import { CalendarRange } from "lucide-react"
 import { HeroStat } from "@/components/shared/stats/hero-stat"
 import { Badge } from "@/components/ui/badge"
 import { renewalsHeadline } from "@/lib/renewals/hero-summary"
+import { EXPIRING_WITHIN_90_DAYS_LABEL } from "@/lib/renewals/vendor-stages"
 
 export interface VendorRenewalsHeroStats {
   overdue: number
   expiring30: number
   expiring60: number
   expiring90: number
-  atRisk: number
+  expiringWithin90: number
   totalContracts: number | null
   criticalUnstarted: number
 }
@@ -25,7 +26,7 @@ export function VendorRenewalsHero({ stats }: VendorRenewalsHeroProps) {
     expiring30,
     expiring60,
     expiring90,
-    atRisk,
+    expiringWithin90,
     totalContracts,
     criticalUnstarted,
   } = stats
@@ -100,14 +101,12 @@ export function VendorRenewalsHero({ stats }: VendorRenewalsHeroProps) {
           sublabel={expiring90 > 0 ? "early planning" : "none in window"}
         />
         <HeroStat
-          label="At-Risk"
-          value={atRisk.toString()}
+          label={EXPIRING_WITHIN_90_DAYS_LABEL}
+          value={expiringWithin90.toString()}
           sublabel={
-            atRisk > 0
-              ? "within 90-day window"
-              : "all contracts on pace"
+            expiringWithin90 > 0 ? "in the next 90 days" : "none in window"
           }
-          tone={atRisk > 0 ? "negative" : "positive"}
+          tone={expiringWithin90 > 0 ? "negative" : "muted"}
         />
       </div>
     </section>

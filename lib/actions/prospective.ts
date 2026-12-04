@@ -16,6 +16,8 @@ import {
 } from "@/lib/prospective/proposal-rows"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import { blendConstructsToScenarios } from "@/lib/prospective-analysis/blend-constructs"
+import { recommendationForDealScore } from "@/lib/prospective-analysis/deal-score"
+import type { OpportunityFitBand } from "@/lib/prospective-analysis/opportunity-engine"
 import {
   callerVendorDivisionIds,
   divisionScopeWhere,
@@ -150,11 +152,12 @@ export interface ProposalOpportunityScenario {
   priceChangePct: number
   targetShare: number
   expectedVolumeGrowthPct: number
-  winProbability: number
+  fitBand?: OpportunityFitBand
+  winProbability?: number
   incrementalRevenue: number
   currentRevenue: number
   targetRevenue: number
-  blendedMarketShare: number
+  blendedMarketShare?: number
   opportunityScore: number
   savedAt: string
 }
@@ -165,23 +168,15 @@ const opportunityScenarioSchema = z.object({
   priceChangePct: z.number(),
   targetShare: z.number(),
   expectedVolumeGrowthPct: z.number(),
-  winProbability: z.number(),
+  fitBand: z.enum(["low", "medium", "high"]).optional(),
+  winProbability: z.number().optional(),
   incrementalRevenue: z.number(),
   currentRevenue: z.number(),
   targetRevenue: z.number(),
-  blendedMarketShare: z.number(),
+  blendedMarketShare: z.number().optional(),
   opportunityScore: z.number(),
   savedAt: z.string(),
 })
-
-function recommendationForScore(
-  score: number,
-): ProposalDealScore["recommendation"] {
-  if (score >= 80) return "strong_accept"
-  if (score >= 65) return "accept"
-  if (score < 40) return "reject"
-  return "negotiate"
-}
 
 export interface CogPricingBenchmark {
   skuKey: string
@@ -586,7 +581,7 @@ function payloadToProposal(
     rawScore && typeof rawScore.score === "number"
       ? {
           overall: Math.round(rawScore.score),
-          recommendation: recommendationForScore(rawScore.score),
+          recommendation: recommendationForDealScore(rawScore.score),
           scoredAt:
             typeof rawScore.scoredAt === "string" ? rawScore.scoredAt : null,
         }

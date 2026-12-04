@@ -2,6 +2,11 @@ import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
 import { formatCompactCurrency, formatPercent } from "@/lib/formatting"
 import { getFinalY, toBytes } from "./shared"
+import {
+  OPPORTUNITY_FIT_CAPTION,
+  OPPORTUNITY_FIT_LABEL,
+  type OpportunityFitBand,
+} from "@/lib/prospective-analysis/opportunity-engine"
 
 export interface OpportunityReportPayload {
   audience?: "internal" | "facility"
@@ -19,25 +24,22 @@ export interface OpportunityReportPayload {
     expectedVolumeGrowthPct: number
   }
   engine: {
-    winProbability: number
+    fitBand: OpportunityFitBand
     incrementalRevenue: number
     currentRevenue: number
     targetRevenue: number
     netUnitImpact: number
-    blendedMarketShare: number
     territoryRecurringRevenue: number
     capitalRoboticRevenue: number
   }
   score: {
     overall: number
-    winProbability: {
-      probability: number
-      riskLevel: string
+    fit: {
+      band: OpportunityFitBand
       recommendedAction: string
     }
-    recommendedOffer: { targetConversionPct: number; items: string[] }
+    recommendedOffer: { items: string[] }
   }
-  facility: { facilityName: string; rows: [string, string][] } | null
   constructs: {
     productName: string
     category?: string
@@ -119,24 +121,6 @@ export function generateOpportunityReportPDF(
     return toBytes(doc)
   }
 
-  if (payload.facility) {
-    doc.setFontSize(12)
-    doc.text(
-      `Facility Current State — ${payload.facility.facilityName}`,
-      margin,
-      y + 6,
-    )
-    autoTable(doc, {
-      startY: y + 12,
-      head: [["Metric", "Value"]],
-      body: payload.facility.rows,
-      theme: "striped",
-      headStyles: { fillColor: [30, 41, 59] },
-      styles: { fontSize: 9 },
-    })
-    y = after(y)
-  }
-
   autoTable(doc, {
     startY: y,
     head: [["Lever", "Value"]],
@@ -157,21 +141,16 @@ export function generateOpportunityReportPDF(
     startY: y + 6,
     head: [["Outcome", "Value"]],
     body: [
-      ["Win probability", pct(engine.winProbability)],
+      [OPPORTUNITY_FIT_CAPTION, OPPORTUNITY_FIT_LABEL[engine.fitBand] ?? "—"],
       [
         "Incremental revenue",
         `+${formatCompactCurrency(engine.incrementalRevenue)} (${formatCompactCurrency(engine.currentRevenue)} → ${formatCompactCurrency(engine.targetRevenue)})`,
       ],
       ["Net unit impact", `+${Math.round(engine.netUnitImpact)}`],
-      ["Blended market share", pct(engine.blendedMarketShare)],
       ["Territory recurring revenue", formatCompactCurrency(engine.territoryRecurringRevenue)],
       ["Capital / robotic revenue", formatCompactCurrency(engine.capitalRoboticRevenue)],
-      ["Opportunity score", `${score.overall} / 100`],
-      [
-        "AI win probability",
-        `${pct(score.winProbability.probability)} (risk ${score.winProbability.riskLevel})`,
-      ],
-      ["Recommended action", score.winProbability.recommendedAction],
+      ["Opportunity score (model estimate)", `${score.overall} / 100`],
+      ["Recommended action", score.fit.recommendedAction],
     ],
     theme: "striped",
     headStyles: { fillColor: [30, 41, 59] },
@@ -204,7 +183,7 @@ export function generateOpportunityReportPDF(
 
   doc.setFontSize(12)
   doc.text(
-    `Recommended Offer — ${score.recommendedOffer.targetConversionPct}% conversion`,
+    "Recommended Offer",
     margin,
     y + 6,
   )

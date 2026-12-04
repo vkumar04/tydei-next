@@ -1,15 +1,21 @@
 import { toast } from "sonner"
 import { toCSV, buildReportFilename } from "@/lib/reports/csv-export"
-import { formatPercent, formatCompactCurrency } from "@/lib/formatting"
+import { formatPercent } from "@/lib/formatting"
 import type { OpportunityReportPayload } from "@/lib/pdf"
 import {
   buildOpportunityNarrative,
   buildFacilityProposalNarrative,
   facilityProposedPrice,
 } from "@/lib/prospective-analysis/opportunity-narrative"
-import type { OpportunityEngineResult } from "@/lib/prospective-analysis/opportunity-engine"
-import type { VendorOpportunityScore } from "@/lib/prospective-analysis/vendor-opportunity-score"
-import type { FacilityCurrentStateSnapshot } from "@/components/vendor/prospective/facility-current-state"
+import {
+  OPPORTUNITY_FIT_CAPTION,
+  OPPORTUNITY_FIT_LABEL,
+  type OpportunityEngineResult,
+} from "@/lib/prospective-analysis/opportunity-engine"
+import {
+  OPPORTUNITY_SCORE_CAPTION,
+  type VendorOpportunityScore,
+} from "@/lib/prospective-analysis/vendor-opportunity-score"
 
 export interface OpportunityScenarioMeta {
   division: string
@@ -33,31 +39,6 @@ function triggerDownload(blob: Blob, filename: string): void {
 }
 
 const pct = (n: number) => formatPercent(n * 100)
-
-export function facilityCurrentStateRows(
-  f: FacilityCurrentStateSnapshot,
-): [string, string][] {
-  const revenueBasis =
-    f.revenueMode === "actuals"
-      ? "case-costing actuals"
-      : `manual: ${formatCompactCurrency(f.avgReimbursementPerCase)}/case × ${f.annualCaseVolume.toLocaleString("en-US")} cases`
-  return [
-    ["Facility", f.facilityName],
-    ["Your spend at this facility", formatCompactCurrency(f.currentVendorSpend)],
-    ["Net revenue", `${formatCompactCurrency(f.netRevenue)} (${revenueBasis})`],
-    ["EBITDA", `${formatCompactCurrency(f.ebitda)} (${pct(f.ebitdaMarginPct)} margin)`],
-    [
-      "DCF enterprise value",
-      `${formatCompactCurrency(f.dcf)} (${formatCompactCurrency(f.dcfExplicit)} explicit + ${formatCompactCurrency(f.dcfTerminalValue)} terminal)`,
-    ],
-    ["Annual cases", f.annualCaseVolume.toLocaleString("en-US")],
-    ["DCF % of EBITDA", pct(f.dcfPctOfEbitda)],
-    ["Discount rate", pct(f.discountRatePct)],
-    ["Cash flow growth", pct(f.cashFlowGrowthPct)],
-    ["Terminal growth", pct(f.terminalGrowthPct)],
-    ["DCF projection years", `${f.dcfProjectionYears} yrs`],
-  ]
-}
 
 export function facilityProposalTable(constructs: ExportDealConstruct[]): {
   head: string[]
@@ -166,25 +147,49 @@ function downloadFacilityProposalCsv(
   )
 }
 
-export function downloadOpportunityCsv(
+export interface ExportDealConstruct {
+  productName: string
+  category?: string
+  current: number
+  floor: number
+  target: number
+  ask: number
+  annualVolume: number
+  rebatePercent: number
+}
+
+export function opportunityOutcomeRows(
+  engine: OpportunityEngineResult,
+  score: VendorOpportunityScore,
+): [string, string | number][] {
+  return [
+    [OPPORTUNITY_FIT_CAPTION, OPPORTUNITY_FIT_LABEL[engine.fitBand]],
+    ["Incremental revenue", engine.incrementalRevenue],
+    ["Current revenue", engine.currentRevenue],
+    ["Target revenue", engine.targetRevenue],
+    ["Net unit impact", Math.round(engine.netUnitImpact)],
+    ["Territory recurring revenue", engine.territoryRecurringRevenue],
+    ["Capital / robotic revenue", engine.capitalRoboticRevenue],
+    [
+      `Opportunity score (${OPPORTUNITY_SCORE_CAPTION.toLowerCase()})`,
+      `${score.overall} / 100`,
+    ],
+    ["Recommended action", score.fit.recommendedAction],
+  ]
+}
+
+export function buildOpportunityCsv(
   engine: OpportunityEngineResult,
   score: VendorOpportunityScore,
   scenario: OpportunityScenarioMeta,
-  facility?: FacilityCurrentStateSnapshot | null,
   constructs?: ExportDealConstruct[],
-  audience: OpportunityReportAudience = "internal",
-): void {
-  if (audience === "facility") {
-    downloadFacilityProposalCsv(scenario, constructs ?? [])
-    return
-  }
+): string {
   const narrativeCsv = toCSV({
     columns: [{ key: "narrative", label: "Narrative" }],
     rows: buildOpportunityNarrative({
       scenario,
       engine,
       score,
-      facility,
       constructs,
     }).map((paragraph) => ({ narrative: paragraph })),
   })
@@ -199,16 +204,14 @@ export function downloadOpportunityCsv(
       { metric: "Facility", value: scenario.facility },
       { metric: "Price change vs ASP", value: pct(scenario.priceChangePct) },
       { metric: "Target market share", value: pct(scenario.targetShare) },
-      { metric: "Expected volume growth", value: pct(scenario.expectedVolumeGrowthPct) },
-      { metric: "Win probability", value: pct(engine.winProbability) },
-      { metric: "Incremental revenue", value: engine.incrementalRevenue },
-      { metric: "Current revenue", value: engine.currentRevenue },
-      { metric: "Target revenue", value: engine.targetRevenue },
-      { metric: "Net unit impact", value: Math.round(engine.netUnitImpact) },
-      { metric: "Blended market share", value: pct(engine.blendedMarketShare) },
-      { metric: "Territory recurring revenue", value: engine.territoryRecurringRevenue },
-      { metric: "Capital / robotic revenue", value: engine.capitalRoboticRevenue },
-      { metric: "Opportunity score", value: `${score.overall} / 100` },
+      {
+        metric: "Expected volume growth",
+        value: pct(scenario.expectedVolumeGrowthPct),
+      },
+      ...opportunityOutcomeRows(engine, score).map(([metric, value]) => ({
+        metric,
+        value,
+      })),
     ],
   })
 
@@ -220,27 +223,20 @@ export function downloadOpportunityCsv(
       { key: "scoreVal", label: "Score" },
     ],
     rows: [
-      ...score.financial.map((d) => ({ group: "Financial", label: d.label, weight: d.weight, scoreVal: Math.round(d.score) })),
-      ...score.strategic.map((d) => ({ group: "Strategic", label: d.label, weight: d.weight, scoreVal: Math.round(d.score) })),
+      ...score.financial.map((d) => ({
+        group: "Financial",
+        label: d.label,
+        weight: d.weight,
+        scoreVal: Math.round(d.score),
+      })),
+      ...score.strategic.map((d) => ({
+        group: "Strategic",
+        label: d.label,
+        weight: d.weight,
+        scoreVal: Math.round(d.score),
+      })),
     ],
   })
-
-  const facilityBlock = facility
-    ? [
-        "Facility Current State",
-        toCSV({
-          columns: [
-            { key: "metric", label: "Metric" },
-            { key: "value", label: "Value" },
-          ],
-          rows: facilityCurrentStateRows(facility).map(([metric, value]) => ({
-            metric,
-            value,
-          })),
-        }),
-        "",
-      ]
-    : []
 
   const constructBlock =
     constructs && constructs.length > 0
@@ -263,47 +259,84 @@ export function downloadOpportunityCsv(
         ]
       : []
 
-  const csv = [
+  return [
     "Narrative",
     narrativeCsv,
     "",
-    ...facilityBlock,
     ...constructBlock,
     "Opportunity Engine — Deal Scenario",
     outputs,
     "",
-    "Vendor Opportunity Score",
+    `Vendor Opportunity Score (${OPPORTUNITY_SCORE_CAPTION.toLowerCase()})`,
     dims,
     "",
-    "Recommended Offer (target " + score.recommendedOffer.targetConversionPct + "% conversion)",
-    score.recommendedOffer.items.map((i) => `,${i.replace(/,/g, ";")}`).join("\n"),
+    "Recommended Offer",
+    score.recommendedOffer.items
+      .map((i) => `,${i.replace(/,/g, ";")}`)
+      .join("\n"),
   ].join("\n")
+}
 
+export function downloadOpportunityCsv(
+  engine: OpportunityEngineResult,
+  score: VendorOpportunityScore,
+  scenario: OpportunityScenarioMeta,
+  constructs?: ExportDealConstruct[],
+  audience: OpportunityReportAudience = "internal",
+): void {
+  if (audience === "facility") {
+    downloadFacilityProposalCsv(scenario, constructs ?? [])
+    return
+  }
   triggerDownload(
-    new Blob([csv], { type: "text/csv;charset=utf-8" }),
+    new Blob([buildOpportunityCsv(engine, score, scenario, constructs)], {
+      type: "text/csv;charset=utf-8",
+    }),
     buildReportFilename("Opportunity Engine Scenario"),
   )
 }
 
-export interface ExportDealConstruct {
-  productName: string
-  category?: string
-  current: number
-  floor: number
-  target: number
-  ask: number
-  annualVolume: number
-  rebatePercent: number
+function pdfEngine(
+  engine: OpportunityEngineResult,
+): OpportunityReportPayload["engine"] {
+  return {
+    fitBand: engine.fitBand,
+    incrementalRevenue: engine.incrementalRevenue,
+    currentRevenue: engine.currentRevenue,
+    targetRevenue: engine.targetRevenue,
+    netUnitImpact: engine.netUnitImpact,
+    territoryRecurringRevenue: engine.territoryRecurringRevenue,
+    capitalRoboticRevenue: engine.capitalRoboticRevenue,
+  }
+}
+
+function pdfScore(
+  score: VendorOpportunityScore,
+): OpportunityReportPayload["score"] {
+  return {
+    overall: score.overall,
+    fit: {
+      band: score.fit.band,
+      recommendedAction: score.fit.recommendedAction,
+    },
+    recommendedOffer: { items: [...score.recommendedOffer.items] },
+  }
 }
 
 export function buildOpportunityPdfPayload(
   engine: OpportunityEngineResult,
   score: VendorOpportunityScore,
   scenario: OpportunityScenarioMeta,
-  facility?: FacilityCurrentStateSnapshot | null,
   constructs?: ExportDealConstruct[],
   audience: OpportunityReportAudience = "internal",
 ): OpportunityReportPayload {
+  const scenarioPayload = {
+    division: scenario.division,
+    facility: scenario.facility,
+    priceChangePct: scenario.priceChangePct,
+    targetShare: scenario.targetShare,
+    expectedVolumeGrowthPct: scenario.expectedVolumeGrowthPct,
+  }
   if (audience === "facility") {
     const table = facilityProposalTable(constructs ?? [])
     return {
@@ -318,42 +351,12 @@ export function buildOpportunityPdfPayload(
         summary: [
           ...table.summary,
           ["Category commitment", pct(scenario.targetShare)],
-          [
-            "Expected volume growth",
-            pct(scenario.expectedVolumeGrowthPct),
-          ],
+          ["Expected volume growth", pct(scenario.expectedVolumeGrowthPct)],
         ],
       },
-      scenario: {
-        division: scenario.division,
-        facility: scenario.facility,
-        priceChangePct: scenario.priceChangePct,
-        targetShare: scenario.targetShare,
-        expectedVolumeGrowthPct: scenario.expectedVolumeGrowthPct,
-      },
-      engine: {
-        winProbability: engine.winProbability,
-        incrementalRevenue: engine.incrementalRevenue,
-        currentRevenue: engine.currentRevenue,
-        targetRevenue: engine.targetRevenue,
-        netUnitImpact: engine.netUnitImpact,
-        blendedMarketShare: engine.blendedMarketShare,
-        territoryRecurringRevenue: engine.territoryRecurringRevenue,
-        capitalRoboticRevenue: engine.capitalRoboticRevenue,
-      },
-      score: {
-        overall: score.overall,
-        winProbability: {
-          probability: score.winProbability.probability,
-          riskLevel: score.winProbability.riskLevel,
-          recommendedAction: score.winProbability.recommendedAction,
-        },
-        recommendedOffer: {
-          targetConversionPct: score.recommendedOffer.targetConversionPct,
-          items: [...score.recommendedOffer.items],
-        },
-      },
-      facility: null,
+      scenario: scenarioPayload,
+      engine: pdfEngine(engine),
+      score: pdfScore(score),
       constructs: [],
     }
   }
@@ -363,44 +366,11 @@ export function buildOpportunityPdfPayload(
       scenario,
       engine,
       score,
-      facility,
       constructs,
     }),
-    scenario: {
-      division: scenario.division,
-      facility: scenario.facility,
-      priceChangePct: scenario.priceChangePct,
-      targetShare: scenario.targetShare,
-      expectedVolumeGrowthPct: scenario.expectedVolumeGrowthPct,
-    },
-    engine: {
-      winProbability: engine.winProbability,
-      incrementalRevenue: engine.incrementalRevenue,
-      currentRevenue: engine.currentRevenue,
-      targetRevenue: engine.targetRevenue,
-      netUnitImpact: engine.netUnitImpact,
-      blendedMarketShare: engine.blendedMarketShare,
-      territoryRecurringRevenue: engine.territoryRecurringRevenue,
-      capitalRoboticRevenue: engine.capitalRoboticRevenue,
-    },
-    score: {
-      overall: score.overall,
-      winProbability: {
-        probability: score.winProbability.probability,
-        riskLevel: score.winProbability.riskLevel,
-        recommendedAction: score.winProbability.recommendedAction,
-      },
-      recommendedOffer: {
-        targetConversionPct: score.recommendedOffer.targetConversionPct,
-        items: [...score.recommendedOffer.items],
-      },
-    },
-    facility: facility
-      ? {
-          facilityName: facility.facilityName,
-          rows: facilityCurrentStateRows(facility),
-        }
-      : null,
+    scenario: scenarioPayload,
+    engine: pdfEngine(engine),
+    score: pdfScore(score),
     constructs: (constructs ?? []).map((c) => ({
       productName: c.productName,
       category: c.category,
@@ -418,7 +388,6 @@ export async function downloadOpportunityPdf(
   engine: OpportunityEngineResult,
   score: VendorOpportunityScore,
   scenario: OpportunityScenarioMeta,
-  facility?: FacilityCurrentStateSnapshot | null,
   constructs?: ExportDealConstruct[],
   audience: OpportunityReportAudience = "internal",
 ): Promise<void> {
@@ -432,7 +401,6 @@ export async function downloadOpportunityPdf(
           engine,
           score,
           scenario,
-          facility,
           constructs,
           audience,
         ),

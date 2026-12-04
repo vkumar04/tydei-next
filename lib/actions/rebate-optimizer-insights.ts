@@ -17,6 +17,7 @@ import {
   type RebateInsightsInput,
   type RebateInsightsResponse,
 } from "@/lib/ai/rebate-optimizer-schemas"
+import { sanitizeRebateInsights } from "@/lib/ai/rebate-optimizer-commentary"
 
 const MODEL_ID = claudeModel.modelId
 const CACHE_TTL_MS = 15 * 60 * 1000
@@ -125,7 +126,7 @@ export async function getRebateOptimizerInsights(
     })
     if (cached) {
       const parsed = rebateInsightsResponseSchema.safeParse(cached.response)
-      if (parsed.success) return serialize(parsed.data)
+      if (parsed.success) return serialize(sanitizeRebateInsights(parsed.data, input))
     }
   }
 
@@ -176,7 +177,7 @@ Produce the JSON response exactly matching the schema. Include observations only
       `AI Smart Recommendations generation failed (AI returned an invalid payload: ${issues.join("; ")})`,
     )
   }
-  response = parsed.data
+  response = sanitizeRebateInsights(parsed.data, input)
 
   try {
     await recordClaudeUsage({

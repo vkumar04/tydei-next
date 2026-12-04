@@ -87,7 +87,7 @@ export function MarketShareHero({ stats, categoryRows }: MarketShareHeroProps) {
 
       <div className="mt-8 grid gap-6 border-y py-6 sm:grid-cols-2 lg:grid-cols-4">
         <HeroStat
-          label="Overall Share"
+          label="Share in Your Categories"
           value={`${stats.overallSharePct.toFixed(1)}%`}
           sublabel={`of ${formatCurrency(stats.totalMarketSpend)} tracked`}
           tone={stats.overallSharePct >= 25 ? "positive" : "muted"}
@@ -125,9 +125,8 @@ export function MarketShareHero({ stats, categoryRows }: MarketShareHeroProps) {
           <li className="flex items-start gap-2.5 text-sm leading-relaxed">
             <Trophy className="mt-0.5 h-4 w-4 flex-shrink-0 text-muted-foreground" />
             <span>
-              The <strong>By Category</strong> tab shows per-category share,
-              consolidates lookalike category names, and highlights low-share
-              growth targets.
+              The <strong>By Category</strong> tab shows per-category share
+              and highlights low-share growth targets.
             </span>
           </li>
           <li className="flex items-start gap-2.5 text-sm leading-relaxed">

@@ -188,10 +188,7 @@ describe("margin % surfaces share the priced-margin reducer", () => {
   })
 
   it("the vendor portal carries no contracted or estimated split", () => {
-    for (const p of [
-      "lib/actions/vendor-prospective.ts",
-      "components/vendor/prospective/facility-current-state.tsx",
-    ]) {
+    for (const p of ["lib/actions/vendor-prospective.ts"]) {
       expect(src(p), `${p}`).not.toMatch(
         /estimatedReimbursement|contractedReimbursement|estimatedCaseCount|estimatedCases|estimate:/,
       )

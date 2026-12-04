@@ -1,5 +1,14 @@
 export const RENEWALS_CRITICAL_UNSTARTED_DAYS = 14
 
+export function commitmentAtRiskSublabel(
+  atRisk: number,
+  withCommitmentData: number,
+): string {
+  if (atRisk > 0) return "under 80% commitment"
+  if (withCommitmentData <= 0) return "no commitment data"
+  return `none of ${withCommitmentData} with commitment data under 80%`
+}
+
 export interface RenewalWindowCounts {
   overdue: number
   expiring30: number

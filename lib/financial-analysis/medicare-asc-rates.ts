@@ -8,13 +8,17 @@ export interface MedicareAscRate {
 
 export const DEFAULT_PERCENT_OF_MEDICARE = 120
 
+export const ILLUSTRATIVE_MEDICARE_RATES_LABEL =
+  "Illustrative default rates - not CMS published figures. Upload your CMS ASC rate table."
+
+export const BUILT_IN_MEDICARE_TABLE_NAME = "Built-in illustrative defaults"
+
 const RATES: MedicareAscRate[] = [
   { group: "Total Knee Replacement", code: "CPT 27447", medicareRate: 9450 },
   { group: "Total Hip Replacement", code: "CPT 27130", medicareRate: 9641 },
   { group: "Partial Knee Replacement", code: "CPT 27446", medicareRate: 8450 },
   { group: "Knee Revision", code: "CPT 27487", medicareRate: 11200 },
   { group: "ROTATOR CUFF REPAIR", code: "CPT 29827", medicareRate: 5650 },
-  { group: "Shoulder", code: "CPT 29826", medicareRate: 3950 },
   { group: "Shoulder Replacement", code: "CPT 23472", medicareRate: 11800 },
   {
     group: "Total/Reverse Shoulder Replacement",
@@ -53,12 +57,6 @@ const RATES: MedicareAscRate[] = [
     medicareRate: 7850,
   },
   {
-    group: "Mini Frag",
-    code: "Small-fragment fixation",
-    medicareRate: 3200,
-    note: "Small-fragment internal-fixation set — modeled as adjunct fixation.",
-  },
-  {
     group: "Computer Assisted Nav",
     code: "CPT 20985",
     medicareRate: 0,
@@ -69,24 +67,6 @@ const RATES: MedicareAscRate[] = [
     code: "CPT 76497",
     medicareRate: 250,
     note: "Pre-operative planning imaging — modest separate allowable.",
-  },
-  {
-    group: "Orthovisc (DePuy)",
-    code: "HCPCS J7324",
-    medicareRate: 900,
-    note: "Viscosupplementation drug — ASP-based (ASP + 6%), per course.",
-  },
-  {
-    group: "Synvisc/ Synvisc One (Sanofi)",
-    code: "HCPCS J7325",
-    medicareRate: 950,
-    note: "Viscosupplementation drug — ASP-based (ASP + 6%), per course.",
-  },
-  {
-    group: "Series RT",
-    code: "Viscosupplementation series",
-    medicareRate: 850,
-    note: "Injection-series therapy — ASP-based per course.",
   },
   { group: "Other Sports Med", code: "CPT 29999", medicareRate: 3500 },
 ]
@@ -192,6 +172,14 @@ export function listEffectiveMedicareRates(
   return rows.sort((a, b) =>
     (a.label || a.group).localeCompare(b.label || b.group),
   )
+}
+
+export function usesIllustrativeMedicareRates(
+  rates: readonly (ResolvedMedicareRate | undefined)[],
+  manualRate: number | null = null,
+): boolean {
+  if (manualRate != null) return false
+  return rates.some((r) => r?.source === "estimate" && r.medicareRate > 0)
 }
 
 export function effectiveReimbursementPerCase(

@@ -9,15 +9,10 @@ import {
   buildAnalysisPdfPayload,
 } from "@/components/facility/analysis/dashboard/export-analysis"
 import {
-  facilityCurrentStateRows,
-  buildOpportunityPdfPayload,
-} from "@/app/vendor/prospective/sections/export-opportunity"
-import {
   buildDashboardModel,
   DEFAULT_AI_INPUTS,
   type DashboardModel,
 } from "@/components/facility/analysis/dashboard/model"
-import type { FacilityCurrentStateSnapshot } from "@/components/vendor/prospective/facility-current-state"
 
 describe("buildNarrative (Analysis export story)", () => {
   const prospective = computeFacilityProspectiveModel(
@@ -102,43 +97,6 @@ describe("buildAnalysisCsv (export completeness)", () => {
   })
 })
 
-describe("facilityCurrentStateRows (Opportunity Engine export)", () => {
-  const snapshot: FacilityCurrentStateSnapshot = {
-    facilityName: "Lighthouse Surgical Center",
-    currentVendorSpend: 23_700_000,
-    netRevenue: 9_900_000,
-    ebitda: 2_970_000,
-    ebitdaMarginPct: 0.3,
-    dcf: 34_000_000,
-    dcfExplicit: 9_500_000,
-    dcfTerminalValue: 24_400_000,
-    annualCaseVolume: 674,
-    revenueMode: "manual",
-    avgReimbursementPerCase: 14_700,
-    dcfPctOfEbitda: 0.8,
-    discountRatePct: 0.1,
-    cashFlowGrowthPct: 0.03,
-    terminalGrowthPct: 0.03,
-    dcfProjectionYears: 5,
-  }
-  const rows = facilityCurrentStateRows(snapshot)
-  const flat = rows.map((r) => r.join(": ")).join("\n")
-
-  it("includes the facility name + the four headline figures", () => {
-    expect(flat).toMatch(/Facility: Lighthouse Surgical Center/)
-    expect(flat).toMatch(/Your spend at this facility/)
-    expect(flat).toMatch(/Net revenue/)
-    expect(flat).toMatch(/EBITDA/)
-    expect(flat).toMatch(/DCF enterprise value/)
-  })
-
-  it("shows the DCF explicit + terminal breakdown and the manual revenue basis", () => {
-    expect(flat).toMatch(/explicit \+/)
-    expect(flat).toMatch(/terminal/)
-    expect(flat).toMatch(/manual:.*\/case × 674 cases/)
-  })
-})
-
 describe("buildAnalysisPdfPayload (server-side PDF payload)", () => {
   const model = buildDashboardModel(
     DEFAULT_FACILITY_ASSUMPTIONS,
@@ -180,120 +138,5 @@ describe("buildAnalysisPdfPayload (server-side PDF payload)", () => {
     const noTerminal = { ...DEFAULT_FACILITY_ASSUMPTIONS, terminalGrowthPct: undefined }
     const p = buildAnalysisPdfPayload(model, noTerminal, "Live COG")
     expect(p.assumptions.terminalGrowthPct).toBe(0.03)
-  })
-})
-
-describe("buildOpportunityPdfPayload (server-side PDF payload)", () => {
-  const engine = {
-    winProbability: 0.62,
-    incrementalRevenue: 1_200_000,
-    currentRevenue: 3_000_000,
-    targetRevenue: 4_200_000,
-    netUnitImpact: 310,
-    blendedMarketShare: 0.41,
-    territoryRecurringRevenue: 5_000_000,
-    capitalRoboticRevenue: 750_000,
-  } as unknown as Parameters<typeof buildOpportunityPdfPayload>[0]
-  const score = {
-    overall: 71,
-    financial: [],
-    strategic: [],
-    winProbability: {
-      probability: 0.58,
-      riskLevel: "Medium",
-      recommendedAction: "Lead with the Target price",
-    },
-    recommendedOffer: { targetConversionPct: 60, items: ["Bundle rebate"] },
-  } as unknown as Parameters<typeof buildOpportunityPdfPayload>[1]
-  const snapshot: FacilityCurrentStateSnapshot = {
-    facilityName: "Lighthouse Surgical Center",
-    currentVendorSpend: 23_700_000,
-    netRevenue: 9_900_000,
-    ebitda: 2_970_000,
-    ebitdaMarginPct: 0.3,
-    dcf: 34_000_000,
-    dcfExplicit: 9_500_000,
-    dcfTerminalValue: 24_400_000,
-    annualCaseVolume: 674,
-    revenueMode: "manual",
-    avgReimbursementPerCase: 14_700,
-    dcfPctOfEbitda: 0.8,
-    discountRatePct: 0.1,
-    cashFlowGrowthPct: 0.03,
-    terminalGrowthPct: 0.03,
-    dcfProjectionYears: 5,
-  }
-
-  const payload = buildOpportunityPdfPayload(
-    engine,
-    score,
-    {
-      division: "Ortho",
-      facility: "Lighthouse Surgical Center",
-      priceChangePct: -0.05,
-      targetShare: 0.5,
-      expectedVolumeGrowthPct: 0.1,
-    },
-    snapshot,
-    [
-      {
-        productName: "Total Knee System",
-        current: 3200,
-        floor: 2800,
-        target: 2950,
-        ask: 3100,
-        annualVolume: 120,
-        rebatePercent: 3,
-      },
-    ],
-  )
-
-  it("carries scenario, engine outcomes, and score", () => {
-    expect(payload.scenario.division).toBe("Ortho")
-    expect(payload.engine.winProbability).toBe(0.62)
-    expect(payload.score.overall).toBe(71)
-    expect(payload.score.recommendedOffer.items).toEqual(["Bundle rebate"])
-  })
-
-  it("leads with the narrative story (section 1 of the PDF + CSV)", () => {
-    expect(payload.narrative.length).toBeGreaterThan(0)
-    expect(payload.narrative[0]).toMatch(
-      /Ortho is pitching Lighthouse Surgical Center/,
-    )
-    const story = payload.narrative.join(" ")
-    expect(story).toMatch(/deterministic model/)
-    expect(story).toMatch(/net revenue/i)
-    expect(story).toMatch(/proposed deal covers 1 product/)
-    expect(story).toMatch(/Bundle rebate/)
-  })
-
-  it("is honest when no facility snapshot rode along (modeled from defaults)", () => {
-    const bare = buildOpportunityPdfPayload(
-      engine,
-      score,
-      payload.scenario,
-      null,
-      undefined,
-    )
-    expect(bare.narrative.join(" ")).toMatch(/modeled from default assumptions/)
-  })
-
-  it("pre-formats the Facility Current State rows via the ONE shared builder", () => {
-    expect(payload.facility?.facilityName).toBe("Lighthouse Surgical Center")
-    expect(payload.facility?.rows).toEqual(facilityCurrentStateRows(snapshot))
-  })
-
-  it("carries the per-construct deal rows and defaults to [] when absent", () => {
-    expect(payload.constructs).toHaveLength(1)
-    expect(payload.constructs[0].productName).toBe("Total Knee System")
-    const bare = buildOpportunityPdfPayload(
-      engine,
-      score,
-      payload.scenario,
-      null,
-      undefined,
-    )
-    expect(bare.facility).toBeNull()
-    expect(bare.constructs).toEqual([])
   })
 })

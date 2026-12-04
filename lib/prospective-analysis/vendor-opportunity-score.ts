@@ -1,14 +1,17 @@
 import { clamp01, clamp0100 } from "@/lib/math/clamp"
-import type { OpportunityEngineResult } from "./opportunity-engine"
+import type {
+  OpportunityEngineResult,
+  OpportunityFitBand,
+} from "./opportunity-engine"
 
 export interface VendorOpportunityScoreInput {
   engine: OpportunityEngineResult
-  rebateCostPct: number
+  targetShare: number
+  rebateCostPct: number | null
   shareOfWalletGainPct: number
-  competitiveDisplacementScore: number
-  multiBuPenetrationScore: number
-  technologyAdoptionScore: number
-  competitiveThreat?: string
+  competitiveDisplacementScore: number | null
+  multiBuPenetrationScore: number | null
+  competitiveThreat?: string | null
   hasCapital?: boolean
 }
 
@@ -20,42 +23,36 @@ export interface ScoreDimension {
   weightedContribution: number
 }
 
-export type RiskLevel = "Low" | "Medium" | "High"
-
-export interface AiWinProbability {
-  probability: number
-  riskLevel: RiskLevel
-  competitiveThreat: string
+export interface OpportunityFitRead {
+  band: OpportunityFitBand
+  competitiveThreat: string | null
   recommendedAction: string
 }
 
 export interface RecommendedOffer {
-  targetConversionPct: number
   items: string[]
 }
+
+export const OPPORTUNITY_SCORE_CAPTION = "Model estimate"
 
 export interface VendorOpportunityScore {
   overall: number
   financial: ScoreDimension[]
   strategic: ScoreDimension[]
-  winProbability: AiWinProbability
+  fit: OpportunityFitRead
   recommendedOffer: RecommendedOffer
 }
 
 const FINANCIAL_WEIGHTS = {
-  aspImpact: 10,
   revenueGrowth: 15,
-  grossMarginImpact: 10,
   netUnitGrowth: 10,
   rebateCost: 5,
 } as const
 
 const STRATEGIC_WEIGHTS = {
-  marketShareGain: 15,
   shareOfWalletGain: 10,
   competitiveDisplacement: 10,
   multiBuPenetration: 10,
-  technologyAdoption: 5,
 } as const
 
 export function computeVendorOpportunityScore(
@@ -63,7 +60,6 @@ export function computeVendorOpportunityScore(
 ): VendorOpportunityScore {
   const { engine } = input
 
-  const aspScore = scale01(engine.netUnitImpact > 0 ? 0.7 : 0.3)
   const revenueGrowthScore = scale01(
     engine.currentRevenue > 0
       ? engine.incrementalRevenue / engine.currentRevenue / 3
@@ -71,7 +67,6 @@ export function computeVendorOpportunityScore(
         ? 1
         : 0,
   )
-  const grossMarginScore = scale01(0.6)
   const netUnitScore = scale01(
     engine.currentUnits > 0
       ? engine.netUnitImpact / engine.currentUnits
@@ -79,10 +74,8 @@ export function computeVendorOpportunityScore(
         ? 1
         : 0,
   )
-  const rebateCostScore = scale01(1 - clamp01(input.rebateCostPct * 4))
 
   const financial: ScoreDimension[] = [
-    dim("aspImpact", "ASP Impact", FINANCIAL_WEIGHTS.aspImpact, aspScore),
     dim(
       "revenueGrowth",
       "Revenue Growth",
@@ -90,91 +83,84 @@ export function computeVendorOpportunityScore(
       revenueGrowthScore,
     ),
     dim(
-      "grossMarginImpact",
-      "Gross Margin Impact",
-      FINANCIAL_WEIGHTS.grossMarginImpact,
-      grossMarginScore,
-    ),
-    dim(
       "netUnitGrowth",
       "Net Unit Growth",
       FINANCIAL_WEIGHTS.netUnitGrowth,
       netUnitScore,
     ),
-    dim("rebateCost", "Rebate Cost", FINANCIAL_WEIGHTS.rebateCost, rebateCostScore),
   ]
+  if (input.rebateCostPct != null) {
+    financial.push(
+      dim(
+        "rebateCost",
+        "Rebate Cost",
+        FINANCIAL_WEIGHTS.rebateCost,
+        scale01(1 - clamp01(input.rebateCostPct * 4)),
+      ),
+    )
+  }
 
-  const marketShareScore = scale01(engine.blendedMarketShare * 1.5)
   const strategic: ScoreDimension[] = [
-    dim(
-      "marketShareGain",
-      "Market Share Gain",
-      STRATEGIC_WEIGHTS.marketShareGain,
-      marketShareScore,
-    ),
     dim(
       "shareOfWalletGain",
       "Share of Wallet Gain",
       STRATEGIC_WEIGHTS.shareOfWalletGain,
       scale01(input.shareOfWalletGainPct),
     ),
-    dim(
-      "competitiveDisplacement",
-      "Competitive Displacement",
-      STRATEGIC_WEIGHTS.competitiveDisplacement,
-      clamp0100(input.competitiveDisplacementScore),
-    ),
-    dim(
-      "multiBuPenetration",
-      "Multi-BU Penetration",
-      STRATEGIC_WEIGHTS.multiBuPenetration,
-      clamp0100(input.multiBuPenetrationScore),
-    ),
-    dim(
-      "technologyAdoption",
-      "Technology Adoption",
-      STRATEGIC_WEIGHTS.technologyAdoption,
-      clamp0100(input.technologyAdoptionScore),
-    ),
   ]
+  if (input.competitiveDisplacementScore != null) {
+    strategic.push(
+      dim(
+        "competitiveDisplacement",
+        "Competitive Displacement",
+        STRATEGIC_WEIGHTS.competitiveDisplacement,
+        clamp0100(input.competitiveDisplacementScore),
+      ),
+    )
+  }
+  if (input.multiBuPenetrationScore != null) {
+    strategic.push(
+      dim(
+        "multiBuPenetration",
+        "Multi-BU Penetration",
+        STRATEGIC_WEIGHTS.multiBuPenetration,
+        clamp0100(input.multiBuPenetrationScore),
+      ),
+    )
+  }
 
-  const overall = Math.round(
-    [...financial, ...strategic].reduce(
-      (s, d) => s + d.weightedContribution,
-      0,
-    ),
-  )
+  const all = [...financial, ...strategic]
+  const totalWeight = all.reduce((s, d) => s + d.weight, 0)
+  const overall =
+    totalWeight > 0
+      ? Math.round(
+          (all.reduce((s, d) => s + d.weightedContribution, 0) / totalWeight) *
+            100,
+        )
+      : 0
 
   return {
     overall,
     financial,
     strategic,
-    winProbability: buildWinProbability(input),
+    fit: buildFitRead(input),
     recommendedOffer: buildRecommendedOffer(input),
   }
 }
 
-function buildWinProbability(
-  input: VendorOpportunityScoreInput,
-): AiWinProbability {
-  const p = input.engine.winProbability
-  const riskLevel: RiskLevel = p >= 0.6 ? "Low" : p >= 0.35 ? "Medium" : "High"
-
+function buildFitRead(input: VendorOpportunityScoreInput): OpportunityFitRead {
   let recommendedAction: string
   if (!input.hasCapital) {
     recommendedAction = "Add SPD financing"
-  } else if (input.rebateCostPct > 0.12) {
+  } else if (input.rebateCostPct != null && input.rebateCostPct > 0.12) {
     recommendedAction = "Restructure rebate to a growth-tied ladder"
-  } else if (input.technologyAdoptionScore < 50) {
-    recommendedAction = "Bundle technology / robotics adoption"
   } else {
     recommendedAction = "Lock multi-year commitment with price protection"
   }
 
   return {
-    probability: p,
-    riskLevel,
-    competitiveThreat: input.competitiveThreat ?? "Incumbent supplier",
+    band: input.engine.fitBand,
+    competitiveThreat: input.competitiveThreat ?? null,
     recommendedAction,
   }
 }
@@ -183,15 +169,13 @@ function buildRecommendedOffer(
   input: VendorOpportunityScoreInput,
 ): RecommendedOffer {
   const items: string[] = []
-  const targetSharePct = Math.round(input.engine.blendedMarketShare * 100)
-
-  items.push(`${Math.max(70, Math.min(90, targetSharePct + 20))}% TJA commitment`)
-  items.push(`${Math.max(60, Math.min(80, targetSharePct + 10))}% Sports commitment`)
+  const targetSharePct = Math.round(clamp01(input.targetShare) * 100)
+  if (targetSharePct > 0) {
+    items.push(`${targetSharePct}% category commitment (your target share)`)
+  }
   if (!input.hasCapital) items.push("SPD financing")
-  items.push("10% growth rebate")
-  items.push("mymobility inclusion")
-
-  return { targetConversionPct: 90, items }
+  items.push("Growth-tied rebate ladder")
+  return { items }
 }
 
 function dim(

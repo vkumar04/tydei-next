@@ -17,12 +17,6 @@ import type { VendorProspectiveResult } from "@/lib/prospective-analysis/vendor-
 import { DealScoreLegend } from "@/components/vendor/prospective/deal-score-view"
 
 export function ResultsView({ result }: { result: VendorProspectiveAnalysisResult }) {
-  const t = result.tierOptimization
-  const hasTierAnalysis =
-    t.achievedTier != null ||
-    t.distanceToNextTier != null ||
-    t.additionalRebateAtNextTier != null
-
   return (
     <div className="space-y-4">
       <DealScoreLegend breakdown={result.dealScore} />
@@ -44,7 +38,6 @@ export function ResultsView({ result }: { result: VendorProspectiveAnalysisResul
 
       <div className="grid gap-4 lg:grid-cols-2">
         <PenetrationCard result={result} />
-        {hasTierAnalysis && <TierOptimizationCard result={result} />}
       </div>
 
       {result.capitalAnalysis && <CapitalCard result={result} />}
@@ -162,43 +155,6 @@ function PenetrationCard({ result }: { result: VendorProspectiveResult }) {
           value={formatCurrency(result.revenueAtRisk)}
           emphasis
         />
-      </CardContent>
-    </Card>
-  )
-}
-
-function TierOptimizationCard({ result }: { result: VendorProspectiveResult }) {
-  const t = result.tierOptimization
-  return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2 text-base">
-          <Sparkles className="h-4 w-4" />
-          Tier optimization
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3 text-sm">
-        <Row
-          label="Achieved tier"
-          value={
-            t.achievedTier
-              ? (t.achievedTier.tierName ?? `Tier ${t.achievedTier.tierNumber}`)
-              : "none"
-          }
-        />
-        {t.distanceToNextTier != null && (
-          <Row
-            label="Distance to next"
-            value={formatCurrency(t.distanceToNextTier)}
-          />
-        )}
-        {t.additionalRebateAtNextTier != null && (
-          <Row
-            label="Additional rebate at next"
-            value={formatCurrency(t.additionalRebateAtNextTier)}
-          />
-        )}
-        <p className="border-t pt-3 text-muted-foreground">{t.recommendation}</p>
       </CardContent>
     </Card>
   )

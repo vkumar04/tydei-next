@@ -11,6 +11,7 @@ import {
   submittedForReviewLabel,
   type VendorSubmittedForReview,
 } from "@/lib/vendor/submitted-for-review-label"
+import { vendorDashboardSalesSublabel } from "@/lib/vendor/market-share-labels"
 
 export interface VendorDashboardHeroProps {
   vendorName: string
@@ -97,9 +98,9 @@ export function VendorDashboardHero({
           skeleton={<Skeleton className="h-9 w-28" />}
         />
         <HeroStat
-          label="Sales (Trailing 12 Mo)"
+          label="All Sales (Trailing 12 Mo)"
           value={isLoading ? null : formatCurrency(salesTrailing12Mo)}
-          sublabel={`lifetime ${formatCurrency(totalSpend)} · ${marketSharePercent.toFixed(1)}% market share (all time)`}
+          sublabel={vendorDashboardSalesSublabel(totalSpend, marketSharePercent)}
           tone={marketSharePercent >= 10 ? "positive" : "muted"}
           skeleton={<Skeleton className="h-9 w-28" />}
         />

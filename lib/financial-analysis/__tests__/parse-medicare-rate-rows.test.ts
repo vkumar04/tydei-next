@@ -183,8 +183,8 @@ describe("resolveMedicareAscRate — authoritative > uploaded > estimate", () =>
   })
 
   it("the built-in estimate applies where neither covers the group", () => {
-    const r = resolveMedicareAscRate("Shoulder", { overrides, uploaded })
-    expect(r?.medicareRate).toBe(3_950)
+    const r = resolveMedicareAscRate("Knee Meniscus Repair", { overrides, uploaded })
+    expect(r?.medicareRate).toBe(3_450)
     expect(r?.source).toBe("estimate")
   })
 

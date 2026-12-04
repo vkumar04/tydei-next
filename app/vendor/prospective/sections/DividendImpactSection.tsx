@@ -50,11 +50,14 @@ import {
   type ProformaLineItems,
   type PurchaseScenario,
 } from "@/lib/financial-analysis/proforma-pnl"
-import { FileSpreadsheet } from "lucide-react"
+import { FileSpreadsheet, AlertTriangle } from "lucide-react"
 import {
+  BUILT_IN_MEDICARE_TABLE_NAME,
   createMedicareRateResolver,
   effectiveReimbursementPerCase,
   DEFAULT_PERCENT_OF_MEDICARE,
+  ILLUSTRATIVE_MEDICARE_RATES_LABEL,
+  usesIllustrativeMedicareRates,
 } from "@/lib/financial-analysis/medicare-asc-rates"
 import {
   annualize,
@@ -246,6 +249,10 @@ export function DividendImpactSection({
     )
   }, [medicareBreakdown])
   const medicareRate = medicareRateOverride ?? blendedMedicareRate
+  const medicareRatesIllustrative = usesIllustrativeMedicareRates(
+    medicareBreakdown.map((m) => m.rate),
+    medicareRateOverride,
+  )
   const facilityReimbursement = effectiveReimbursementPerCase(
     medicareRate,
     percentOfMedicare,
@@ -393,7 +400,7 @@ export function DividendImpactSection({
     const savedRateSetId = p.payload.medicareRateSetId ?? null
     if (savedRateSetId && !rateSets.some((s) => s.id === savedRateSetId)) {
       toast.warning(
-        "The Medicare rate table this proposal was saved with is no longer available — the built-in CY2025 rates were used instead.",
+        "The Medicare rate table this proposal was saved with is no longer available — the built-in illustrative default rates were used instead. Upload your CMS ASC rate table.",
       )
       setRateSetId("")
     } else {
@@ -550,6 +557,7 @@ export function DividendImpactSection({
             payorGroupNames,
             percentOfMedicare,
             medicareRate,
+            medicareRatesIllustrative,
             facilityReimbursement,
             totalSelectedVolume,
             impact,
@@ -947,7 +955,7 @@ export function DividendImpactSection({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="builtin">
-                      Built-in — CMS CY2025 national average
+                      {BUILT_IN_MEDICARE_TABLE_NAME}
                     </SelectItem>
                     {rateSets.map((s) => (
                       <SelectItem key={s.id} value={s.id}>
@@ -958,8 +966,8 @@ export function DividendImpactSection({
                 </Select>
                 <span className="text-[11px] text-muted-foreground">
                   {activeRateSet
-                    ? `From ${activeRateSet.fileName}. Groups missing from the file fall back to the built-in rates.`
-                    : "Public CMS ASC national payment rates. Upload your own for a newer publication year or a locality-adjusted table."}
+                    ? `From ${activeRateSet.fileName}. Groups missing from the file fall back to the built-in illustrative defaults.`
+                    : ILLUSTRATIVE_MEDICARE_RATES_LABEL}
                 </span>
               </div>
               <ReadOnlyGuard title="Read-only access can't upload data">
@@ -974,6 +982,7 @@ export function DividendImpactSection({
                 </Button>
               </ReadOnlyGuard>
             </div>
+            {medicareRatesIllustrative ? <IllustrativeMedicareNotice /> : null}
             <Separator />
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               <div className="flex flex-col gap-1.5">
@@ -1019,6 +1028,7 @@ export function DividendImpactSection({
               <div className="flex flex-col justify-center rounded-md border border-border px-3 py-2">
                 <span className="text-[11px] text-muted-foreground">
                   Medicare allowable
+                  {medicareRatesIllustrative ? " · illustrative" : ""}
                 </span>
                 <span className="text-lg font-semibold tabular-nums">
                   {formatCurrency(medicareRate)}
@@ -1027,6 +1037,7 @@ export function DividendImpactSection({
               <div className="flex flex-col justify-center rounded-md border border-emerald-600/40 bg-emerald-600/10 px-3 py-2">
                 <span className="text-[11px] text-muted-foreground">
                   Facility reimbursement/case
+                  {medicareRatesIllustrative ? " · illustrative" : ""}
                 </span>
                 <span
                   className={`text-lg font-semibold tabular-nums ${GOOD_TONE}`}
@@ -1048,6 +1059,9 @@ export function DividendImpactSection({
                     <span className="text-muted-foreground">
                       {m.group}
                       {m.rate ? ` · ${m.rate.code}` : " · no public rate"}
+                      {m.rate?.source === "estimate" && m.rate.medicareRate > 0
+                        ? " · illustrative"
+                        : ""}
                     </span>
                     <span className="tabular-nums">
                       {m.rate ? formatCurrency(m.rate.medicareRate) : "—"} ·{" "}
@@ -1061,6 +1075,9 @@ export function DividendImpactSection({
         </Card>
       ) : null}
 
+      {groupsSelected && medicareRatesIllustrative ? (
+        <IllustrativeMedicareNotice />
+      ) : null}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <DeltaTile
           label="Net Operating Income"
@@ -1386,6 +1403,18 @@ export function DividendImpactSection({
           setMedicareRateOverride(null)
         }}
       />
+    </div>
+  )
+}
+
+function IllustrativeMedicareNotice() {
+  return (
+    <div
+      role="note"
+      className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-700/50 dark:bg-amber-950/30 dark:text-amber-200"
+    >
+      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+      <span>{ILLUSTRATIVE_MEDICARE_RATES_LABEL}</span>
     </div>
   )
 }

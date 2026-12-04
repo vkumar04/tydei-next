@@ -18,9 +18,19 @@ export interface OpportunityScenarioInput {
   incumbentStrength?: number
 }
 
+export type OpportunityFitBand = "low" | "medium" | "high"
+
+export const OPPORTUNITY_FIT_LABEL: Record<OpportunityFitBand, string> = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+}
+
+export const OPPORTUNITY_FIT_CAPTION =
+  "Opportunity fit (model estimate, not a probability)"
+
 export interface OpportunityEngineResult {
-  winProbability: number
-  winProbabilityBand: "long_shot" | "competitive" | "likely"
+  fitBand: OpportunityFitBand
 
   currentRevenue: number
   targetRevenue: number
@@ -30,7 +40,6 @@ export interface OpportunityEngineResult {
   targetUnits: number
   netUnitImpact: number
 
-  blendedMarketShare: number
   addressableSpend: number
 
   territoryRecurringRevenue: number
@@ -59,39 +68,34 @@ export function computeOpportunityEngine(
   const targetUnits = newAsp > 0 ? targetRevenue / newAsp : 0
   const netUnitImpact = targetUnits - currentUnits
 
-  const blendedMarketShare =
-    grownAddressable > 0 ? targetRevenue / grownAddressable : 0
-
   const capitalRoboticRevenue = Math.max(0, input.capitalRoboticRevenue ?? 0)
   const territoryRecurringRevenue =
     input.recurringServiceRevenue != null
       ? Math.max(0, input.recurringServiceRevenue)
       : Math.max(0, targetRevenue)
 
-  const winProbability = computeWinProbability({
-    priceChangePct: input.priceChangePct,
-    shareGap: targetShare - currentShare,
-    expectedVolumeGrowthPct: input.expectedVolumeGrowthPct,
-    incumbent,
-  })
-
   return {
-    winProbability,
-    winProbabilityBand: bandForWinProb(winProbability),
+    fitBand: fitBandForScore(
+      opportunityFitScore({
+        priceChangePct: input.priceChangePct,
+        shareGap: targetShare - currentShare,
+        expectedVolumeGrowthPct: input.expectedVolumeGrowthPct,
+        incumbent,
+      }),
+    ),
     currentRevenue,
     targetRevenue,
     incrementalRevenue,
     currentUnits,
     targetUnits,
     netUnitImpact,
-    blendedMarketShare,
     addressableSpend: input.addressableSpend,
     territoryRecurringRevenue,
     capitalRoboticRevenue,
   }
 }
 
-function computeWinProbability(args: {
+export function opportunityFitScore(args: {
   priceChangePct: number
   shareGap: number
   expectedVolumeGrowthPct: number
@@ -108,10 +112,24 @@ function computeWinProbability(args: {
   return clamp01(1 / (1 + Math.exp(-z)))
 }
 
-function bandForWinProb(p: number): OpportunityEngineResult["winProbabilityBand"] {
-  if (p >= 0.6) return "likely"
-  if (p >= 0.35) return "competitive"
-  return "long_shot"
+export function fitBandForScore(score: number): OpportunityFitBand {
+  if (score >= 0.6) return "high"
+  if (score >= 0.35) return "medium"
+  return "low"
+}
+
+export function savedOpportunityFitLabel(saved: {
+  fitBand?: OpportunityFitBand | null
+  winProbability?: number | null
+}): string {
+  if (saved.fitBand) return OPPORTUNITY_FIT_LABEL[saved.fitBand]
+  if (
+    typeof saved.winProbability === "number" &&
+    Number.isFinite(saved.winProbability)
+  ) {
+    return OPPORTUNITY_FIT_LABEL[fitBandForScore(saved.winProbability)]
+  }
+  return "—"
 }
 
 export const DEFAULT_OPPORTUNITY_SCENARIO: OpportunityScenarioInput = {

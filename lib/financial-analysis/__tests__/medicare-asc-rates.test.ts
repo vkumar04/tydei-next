@@ -3,7 +3,11 @@ import {
   getMedicareAscRate,
   getAllMedicareAscRates,
   effectiveReimbursementPerCase,
+  createMedicareRateResolver,
+  usesIllustrativeMedicareRates,
   DEFAULT_PERCENT_OF_MEDICARE,
+  ILLUSTRATIVE_MEDICARE_RATES_LABEL,
+  BUILT_IN_MEDICARE_TABLE_NAME,
 } from "../medicare-asc-rates"
 
 describe("medicare-asc-rates", () => {
@@ -43,5 +47,35 @@ describe("medicare-asc-rates", () => {
       expect(Number.isFinite(r.medicareRate)).toBe(true)
       expect(r.medicareRate).toBeGreaterThanOrEqual(0)
     }
+  })
+
+  it("drops the mislabelled rows: shoulder CPT 29826 and the non-CPT products", () => {
+    const rows = getAllMedicareAscRates()
+    const codes = rows.map((r) => r.code)
+    expect(codes).not.toContain("CPT 29826")
+    expect(codes.some((c) => /HCPCS|J7324|J7325/.test(c))).toBe(false)
+    const groups = rows.map((r) => r.group.toLowerCase())
+    for (const removed of ["mini frag", "orthovisc", "synvisc", "series rt"]) {
+      expect(groups.some((g) => g.includes(removed))).toBe(false)
+    }
+    for (const r of rows) expect(r.code).toMatch(/^CPT \d{5}$/)
+  })
+
+  it("names the built-in table as illustrative, not CMS published", () => {
+    expect(BUILT_IN_MEDICARE_TABLE_NAME).toBe("Built-in illustrative defaults")
+    expect(ILLUSTRATIVE_MEDICARE_RATES_LABEL).toMatch(/not CMS published/)
+  })
+
+  it("flags illustrative rates only when a built-in rate is in use and no manual rate is set", () => {
+    const builtIn = createMedicareRateResolver()("Total Knee Replacement")
+    expect(builtIn?.source).toBe("estimate")
+    expect(usesIllustrativeMedicareRates([builtIn])).toBe(true)
+    expect(usesIllustrativeMedicareRates([builtIn], 9000)).toBe(false)
+
+    const uploaded = createMedicareRateResolver({
+      uploaded: [{ group: "Total Knee Replacement", code: "CPT 27447", medicareRate: 9100 }],
+    })("Total Knee Replacement")
+    expect(uploaded?.source).toBe("uploaded")
+    expect(usesIllustrativeMedicareRates([uploaded, undefined])).toBe(false)
   })
 })
