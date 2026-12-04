@@ -708,7 +708,7 @@ describe("missed-tier alerts project from days elapsed in the open period", () =
     const accrual = contract as unknown as AccrualContract
     return openPeriodTierProgress(
       accrual,
-      await loadContractOpenPeriodProjection(accrual, "fac-1", asOf),
+      await loadContractOpenPeriodProjection(accrual, "fac-1", asOf, "accrual"),
       asOf,
       feed,
     )!

@@ -25,14 +25,23 @@ import { toneSublabelClass } from "@/lib/ui/tone-colors"
 import { formatDateRange } from "@/lib/formatting"
 import { keyedBy } from "@/lib/utils/keyed-list"
 
+export const TIE_IN_COMPLIANCE_BASIS_NOTE: Record<"facility" | "vendor", string> = {
+  facility:
+    "Member spend is the contract-tagged purchases in each term's open evaluation period, measured against the annual minimum prorated to that period's length. Projected rebate is the open-period payable on all spend in the terms' scope, the same figure as the rebate optimizer; it is not the earned ledger. Earned to date lives in the contract header (\u201cRebates Earned\u201d).",
+  vendor:
+    "Member spend is the contract-tagged purchases in each term's open evaluation period, measured against the annual minimum prorated to that period's length. Projected rebate is the open-period payable on contract-tagged purchases; it is not the earned ledger. Earned to date lives in the contract header (\u201cRebate Earned\u201d).",
+}
+
 const fmtUsd = (n: number) =>
   `$${Math.round(n).toLocaleString("en-US")}`
 
 export function TieInComplianceCard({
   contractId,
   initialData,
+  portal,
 }: {
   contractId: string
+  portal: "facility" | "vendor"
   initialData?: Awaited<ReturnType<typeof getTieInCompliance>>
 }) {
   const [mode, setMode] =
@@ -134,13 +143,7 @@ export function TieInComplianceCard({
               />
             </div>
             <p className="text-[11px] text-muted-foreground">
-              Member spend is the contract-tagged purchases in each term&apos;s
-              open evaluation period, measured against the annual minimum
-              prorated to that period&apos;s length. Projected rebate is the
-              open-period payable on all spend in the terms&apos; scope, the
-              same figure as the rebate optimizer; it is not the earned
-              ledger. Earned to date lives in the contract header
-              (&ldquo;Rebates Earned&rdquo;).
+              {TIE_IN_COMPLIANCE_BASIS_NOTE[portal]}
             </p>
 
             <div className="space-y-3">

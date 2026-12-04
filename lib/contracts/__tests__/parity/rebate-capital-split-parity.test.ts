@@ -324,7 +324,7 @@ describe("cash rebates vs capital paydown split", () => {
       { id: "r-1", contract: { contractType: "usage", tieInCapitalContractId: "c-capital", vendorId: "v-1", facilityId: "fac-1" } },
       { id: "r-2", contract: { contractType: "tie_in", tieInCapitalContractId: "c-other", vendorId: "v-1", facilityId: "fac-1" } },
       { id: "r-3", contract: { contractType: "usage", tieInCapitalContractId: null } },
-    ])
+    ], null)
     expect(findMany).toHaveBeenNthCalledWith(1, {
       where: { id: { in: ["c-capital", "c-other"] } },
       select: { id: true, vendorId: true, facilityId: true },
@@ -360,18 +360,24 @@ describe("cash rebates vs capital paydown split", () => {
   })
 
   it("has every surface load the contract type and call the shared split", () => {
-    const surfaces: Array<{ file: string; helper: string }> = [
-      { file: "lib/dashboard/kpi-summary.ts", helper: "buildDashboardRebateSplit" },
-      { file: "lib/actions/vendor-dashboard.ts", helper: "splitEarnedRebatesLifetime" },
-      { file: "lib/actions/reports/overview.ts", helper: "buildReportOverview" },
-      { file: "lib/actions/vendor-reports/overview.ts", helper: "buildReportOverview" },
+    const surfaces: Array<{ file: string; helper: string; ledger: string }> = [
+      { file: "lib/dashboard/kpi-summary.ts", helper: "buildDashboardRebateSplit", ledger: "loadTieInCapitalTargets(prisma, rows, null)" },
+      { file: "lib/actions/vendor-dashboard.ts", helper: "splitEarnedRebatesLifetime", ledger: "loadTieInCapitalTargets(prisma, rows, primary)" },
+      { file: "lib/actions/reports/overview.ts", helper: "buildReportOverview", ledger: "loadTieInCapitalTargets(prisma, rows, null)" },
+      {
+        file: "lib/actions/vendor-reports/overview.ts",
+        helper: "buildReportOverview",
+        ledger: "loadTieInCapitalTargets(prisma, rows, contractsPrimaryOwnedByVendor(vendor.id, divisionIds))",
+      },
     ]
-    for (const { file, helper } of surfaces) {
+    for (const { file, helper, ledger } of surfaces) {
       const src = readFileSync(join(ROOT, file), "utf8")
       expect(src).toContain(helper)
       expect(src).toContain("contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT }")
-      expect(src).toContain("loadTieInCapitalTargets(prisma, rows)")
+      expect(src).toContain(ledger)
     }
+    const vendorDashboard = readFileSync(join(ROOT, "lib/actions/vendor-dashboard.ts"), "utf8")
+    expect(vendorDashboard).toContain("const primary = contractsPrimaryOwnedByVendor(vendorId, divisionIds)")
     const core = readFileSync(join(ROOT, "lib/reports/overview-core.ts"), "utf8")
     expect(core).toContain("splitEarnedRebatesLifetime")
     const agg = readFileSync(join(ROOT, "lib/dashboard/rebate-agg.ts"), "utf8")

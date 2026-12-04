@@ -116,6 +116,17 @@ describe("vendor contract header labels", () => {
     ).toBe(25)
   })
 
+  it("falls back to the percent-tier ceiling when a carve-out term has no priced carve rate", () => {
+    const carveOut = { termType: "carve_out", tiers: [{ rebateType: "percent_of_spend", rebateValue: 0 }] }
+    const ladder = { termType: "spend_rebate", tiers: [{ rebateType: "percent_of_spend", rebateValue: 0.2 }] }
+    expect(topTierRatePct([carveOut, ladder], null)).toBe(20)
+    expect(vendorEffectiveRate(2_681, 10_000, topTierRatePct([carveOut, ladder], null))).toEqual({
+      ratePct: null,
+      hidden: true,
+    })
+    expect(vendorEffectiveRate(1_500, 10_000, topTierRatePct([carveOut, ladder], null)).hidden).toBe(false)
+  })
+
   it("shows Flex (17.51% earned, 18.85% carve-out rate) and hides S&N (26.81% over a 20% top tier)", () => {
     const carveOut = { termType: "carve_out", tiers: [{ rebateType: "percent_of_spend", rebateValue: 0 }] }
     expect(vendorEffectiveRate(1_751, 10_000, topTierRatePct([carveOut], 0.1885))).toEqual({

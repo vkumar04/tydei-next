@@ -4,9 +4,10 @@ import {
   type ContractFacilityLinks,
 } from "@/lib/contracts/contract-facility-scope"
 import {
-  loadContractsAccrualDailySpend,
   loadContractsAccrualSpend,
+  loadContractsRebateBasisDailySpend,
   type AccrualSpendContract,
+  type EarnedRateSpendContract,
 } from "@/lib/contracts/contract-accrual-spend"
 import {
   loadContractsMatchedSpend,
@@ -109,9 +110,10 @@ export async function loadContractsCurrentSpend(
   return out
 }
 
-export interface EarnedRateContract extends CurrentSpendContract {
-  rebates?: readonly EarnedPeriodRow[] | null
-}
+export type EarnedRateContract = CurrentSpendContract &
+  EarnedRateSpendContract & {
+    rebates?: readonly EarnedPeriodRow[] | null
+  }
 
 export async function loadContractsTrailingEarnedRate(
   contracts: readonly EarnedRateContract[],
@@ -142,7 +144,7 @@ export async function loadContractsEarnedRateInWindow(
     }
   }
   const daily = earliest
-    ? await loadContractsAccrualDailySpend(earning, callerFacilityId, {
+    ? await loadContractsRebateBasisDailySpend(earning, callerFacilityId, {
         from: earliest,
         to: asOf,
       })

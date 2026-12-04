@@ -666,7 +666,7 @@ describe("synthesizeAndPersistAlerts", () => {
       tier_rebate: 4,
     })
     const accrual = contract as unknown as AccrualContract
-    const projection = await loadContractOpenPeriodProjection(accrual, "fac-1")
+    const projection = await loadContractOpenPeriodProjection(accrual, "fac-1", new Date(), "accrual")
     const state = openPeriodTermState(projection, "t-tier")!
     const optimizerGap = openPeriodStepForTerm(accrual.terms[0]!, state).spendGap
     expect(created?.metadata.amount_needed).toBe(optimizerGap)

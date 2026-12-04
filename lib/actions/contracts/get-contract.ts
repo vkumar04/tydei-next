@@ -99,7 +99,7 @@ export async function getContract(
   const terms = contract.terms ?? []
   if (terms.length > 0) {
     const openProjection = terms.some((t) => hasSpendDollarTierLadder(t))
-      ? await loadContractOpenPeriodProjection(contract, facility.id, today)
+      ? await loadContractOpenPeriodProjection(contract, facility.id, today, "accrual")
       : null
     const carveOutExclusion = await loadCarveOutSpendExclusion(contract.id, terms)
     for (const t of terms) {
@@ -120,6 +120,7 @@ export async function getContract(
               : undefined,
             asOf: today,
             callerFacilityId: facility.id,
+            spendBasis: "accrual",
           })
       termScopedSpend[t.id] = spend.qualifying
       if (state) termTierState[t.id] = { tierSpend: state.tierSpend, tierAchieved: state.tierAchieved }

@@ -83,7 +83,7 @@ export async function loadFacilityAiContractPerformance(
 
   const inForce = isContractInForce(contract, asOf)
   const projection = inForce
-    ? await loadContractOpenPeriodProjection(contract, facilityId, asOf)
+    ? await loadContractOpenPeriodProjection(contract, facilityId, asOf, "accrual")
     : null
 
   const openPeriods: FacilityAiOpenPeriodTerm[] = []

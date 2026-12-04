@@ -49,7 +49,7 @@ export async function getRebateCalculationAudit(
   const asOf = new Date()
   const facilityIds = contractAccrualFacilityIds(contract, facility.id)
   const [projection, latestFeedDate, carveOut, rebates] = await Promise.all([
-    loadContractOpenPeriodProjection(contract, facility.id, asOf),
+    loadContractOpenPeriodProjection(contract, facility.id, asOf, "accrual"),
     loadLatestFeedDate(facilityIds, asOf),
     loadCarveOutSpendExclusion(contract.id, contract.terms),
     prisma.rebate.findMany({

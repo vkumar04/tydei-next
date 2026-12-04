@@ -56,7 +56,7 @@ export async function loadFacilityDashboardRebateRows(facilityId: string) {
       contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT },
     },
   })
-  return loadTieInCapitalTargets(prisma, rows)
+  return loadTieInCapitalTargets(prisma, rows, null)
 }
 
 export type FacilityDashboardRebateRow = Awaited<

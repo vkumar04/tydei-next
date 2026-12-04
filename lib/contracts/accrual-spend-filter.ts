@@ -61,6 +61,10 @@ export function effectiveSpendBasis(
   return callerFacilityId === null ? "contract" : requested
 }
 
+export function spendBasisForCaller(callerFacilityId: string | null): SpendBasis {
+  return effectiveSpendBasis("accrual", callerFacilityId)
+}
+
 export function carveOutBasisWhere(
   contractId: string,
   vendorIds: readonly string[],

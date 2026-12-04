@@ -938,10 +938,12 @@ never the test.
     status `on_contract` / `price_variance`) is the other basis: vendor
     surfaces, bundle compliance, tie-in member compliance, synthetic report
     periods and `contract-matched-spend.ts`. The timeline, the open-period
-    projection and `loadTermOpenWindowSpend` take `spendBasis`, and
-    `effectiveSpendBasis` forces `"contract"` whenever `callerFacilityId` is
-    null, so no vendor path can read the accrual basis
-    (`vendor-spend-basis-guard.test.ts`).
+    projection and `loadTermOpenWindowSpend` take `spendBasis` as a required
+    argument with no default: facility callers pass `"accrual"`, vendor and
+    null-facility callers `"contract"`, and a function both portals reach
+    passes `spendBasisForCaller(callerFacilityId)`. `effectiveSpendBasis`
+    forces `"contract"` whenever `callerFacilityId` is null, so no vendor
+    path can read the accrual basis (`vendor-spend-basis-guard.test.ts`).
   - **Carved SKUs.** A carved row (a `carve_out` term and a pricing row with
     `carveOutPercent`) counts toward the spend tier but is left out of the
     spend payout. The carve-out writer pays only rows with an `on_contract`
@@ -960,8 +962,11 @@ never the test.
   header only without it (`contracts-list-header-spend-parity.integration.test.ts`
   compares them with no period). The
   Compare tab's "Earned rate (12 mo)" is `loadContractsTrailingEarnedRate`
-  (same file, `earnedRebateRate` over `loadContractsAccrualDailySpend`):
-  earned ÷ accrual-basis spend inside the earned pay periods. The dashboard
+  (same file, `earnedRebateRate` over `loadContractsRebateBasisDailySpend`):
+  earned ÷ the spend the rebates were paid on, inside the earned pay
+  periods. That is accrual-basis spend, except for a contract whose only
+  terms are carve-outs (`isCarveOutOnlyContract`), which divides by its
+  carve-out basis (`carveOutBasisWhere`: matched-status rows only). The dashboard
   rebate yield is not on this basis: it is rebates earned YTD ÷ YTD
   on-contract spend (`facilityRebateYield`, `lib/dashboard/rebate-yield.ts`). The vendor
   portal stays on contract-tagged spend: performance spend and rebate rate
@@ -970,7 +975,11 @@ never the test.
   effective rate is lifetime earned ÷ contract-tagged lifetime spend, with
   no `ContractPeriod` read. A vendor rate above the contract's top percent
   tier rate, or above 100%, is never shown (`vendorEffectiveRate`,
-  `lib/vendor/contract-header-labels.ts`): the header prints
+  `lib/vendor/contract-header-labels.ts`). `topTierRatePct` skips a
+  `carve_out` term's tiers and adds the contract's highest pricing
+  `carveOutPercent` (`loadCarveOutMaxFractions`) to the ceiling; with no
+  priced carve rate it falls back to the percent-tier ceiling, and to 100%
+  only when there is no percent tier either. The header prints
   `EFFECTIVE_RATE_HIDDEN_NOTE` and the portfolio rate leaves that contract
   out. Market
   share through `loadVendorMarketShare` (`lib/vendor/market-share.ts`, on
@@ -1076,7 +1085,19 @@ never the test.
     capacity first; every dollar past it is cash, and the row that crosses
     it is split pro rata (`capitalSharesForGroup`). The loader
     (`loadTieInCapitalTargets` → `loadCapitalShares`) reads each group's
-    whole ledger, so a windowed list still splits in lifetime order. Rows
+    whole ledger, so a windowed list still splits in lifetime order. It
+    takes a required `ledgerScope`: facility surfaces pass `null`, every
+    vendor surface passes `contractsPrimaryOwnedByVendor(vendorId,
+    divisionIds)`, so a vendor's split reads only rebates on contracts it can
+    see and its boundary is computed from those rows alone (a visible
+    capital-applied row whose capital contract it cannot see is all
+    capital). The vendor surfaces print `VENDOR_CAPITAL_SPLIT_NOTE`
+    (`lib/vendor/contract-header-labels.ts`) to say the facility's split can
+    differ (`capital-ledger-division-scope.test.ts`). Every capital
+    balance read — the schedule, the capital projection and the vendor
+    report balance — takes its rebate paydown from the same allocation
+    (`splitWithCapitalShares` / `loadCollectedCapitalPaydown`), never from
+    the uncapped `sumRebateAppliedToCapital`. Rows
     need `id` in their select, and a capital-applied row without its
     `capitalShare` throws (`CAPITAL_ALLOCATION_NOT_LOADED`). The capital
     schedule's remaining balance is principal minus capital payments, so

@@ -413,6 +413,19 @@ describe("getVendorContractDetail — vendor effective rate", () => {
     expect(hidden.effectiveRateHidden).toBe(true)
   })
 
+  it("falls back to the percent-tier ceiling when a carve-out term has no pricing carve-out rate", async () => {
+    const terms = [
+      { termType: "carve_out", tiers: [{ rebateType: "percent_of_spend", rebateValue: 0 }] },
+      { termType: "spend_rebate", tiers: [{ rebateType: "percent_of_spend", rebateValue: 0.2 }] },
+    ]
+    const shown = await detail(87_550, terms)
+    expect(shown.effectiveRatePct).toBeCloseTo(17.51, 6)
+    expect(shown.effectiveRateHidden).toBe(false)
+    const hidden = await detail(134_050, terms)
+    expect(hidden.effectiveRatePct).toBeNull()
+    expect(hidden.effectiveRateHidden).toBe(true)
+  })
+
   it("hides a carve-out contract's rate above its highest pricing carve-out rate", async () => {
     carveOutMax = { "c-1": 0.1 }
     const t = await detail(87_550, [

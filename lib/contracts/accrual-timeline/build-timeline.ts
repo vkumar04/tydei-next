@@ -78,10 +78,10 @@ async function carveOutProjectionRows(
 export async function buildAccrualTimelineForContract(
   contract: AccrualContract,
   callerFacilityId: string | null,
-  options: { asOf?: Date; spendBasis?: SpendBasis } = {},
+  options: { asOf?: Date; spendBasis: SpendBasis },
 ) {
   const asOf = options.asOf ?? new Date()
-  const spendBasis = effectiveSpendBasis(options.spendBasis ?? "accrual", callerFacilityId)
+  const spendBasis = effectiveSpendBasis(options.spendBasis, callerFacilityId)
   const facilityIds = callerFacilityId
     ? contractAccrualFacilityIds(contract, callerFacilityId)
     : contractParticipatingFacilityIds(contract)

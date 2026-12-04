@@ -9,7 +9,7 @@ import {
   type EarnedRebateLike,
 } from "@/lib/contracts/rebate-earned-filter"
 import { sumFinancedPrincipal } from "@/lib/contracts/capital-line-items"
-import type { PrismaClient } from "@/lib/generated/prisma/client"
+import type { Prisma, PrismaClient } from "@/lib/generated/prisma/client"
 
 export interface RebateCapitalAppliedLike extends CollectedRebateLike {}
 
@@ -238,25 +238,31 @@ const CAPITAL_GROUP_SELECT = {
   creditEntries: { select: { creditAmount: true } },
 } as const
 
+export type CapitalLedgerScope = Prisma.ContractWhereInput | null
+
 export async function loadCapitalShares(
   db: CapitalSplitReader,
   groupIds: readonly string[],
+  ledgerScope: CapitalLedgerScope,
 ): Promise<Map<string, CapitalShare>> {
   const out = new Map<string, CapitalShare>()
   if (groupIds.length === 0) return out
   const groups = await db.contract.findMany({
-    where: { id: { in: [...groupIds] } },
+    where: ledgerScope
+      ? { AND: [{ id: { in: [...groupIds] } }, ledgerScope] }
+      : { id: { in: [...groupIds] } },
     select: CAPITAL_GROUP_SELECT,
   })
   if (groups.length === 0) return out
+  const groupMembers: Prisma.ContractWhereInput = {
+    OR: [
+      { id: { in: groups.map((g) => g.id) } },
+      { tieInCapitalContractId: { in: groups.map((g) => g.id) } },
+    ],
+  }
   const ledger = await db.rebate.findMany({
     where: {
-      contract: {
-        OR: [
-          { id: { in: groups.map((g) => g.id) } },
-          { tieInCapitalContractId: { in: groups.map((g) => g.id) } },
-        ],
-      },
+      contract: ledgerScope ? { AND: [groupMembers, ledgerScope] } : groupMembers,
     },
     select: {
       id: true,
@@ -290,6 +296,7 @@ export async function loadCapitalShares(
 export async function loadTieInCapitalTargets<T extends ContractTypedRebate & { id: string }>(
   db: CapitalSplitReader,
   rows: readonly T[],
+  ledgerScope: CapitalLedgerScope,
 ): Promise<T[]> {
   const ids = [
     ...new Set(
@@ -313,7 +320,16 @@ export async function loadTieInCapitalTargets<T extends ContractTypedRebate & { 
         .filter((id): id is string => id !== null),
     ),
   ]
-  return attachCapitalShares(withTargets, await loadCapitalShares(db, groupIds))
+  const attached = attachCapitalShares(
+    withTargets,
+    await loadCapitalShares(db, groupIds, ledgerScope),
+  )
+  if (ledgerScope === null) return attached
+  return attached.map((r) =>
+    isCapitalAppliedContract(r.contract) && !r.capitalShare
+      ? { ...r, capitalShare: FULL_CAPITAL_SHARE }
+      : r,
+  )
 }
 
 function scaledRebate<T extends ContractTypedRebate>(
@@ -374,6 +390,12 @@ export function splitEarnedRebatesLifetime<T extends ContractTypedRebate & Earne
   today: Date = new Date(),
 ): RebateCapitalSplit {
   return splitEarnedRebatesInWindow(rebates, null, today)
+}
+
+export async function loadCollectedCapitalPaydown<
+  T extends ContractTypedRebate & CollectedRebateLike & { id: string },
+>(db: CapitalSplitReader, rows: readonly T[], ledgerScope: CapitalLedgerScope): Promise<number> {
+  return splitCollectedRebates(await loadTieInCapitalTargets(db, rows, ledgerScope)).capitalPaydown
 }
 
 export function splitCollectedRebates<T extends ContractTypedRebate & CollectedRebateLike>(

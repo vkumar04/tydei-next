@@ -80,7 +80,7 @@ export async function loadVendorAiContractPerformance(
   if (!contract) return null
 
   const projection = isContractInForce(contract, asOf)
-    ? await loadContractOpenPeriodProjection(contract, null, asOf)
+    ? await loadContractOpenPeriodProjection(contract, null, asOf, "contract")
     : null
   const progress = projection ? openPeriodTierProgress(contract, projection, asOf, asOf) : null
   const hasNext = progress?.nextTierNumber != null && progress.stepKind === "payable_step"

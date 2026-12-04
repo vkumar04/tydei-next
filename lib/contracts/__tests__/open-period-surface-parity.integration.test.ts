@@ -188,7 +188,7 @@ d("open-period projection surfaces agree (real DB)", () => {
         },
       })
       const now = new Date()
-      const timeline = await buildAccrualTimelineForContract(contract, facilityId)
+      const timeline = await buildAccrualTimelineForContract(contract, facilityId, { spendBasis: "accrual" })
       const projected = Number(timeline.totals.projected)
       expect(projected).toBeCloseTo(f.expected.projected, 2)
 
@@ -213,6 +213,7 @@ d("open-period projection surfaces agree (real DB)", () => {
           carveOutExclusion,
           asOf: now,
           callerFacilityId: facilityId,
+          spendBasis: "accrual",
         })
         expect(window.qualifying).toBeCloseTo(state.qualifyingSpend, 2)
         expect(window.paying).toBeCloseTo(carveOutExclusion ? state.payingSpend : state.qualifyingSpend, 2)

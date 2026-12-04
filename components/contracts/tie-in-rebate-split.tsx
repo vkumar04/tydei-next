@@ -14,6 +14,7 @@ import {
   type ContractCapitalScheduleResult,
 } from "@/lib/actions/contracts/tie-in"
 import { queryKeys } from "@/lib/query-keys"
+import { VENDOR_CAPITAL_SPLIT_NOTE } from "@/lib/vendor/contract-header-labels"
 
 interface TieInRebateSplitProps {
   contractId: string
@@ -61,6 +62,9 @@ export function TieInRebateSplit({
               that flows through to the facility as a cash rebate. This is the
               same split the dashboard and reports use.
             </p>
+            {scope === "vendor" ? (
+              <p className="mt-1 text-xs">{VENDOR_CAPITAL_SPLIT_NOTE}</p>
+            ) : null}
           </TooltipContent>
         </Tooltip>
       </TooltipProvider>

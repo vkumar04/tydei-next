@@ -690,6 +690,7 @@ export function ContractDetailClient({
           {contract.contractType === "tie_in" ? (
             <TieInComplianceCard
               contractId={contractId}
+              portal="facility"
               initialData={initialPerformanceBundle?.tieIn ?? undefined}
             />
           ) : null}

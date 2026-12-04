@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db"
 import type { Prisma } from "@/lib/generated/prisma/client"
-import { accrualSpendWhere } from "@/lib/contracts/accrual-spend-filter"
+import { accrualSpendWhere, carveOutBasisWhere } from "@/lib/contracts/accrual-spend-filter"
 import {
   buildUnionCategoryWhereClause,
   type CategoryScopedTermLike,
@@ -75,6 +75,60 @@ export async function loadContractsAccrualSpend(
     if (!where) return
     const agg = await prisma.cOGRecord.aggregate({ where, _sum: { extendedPrice: true } })
     out.set(c.id, Number(agg._sum.extendedPrice ?? 0))
+  })
+  return out
+}
+
+export interface EarnedRateSpendContract extends AccrualSpendContract {
+  terms: readonly (CategoryScopedTermLike & { termType: string })[]
+}
+
+export function isCarveOutOnlyContract(terms: readonly { termType: string }[]): boolean {
+  return terms.length > 0 && terms.every((t) => t.termType === "carve_out")
+}
+
+function carveOutDailyWhere(
+  contract: AccrualSpendContract,
+  callerFacilityId: string,
+  window: SpendWindow,
+): Prisma.COGRecordWhereInput | null {
+  const facilityIds = contractAccrualFacilityIds(contract, callerFacilityId)
+  if (facilityIds.length === 0) return null
+  return {
+    ...cogFacilityWhere(facilityIds),
+    ...carveOutBasisWhere(contract.id, contractVendorIds(contract)),
+    ...(window.from || window.to
+      ? {
+          transactionDate: {
+            ...(window.from ? { gte: window.from } : {}),
+            ...(window.to ? { lte: window.to } : {}),
+          },
+        }
+      : {}),
+  }
+}
+
+export async function loadContractsRebateBasisDailySpend(
+  contracts: readonly EarnedRateSpendContract[],
+  callerFacilityId: string,
+  window: SpendWindow,
+): Promise<Map<string, DailySpend[]>> {
+  const out = new Map<string, DailySpend[]>()
+  const universes = new Map<string, Promise<string[]>>()
+  await inBatches(contracts, async (c) => {
+    const where = isCarveOutOnlyContract(c.terms)
+      ? carveOutDailyWhere(c, callerFacilityId, window)
+      : await accrualSpendWhereFor(c, callerFacilityId, window, universes)
+    if (!where) return
+    const rows = await prisma.cOGRecord.groupBy({
+      by: ["transactionDate"],
+      where,
+      _sum: { extendedPrice: true },
+    })
+    out.set(
+      c.id,
+      rows.map((r) => ({ day: r.transactionDate, spend: Number(r._sum.extendedPrice ?? 0) })),
+    )
   })
   return out
 }

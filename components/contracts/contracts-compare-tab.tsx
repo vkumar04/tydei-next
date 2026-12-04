@@ -189,7 +189,7 @@ function CompareSection({
 export const EARNED_RATE_LABEL = "Earned rate (12 mo)"
 
 export const EARNED_RATE_BASIS =
-  "Rebates earned in the last 12 months divided by the spend the rebate engine counted inside those rebates' own pay periods: the vendor's purchases in the contract's categories, less purchases matched to another contract. It does not equal Rebates Earned (lifetime) over Total Spend above."
+  "Rebates earned in the last 12 months divided by the spend those rebates were paid on, inside their own pay periods. For a contract whose only term is a carve-out, that is the purchases matched to the contract; for any other contract, it is the vendor's purchases in the contract's categories, less purchases matched to another contract. It does not equal Rebates Earned (lifetime) over Total Spend above."
 
 export function earnedRateDisplay(ratePct: number | null | undefined): {
   text: string

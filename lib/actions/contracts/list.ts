@@ -75,7 +75,7 @@ export async function getContracts(input: ContractFilters) {
           },
         },
         contractFacilities: { select: { facilityId: true } },
-        terms: { select: { appliesTo: true, categories: true } },
+        terms: { select: { appliesTo: true, categories: true, termType: true } },
       },
       orderBy: { updatedAt: "desc" },
       skip: ((filters.page ?? 1) - 1) * (filters.pageSize ?? 20),

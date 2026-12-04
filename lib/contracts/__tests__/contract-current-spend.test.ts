@@ -105,7 +105,7 @@ import {
   loadContractsTrailingEarnedRate,
 } from "@/lib/contracts/contract-current-spend"
 import { earnedRebateRate } from "@/lib/contracts/contract-matched-spend"
-import { earnedRateDisplay } from "@/components/contracts/contracts-compare-tab"
+import { EARNED_RATE_BASIS, earnedRateDisplay } from "@/components/contracts/contracts-compare-tab"
 
 const ASOF = new Date("2026-12-04T12:00:00Z")
 const VENDOR = { vendorId: "v-stryker", additionalVendorIds: [] as string[], terms: [] }
@@ -273,6 +273,46 @@ describe("loadContractsTrailingEarnedRate — the vendor portal's earned-rate ba
       ASOF,
     )
     expect(basis).toEqual(vendorBasis)
+  })
+
+  it("divides a carve-out-only contract by its carve-out basis: matched rows only", async () => {
+    cogRows = [
+      cog("c-1", 60_000, "2026-08-15"),
+      cog(null, 20_000, "2026-08-16"),
+      cog("c-1", 40_000, "2026-11-15"),
+      cog("c-other", 1_000_000, "2026-08-15"),
+    ]
+    const carveOnly = [{ termType: "carve_out", appliesTo: "all_products", categories: [] }]
+    const out = await loadContractsTrailingEarnedRate(
+      [{ id: "c-1", facilityId: "fac-1", contractFacilities: [], ...VENDOR, terms: carveOnly, rebates }],
+      "fac-1",
+      ASOF,
+    )
+    const basis = out.get("c-1")!
+    expect(basis.periodSpend).toBe(60_000)
+    expect(basis.ratePct).toBeCloseTo(5, 10)
+
+    const mixed = await loadContractsTrailingEarnedRate(
+      [
+        {
+          id: "c-1",
+          facilityId: "fac-1",
+          contractFacilities: [],
+          ...VENDOR,
+          terms: [...carveOnly, { termType: "spend_rebate", appliesTo: "all_products", categories: [] }],
+          rebates,
+        },
+      ],
+      "fac-1",
+      ASOF,
+    )
+    expect(mixed.get("c-1")!.periodSpend).toBe(80_000)
+  })
+
+  it("names both denominators in the Compare label", () => {
+    expect(EARNED_RATE_BASIS).toMatch(/only term is a carve-out/)
+    expect(EARNED_RATE_BASIS).toMatch(/purchases matched to the contract/)
+    expect(EARNED_RATE_BASIS).toMatch(/vendor's purchases in the contract's categories/)
   })
 
   it("never divides a lifetime rebate by a trailing spend, so the rate stays bounded", async () => {

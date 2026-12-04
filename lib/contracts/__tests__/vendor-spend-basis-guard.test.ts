@@ -180,6 +180,7 @@ describe("vendor spend basis: runtime guard", () => {
       carveOutExclusion: null,
       asOf: AS_OF,
       callerFacilityId: "fac-1",
+      spendBasis: "accrual",
     })
     const reads = spendReads()
     expect(reads.length).toBeGreaterThan(0)

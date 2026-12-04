@@ -159,7 +159,7 @@ const loadFacilityOptimizerProjectionsForRequest = cache(
     const settled = await mapInBatchesSettled(
       contracts,
       OPTIMIZER_PROJECTION_CONCURRENCY,
-      (contract) => loadContractOpenPeriodProjection(contract, facilityId, asOf),
+      (contract) => loadContractOpenPeriodProjection(contract, facilityId, asOf, "accrual"),
     )
     const projected: OptimizerContractProjection[] = []
     const failedContracts: OptimizerContract[] = []
@@ -283,6 +283,7 @@ export async function rebateOpportunitiesFromProjections(
           : undefined,
         asOf: now,
         callerFacilityId: facilityId,
+        spendBasis: "accrual",
       })
       if (!spend.open) continue
       const windowShare =

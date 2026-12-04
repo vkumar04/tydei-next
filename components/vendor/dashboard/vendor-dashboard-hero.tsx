@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency, formatNumber } from "@/lib/formatting"
 import { RebateCapitalBreakdown } from "@/components/shared/stats/rebate-capital-breakdown"
+import { VENDOR_CAPITAL_SPLIT_NOTE } from "@/lib/vendor/contract-header-labels"
 import type { RebateCapitalSplit } from "@/lib/contracts/rebate-capital-filter"
 import {
   submittedForReviewLabel,
@@ -134,6 +135,7 @@ export function VendorDashboardHero({
           columns={[
             { key: "earnedLifetime", label: "Earned lifetime", split: totalRebatesSplit },
           ]}
+          note={VENDOR_CAPITAL_SPLIT_NOTE}
         />
       ) : null}
 

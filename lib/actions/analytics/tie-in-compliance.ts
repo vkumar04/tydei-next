@@ -14,7 +14,10 @@ import {
   loadContractOpenPeriodProjection,
   loadTermOpenWindowSpend,
 } from "@/lib/contracts/open-period-projection"
-import { loadCarveOutSpendExclusion } from "@/lib/contracts/accrual-spend-filter"
+import {
+  loadCarveOutSpendExclusion,
+  spendBasisForCaller,
+} from "@/lib/contracts/accrual-spend-filter"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import { isThresholdTermType } from "@/lib/contracts/threshold-tier-payout"
 import {
@@ -90,6 +93,7 @@ async function computeTieInCompliance(
     contract,
     callerFacilityId,
     now,
+    spendBasisForCaller(callerFacilityId),
   )
 
   const spendFacilityIds = callerFacilityId

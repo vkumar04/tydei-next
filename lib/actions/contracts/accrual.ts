@@ -21,7 +21,7 @@ export async function getAccrualTimeline(contractId: string) {
       contractFacilities: { select: { facilityId: true } },
     },
   })
-  return buildAccrualTimelineForContract(contract, facility.id)
+  return buildAccrualTimelineForContract(contract, facility.id, { spendBasis: "accrual" })
 }
 
 export async function getVendorAccrualTimeline(contractId: string) {
@@ -37,5 +37,5 @@ export async function getVendorAccrualTimeline(contractId: string) {
       contractFacilities: { select: { facilityId: true } },
     },
   })
-  return buildAccrualTimelineForContract(contract, null)
+  return buildAccrualTimelineForContract(contract, null, { spendBasis: "contract" })
 }

@@ -84,7 +84,7 @@ export async function runAlertSynthesisForVendor(
 
   const tiered = contractRows.filter((c) => c.terms.some((t) => t.tiers.length > 0))
   const tierResults = await mapInBatchesSettled(tiered, TIER_PROGRESS_CONCURRENCY, async (c) => {
-    const projection = await loadContractOpenPeriodProjection(c, null, now)
+    const projection = await loadContractOpenPeriodProjection(c, null, now, "contract")
     return openPeriodTierProgress(c, projection, now, now)
   })
   const tierByContract = new Map<string, VendorSynthTierProgress>()

@@ -35,8 +35,8 @@ export interface ContractOpenPeriodProjection {
 export async function loadContractOpenPeriodProjection(
   contract: AccrualContract,
   callerFacilityId: string | null,
-  asOf: Date = new Date(),
-  spendBasis: SpendBasis = "accrual",
+  asOf: Date,
+  spendBasis: SpendBasis,
 ): Promise<ContractOpenPeriodProjection> {
   const timeline = await buildAccrualTimelineForContract(contract, callerFacilityId, {
     asOf,
@@ -111,9 +111,9 @@ export async function loadTermOpenWindowSpend(input: {
   thresholdContractCategoryName?: string | null
   asOf?: Date
   callerFacilityId: string | null
-  spendBasis?: SpendBasis
+  spendBasis: SpendBasis
 }): Promise<TermOpenWindowSpend> {
-  const spendBasis = effectiveSpendBasis(input.spendBasis ?? "accrual", input.callerFacilityId)
+  const spendBasis = effectiveSpendBasis(input.spendBasis, input.callerFacilityId)
   const asOf = input.asOf ?? new Date()
   const grid = buildAccrualWindows({
     contractEffectiveDate: input.contract.effectiveDate,

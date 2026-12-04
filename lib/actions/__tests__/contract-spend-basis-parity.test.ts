@@ -417,7 +417,7 @@ describe("utilization card reads the spend term's open-period payable, not the c
       await import("@/lib/contracts/open-period-projection")
     type ProjectionContract = Parameters<typeof loadContractOpenPeriodProjection>[0]
     const contract = contractRow as unknown as ProjectionContract
-    const projection = await loadContractOpenPeriodProjection(contract, "fac-1", NOW)
+    const projection = await loadContractOpenPeriodProjection(contract, "fac-1", NOW, "accrual")
     const state = openPeriodTermState(projection, termId)!
     const step = openPeriodStepForTerm(contract.terms.find((t) => t.id === termId)!, state)
     return { projection, state, step }

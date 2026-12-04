@@ -62,7 +62,7 @@ async function computeVendorDashboardStats(
         payPeriodEnd: true,
         contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT },
       },
-    }).then((rows) => loadTieInCapitalTargets(prisma, rows)),
+    }).then((rows) => loadTieInCapitalTargets(prisma, rows, primary)),
     prisma.contract.groupBy({
       by: ["facilityId"],
       where: {

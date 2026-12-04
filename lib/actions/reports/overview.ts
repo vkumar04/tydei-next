@@ -90,7 +90,7 @@ export async function getReportsOverview(input?: {
       rebateEarned: true,
       contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT },
     },
-  }).then((rows) => loadTieInCapitalTargets(prisma, rows))
+  }).then((rows) => loadTieInCapitalTargets(prisma, rows, null))
 
   return serialize(
     buildReportOverview({ contractRows, cogRows, rebateRows, referenceDate }),
