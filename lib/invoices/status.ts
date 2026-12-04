@@ -27,6 +27,8 @@ export function isApprovedStatus(status: string): boolean {
 
 export const VOID_STATUS = "void"
 
+export const DRAFT_STATUS = "draft"
+
 export function isVoidStatus(status: string): boolean {
   return status === VOID_STATUS
 }
@@ -67,4 +69,18 @@ export function isOutstandingForVendor(invoice: {
   if (isDisputeOpen(invoice.disputeStatus) || invoice.status === "disputed") return false
   const bucket = vendorInvoiceBucket(invoice.status)
   return bucket === "draft" || bucket === "sent" || bucket === "approved"
+}
+
+export type VendorInvoiceTab = "draft" | "submitted" | "approved" | "paid" | "other"
+
+export function vendorStatusTab(inv: { status: string }): VendorInvoiceTab {
+  const bucket = vendorInvoiceBucket(inv.status)
+  return bucket === "sent" ? "submitted" : bucket
+}
+
+export function isDisputedInvoice(inv: {
+  status: string
+  disputeStatus?: string | null
+}): boolean {
+  return inv.status === "disputed" || isDisputeOpen(inv.disputeStatus)
 }

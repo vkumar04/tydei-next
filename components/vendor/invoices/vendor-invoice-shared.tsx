@@ -10,7 +10,6 @@ import {
 } from "lucide-react"
 
 import type { InvoiceFlag } from "@/lib/invoices/validation"
-import { vendorInvoiceBucket } from "@/lib/invoices/status"
 
 export type InvoiceRow = {
   id: string
@@ -30,18 +29,6 @@ export type InvoiceRow = {
   pricingVisible: boolean
   hasFindings: boolean
   flags: InvoiceFlag[]
-}
-
-export function vendorStatusTab(inv: { status: string }): string {
-  const bucket = vendorInvoiceBucket(inv.status)
-  return bucket === "sent" ? "submitted" : bucket
-}
-
-export function isDisputedInvoice(inv: {
-  status: string
-  disputeStatus?: string | null
-}): boolean {
-  return inv.status === "disputed" || inv.disputeStatus === "disputed"
 }
 
 export interface StatusConfigEntry {

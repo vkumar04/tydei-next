@@ -18,6 +18,11 @@ import { contractQueries } from "@/hooks/contracts-queries"
 import { postImportJson } from "@/lib/api/post-import"
 import type { CreatePendingContractInput } from "@/lib/validators/pending-contracts"
 
+export const VENDOR_SUBMISSION_TOTALS_KEYS = [
+  queryKeys.vendorContracts.all,
+  queryKeys.vendorDashboard.all,
+] as const
+
 export function useVendorPendingContracts(vendorId: string) {
   return useQuery(renewalsQueries.vendorPendingContracts(vendorId))
 }
@@ -37,14 +42,18 @@ export function useCreatePendingContract() {
         input,
       ),
     {
-      invalidate: [queryKeys.pendingContracts.all, queryKeys.contracts.all],
+      invalidate: [
+        queryKeys.pendingContracts.all,
+        queryKeys.contracts.all,
+        ...VENDOR_SUBMISSION_TOTALS_KEYS,
+      ],
     },
   )
 }
 
 export function useWithdrawPendingContract() {
   return useToastMutation(withdrawPendingContract, {
-    invalidate: [queryKeys.pendingContracts.all],
+    invalidate: [queryKeys.pendingContracts.all, ...VENDOR_SUBMISSION_TOTALS_KEYS],
     success: "Contract withdrawn",
     error: "Failed to withdraw",
   })
@@ -52,7 +61,7 @@ export function useWithdrawPendingContract() {
 
 export function useDeletePendingContract() {
   return useToastMutation(deletePendingContract, {
-    invalidate: [queryKeys.pendingContracts.all],
+    invalidate: [queryKeys.pendingContracts.all, ...VENDOR_SUBMISSION_TOTALS_KEYS],
     success: "Submission deleted",
     error: "Failed to delete",
   })

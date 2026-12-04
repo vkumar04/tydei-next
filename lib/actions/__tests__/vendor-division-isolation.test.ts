@@ -176,7 +176,10 @@ vi.mock("@/lib/db", () => ({
           .map((f) => ({ id: f.id, name: f.name }))
       }),
     },
-    pendingContract: { count: vi.fn(async () => 0) },
+    pendingContract: {
+      count: vi.fn(async () => 0),
+      aggregate: vi.fn(async () => ({ _count: { _all: 0 }, _sum: { totalValue: null } })),
+    },
     cOGRecord: {
       aggregate: vi.fn(async () => ({ _sum: { extendedPrice: null } })),
       groupBy: vi.fn(async () => []),

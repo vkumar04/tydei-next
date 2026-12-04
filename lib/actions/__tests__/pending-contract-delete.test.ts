@@ -40,7 +40,11 @@ vi.mock("@/lib/actions/auth", () => ({
 }))
 
 vi.mock("@/lib/audit", () => ({ logAudit: logAuditMock }))
-vi.mock("next/cache", () => ({ revalidatePath: revalidatePathMock }))
+vi.mock("next/cache", () => ({
+  revalidatePath: revalidatePathMock,
+  revalidateTag: vi.fn(),
+  updateTag: vi.fn(),
+}))
 vi.mock("@/lib/cog/recompute", () => ({
   recomputeMatchStatusesForVendor: vi.fn(),
 }))

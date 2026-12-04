@@ -28,20 +28,17 @@ import { classifyInvoicePriority } from "@/lib/invoices/priority"
 import { VendorInvoiceControlBar } from "./vendor-invoice-control-bar"
 import { VendorInvoiceDetailDialog } from "./vendor-invoice-detail-dialog"
 import { VendorInvoiceHero } from "./vendor-invoice-hero"
-import {
-  isDisputedInvoice,
-  statusEntry,
-  statusTabs,
-  vendorStatusTab,
-  type InvoiceRow,
-} from "./vendor-invoice-shared"
-import { isOutstandingForVendor, isPaidStatus } from "@/lib/invoices/status"
+import { statusEntry, statusTabs, type InvoiceRow } from "./vendor-invoice-shared"
+import { isDisputedInvoice, vendorStatusTab } from "@/lib/invoices/status"
+import { EMPTY_VENDOR_INVOICE_SUMMARY } from "@/lib/invoices/vendor-summary"
 import { INVOICE_FLAG_LABEL } from "@/lib/invoices/validation"
 import { VendorInvoiceSubmitDialog } from "./vendor-invoice-submit-dialog"
 
 interface VendorInvoiceListProps {
   vendorId: string
 }
+
+const INVOICE_LIST_PAGE_SIZE = 200
 
 export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
   const [statusFilter, setStatusFilter] = useState<string>("all")
@@ -52,7 +49,7 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
   const [submitDialogOpen, setSubmitDialogOpen] = useState(false)
 
 
-  const { data, isLoading } = useVendorInvoices(vendorId, { pageSize: 200 })
+  const { data, isLoading } = useVendorInvoices(vendorId, { pageSize: INVOICE_LIST_PAGE_SIZE })
 
   const allInvoices = useMemo(
     () => (data?.invoices as unknown as InvoiceRow[]) ?? [],
@@ -87,39 +84,10 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
     })
   }, [allInvoices, facilityFilter, searchQuery, statusFilter])
 
-  const heroStats = useMemo(() => {
-    let totalInvoiced = 0
-    let paidAmount = 0
-    let outstandingAmount = 0
-    let disputedCount = 0
-    for (const inv of allInvoices) {
-      const amt = Number(inv.totalInvoiceCost ?? 0)
-      totalInvoiced += amt
-      const disputed = isDisputedInvoice(inv)
-      if (disputed) disputedCount += 1
-      if (isPaidStatus(inv.status)) paidAmount += amt
-      else if (isOutstandingForVendor(inv)) outstandingAmount += amt
-    }
-    return {
-      totalCount: allInvoices.length,
-      totalInvoiced,
-      paidAmount,
-      outstandingAmount,
-      disputedCount,
-    }
-  }, [allInvoices])
-
-  const tabCounts = useMemo(() => {
-    const counts: Record<string, number> = { all: allInvoices.length }
-    let disputed = 0
-    for (const inv of allInvoices) {
-      const tab = vendorStatusTab(inv)
-      counts[tab] = (counts[tab] ?? 0) + 1
-      if (isDisputedInvoice(inv)) disputed += 1
-    }
-    counts.disputed = disputed
-    return counts
-  }, [allInvoices])
+  const summary = data?.summary ?? EMPTY_VENDOR_INVOICE_SUMMARY
+  const tabCounts: Record<string, number> = summary.tabCounts
+  const loadedCount = allInvoices.length
+  const listedTotal = summary.tabCounts.all
 
   const columns: ColumnDef<InvoiceRow>[] = [
     {
@@ -308,7 +276,7 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
 
   return (
     <div className="space-y-6">
-      <VendorInvoiceHero stats={heroStats} loading={isLoading} />
+      <VendorInvoiceHero stats={summary} loading={isLoading} />
 
       <VendorInvoiceControlBar
         facilities={facilities}
@@ -338,6 +306,13 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
           })}
         </TabsList>
       </Tabs>
+
+      {listedTotal > loadedCount ? (
+        <p className="text-sm text-muted-foreground" data-testid="vendor-invoice-list-cap">
+          Showing the {loadedCount} most recent of {listedTotal} invoices. The totals
+          and tab counts above cover all of them.
+        </p>
+      ) : null}
 
       <DataTable
         columns={columns}

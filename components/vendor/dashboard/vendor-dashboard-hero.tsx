@@ -7,11 +7,16 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency, formatNumber } from "@/lib/formatting"
 import { RebateCapitalBreakdown } from "@/components/shared/stats/rebate-capital-breakdown"
 import type { RebateCapitalSplit } from "@/lib/contracts/rebate-capital-filter"
+import {
+  submittedForReviewLabel,
+  type VendorSubmittedForReview,
+} from "@/lib/vendor/submitted-for-review-label"
 
 export interface VendorDashboardHeroProps {
   vendorName: string
   activeContracts: number
   totalContracts: number
+  submittedForReview?: VendorSubmittedForReview
   salesTrailing12Mo: number
   totalSpend: number
   totalRebates: number
@@ -21,10 +26,20 @@ export interface VendorDashboardHeroProps {
   isLoading?: boolean
 }
 
+function activeContractsSublabel(
+  totalContracts: number,
+  submittedForReview: VendorSubmittedForReview | undefined,
+): string {
+  const total = `of ${formatNumber(totalContracts)} total`
+  const submitted = submittedForReview ? submittedForReviewLabel(submittedForReview) : null
+  return submitted ? `${total} · ${submitted}` : total
+}
+
 export function VendorDashboardHero({
   vendorName,
   activeContracts,
   totalContracts,
+  submittedForReview,
   salesTrailing12Mo,
   totalSpend,
   totalRebates,
@@ -71,7 +86,7 @@ export function VendorDashboardHero({
         <HeroStat
           label="Active Contracts"
           value={isLoading ? null : formatNumber(activeContracts)}
-          sublabel={`of ${formatNumber(totalContracts)} total`}
+          sublabel={activeContractsSublabel(totalContracts, submittedForReview)}
           tone="positive"
           skeleton={<Skeleton className="h-9 w-28" />}
         />

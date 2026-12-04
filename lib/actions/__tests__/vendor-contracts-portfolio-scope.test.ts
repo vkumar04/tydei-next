@@ -57,6 +57,9 @@ vi.mock("@/lib/db", () => ({
       aggregate: aggregateMock,
     },
     facility: { findMany: facilityFindManyMock },
+    pendingContract: {
+      aggregate: vi.fn().mockResolvedValue({ _count: { _all: 0 }, _sum: { totalValue: null } }),
+    },
   },
 }))
 vi.mock("@/lib/actions/auth", () => ({

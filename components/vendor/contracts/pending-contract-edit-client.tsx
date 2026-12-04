@@ -4,6 +4,7 @@ import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "next/navigation"
 import { queryKeys } from "@/lib/query-keys"
+import { VENDOR_SUBMISSION_TOTALS_KEYS } from "@/hooks/use-pending-contracts"
 import { PendingCapitalSchedule } from "@/components/contracts/pending-capital-schedule"
 import { PendingCapitalItemFields } from "./pending-capital-item-fields"
 import {
@@ -377,9 +378,11 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
       if (needsResubmit) {
         await resubmitPendingContract(pendingContractId)
       }
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.pendingContracts.all,
-      })
+      await Promise.all(
+        [queryKeys.pendingContracts.all, ...VENDOR_SUBMISSION_TOTALS_KEYS].map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
+      )
       toast.success(
         needsResubmit
           ? "Updated and resubmitted for facility review"

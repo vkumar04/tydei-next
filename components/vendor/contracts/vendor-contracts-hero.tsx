@@ -5,13 +5,17 @@ import { HeroStat } from "@/components/shared/stats/hero-stat"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency } from "@/lib/formatting"
+import {
+  submittedForReviewLabel,
+  type VendorSubmittedForReview,
+} from "@/lib/vendor/submitted-for-review-label"
 
 export interface VendorContractsHeroProps {
   totalContracts: number
   activeCount: number
   facilitiesServed: number
   totalValue: number
-  pendingReview: number
+  submittedForReview: VendorSubmittedForReview
   expiringSoon: number
   isLoading?: boolean
 }
@@ -21,7 +25,7 @@ export function VendorContractsHero({
   activeCount,
   facilitiesServed,
   totalValue,
-  pendingReview,
+  submittedForReview,
   expiringSoon,
   isLoading,
 }: VendorContractsHeroProps) {
@@ -50,13 +54,14 @@ export function VendorContractsHero({
           </h2>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {pendingReview > 0 && (
+          {!isLoading && submittedForReview.count > 0 && (
             <Badge
               variant="secondary"
               className="gap-1.5 bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100"
+              data-testid="vendor-contracts-submitted-for-review"
             >
               <AlertTriangle className="h-3.5 w-3.5" />
-              {pendingReview} pending review
+              {submittedForReviewLabel(submittedForReview)}
             </Badge>
           )}
           {expiringSoon > 0 && (
