@@ -13,9 +13,11 @@ import {
 
 export interface RenewalReminderProps {
   contractName: string
-  vendorName: string
+  vendorName?: string | null
+  facilityName?: string | null
   expirationDate: string
   contractId: string
+  contractPath?: string
   daysLeft: number
 }
 
@@ -29,9 +31,11 @@ export function subject({ contractName, daysLeft }: RenewalReminderProps): strin
 
 export default function RenewalReminder({
   contractName = "Contract",
-  vendorName = "Vendor",
+  vendorName = null,
+  facilityName = null,
   expirationDate = "",
   contractId = "",
+  contractPath,
   daysLeft = 30,
 }: RenewalReminderProps) {
   return (
@@ -46,7 +50,8 @@ export default function RenewalReminder({
       </Section>
 
       <MetaRow label="Contract" value={contractName} />
-      <MetaRow label="Vendor" value={vendorName} />
+      {vendorName ? <MetaRow label="Vendor" value={vendorName} /> : null}
+      {facilityName ? <MetaRow label="Facility" value={facilityName} /> : null}
       <MetaRow label="Expires" value={expirationDate} />
 
       <Text style={{ ...paragraph, marginTop: "16px" }}>
@@ -54,7 +59,7 @@ export default function RenewalReminder({
         terms, renegotiation, or sourcing alternatives.
       </Text>
 
-      <Button href={`${appUrl}/dashboard/contracts/${contractId}`} style={button}>
+      <Button href={`${appUrl}${contractPath ?? `/dashboard/contracts/${contractId}`}`} style={button}>
         Review contract
       </Button>
     </Layout>
