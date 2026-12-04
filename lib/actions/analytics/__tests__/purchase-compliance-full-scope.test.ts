@@ -280,6 +280,37 @@ describe("evaluatePurchaseCompliance — matching-engine statuses", () => {
     expect(report.compliantPurchases).toBe(1)
   })
 
+  it("keeps an in-term purchase compliant on a contract that has since expired", async () => {
+    const { prisma } = await import("@/lib/db")
+    const findMany = vi.mocked(prisma.contract.findMany)
+    contractRows = [
+      {
+        id: "c-old",
+        vendorId: "v-1",
+        effectiveDate: new Date("2025-01-01"),
+        expirationDate: new Date("2025-12-31"),
+        pricingItems: [{ vendorItemNo: "SKU-ON", unitPrice: 100 }],
+      },
+    ]
+    cogRows = [
+      {
+        id: "in-term",
+        vendorId: "v-1",
+        vendorName: "Arthrex",
+        vendorItemNo: "SKU-ON",
+        unitCost: 100,
+        quantity: 1,
+        transactionDate: new Date("2025-06-02"),
+      },
+    ]
+
+    const report = await okReport({ fromDate: "2025-01-01", toDate: "2025-12-31" })
+
+    expect(report.compliantPurchases).toBe(1)
+    const where = JSON.stringify(findMany.mock.calls.at(-1)?.[0])
+    expect(where).toContain('"status":"expired"')
+  })
+
   it("refuses an inverted date range instead of reporting 100%", async () => {
     const result = await evaluatePurchaseCompliance({
       fromDate: "2026-12-31",

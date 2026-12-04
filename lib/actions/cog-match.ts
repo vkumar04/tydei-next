@@ -42,8 +42,7 @@ export async function matchCOGToContracts(): Promise<{
   const contractedVendorIds = new Set<string>()
   for (const c of await prisma.contract.findMany({
     where: {
-      ...cogMatchContractWhere(),
-      ...contractsOwnedByFacility(facility.id),
+      AND: [cogMatchContractWhere(), contractsOwnedByFacility(facility.id)],
     },
     select: { vendorId: true, additionalVendorIds: true },
   })) {

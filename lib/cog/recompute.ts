@@ -24,7 +24,7 @@ import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import {
   cogMatchContractWhere,
-  isCogMatchStatus,
+  isCogMatchContract,
 } from "@/lib/contracts/lifecycle-status"
 
 type Db = PrismaClient | Prisma.TransactionClient
@@ -37,8 +37,8 @@ export async function loadContractsForVendor(
   const contracts = await db.contract.findMany({
     where: {
       OR: [{ vendorId }, { additionalVendorIds: { has: vendorId } }],
-      ...cogMatchContractWhere(),
       AND: [
+        cogMatchContractWhere(),
         {
           OR: [
             { facilityId },
@@ -183,7 +183,7 @@ export async function recomputeMatchStatusesForVendor(
   const activeContractsByVendor = new Map<string, ContractCandidate[]>()
   for (const c of contracts) {
     if (c.expirationDate === null) continue
-    if (!isCogMatchStatus(c.status)) continue
+    if (!isCogMatchContract(c)) continue
     if (!c.facilityIds.includes(facilityId)) continue
 
     const contractCandidate: ContractCandidate = {

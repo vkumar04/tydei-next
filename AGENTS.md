@@ -311,10 +311,14 @@ never the test.
     `engineEligibleContractOnDateWhere(date)` for a point-in-time lookup;
   - the COG matcher (facility and vendor COG re-match, its pricing-file and
     vendor+date cascade, and the vendor sets the Match Pricing / Re-run match
-    buttons and the COG page read) uses `cogMatchContractWhere()` /
-    `isCogMatchStatus` (stored active and expiring only, as before Dec 1), so
-    once `expireContracts()` stores a contract as expired, a re-match leaves
-    its COG rows off contract.
+    buttons, the COG page and the purchase-compliance report read) uses
+    `cogMatchContractWhere()` / `isCogMatchContract`: stored active or
+    expiring, plus stored expired only when its `expirationDate` has passed.
+    This gives the pre-Dec-1 result now that `expireContracts()` advances the
+    stored status: a contract the cron expired keeps its in-term matches (the
+    matcher's per-row date check still requires each purchase inside the
+    term), while a contract set to expired by hand before its end date
+    matches nothing. Compose it under `AND`; it is an `OR`.
 
   Stored status is advanced by `expireContracts()`
   (`lib/contracts/expire-contracts.ts`), which runs at the start of
@@ -971,8 +975,10 @@ never the test.
   category and facility gates: `pending` and `out_of_scope` rows, and
   `on_contract` / `price_variance` rows whose SKU is not priced on any of the
   vendor's contracts (pricing-file or vendor+date matches, `skuOnContract`),
-  are judged by `evaluatePurchaseCompliance` against the facility's in-force
-  contracts.
+  are judged by `evaluatePurchaseCompliance` against the facility's
+  contracts in the matcher's set (`cogMatchContractWhere`), each by its own
+  term, so a purchase made in term on a contract that has since expired stays
+  compliant.
 - **A tie-in bundle has one evaluator.** The bundle page and the contract's
   tie-in card both call `computeBundleStatus` (`lib/contracts/bundle-compute.ts`)
   and render `evaluateBundle` (`lib/contracts/bundle-evaluate.ts`). Member

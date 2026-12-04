@@ -5,7 +5,7 @@ import { requireFacility } from "@/lib/actions/auth"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { serialize } from "@/lib/serialize"
 import { withTelemetry } from "@/lib/actions/analytics/_telemetry"
-import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
+import { cogMatchContractWhere } from "@/lib/contracts/lifecycle-status"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import {
   complianceFromMatchStatus,
@@ -93,8 +93,7 @@ async function _evaluatePurchaseComplianceImpl(
 
   const contracts = await prisma.contract.findMany({
     where: {
-      ...contractsOwnedByFacility(facility.id),
-      ...inForceContractWhere(),
+      AND: [contractsOwnedByFacility(facility.id), cogMatchContractWhere()],
     },
     select: {
       id: true,

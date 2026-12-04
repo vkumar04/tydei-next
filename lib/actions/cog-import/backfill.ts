@@ -34,8 +34,7 @@ export async function backfillCOGEnrichment(): Promise<BackfillResult> {
 
   const contracts = await prisma.contract.findMany({
     where: {
-      ...contractsOwnedByFacility(facility.id),
-      ...cogMatchContractWhere(),
+      AND: [contractsOwnedByFacility(facility.id), cogMatchContractWhere()],
     },
     select: { id: true, vendorId: true, additionalVendorIds: true },
   })

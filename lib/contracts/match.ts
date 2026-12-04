@@ -1,7 +1,7 @@
 
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
-import { isCogMatchStatus } from "@/lib/contracts/lifecycle-status"
+import { isCogMatchContract } from "@/lib/contracts/lifecycle-status"
 
 export const PRICE_VARIANCE_THRESHOLD = 2
 
@@ -144,7 +144,7 @@ export function matchCOGRecordToContract(
     (c) =>
       (c.vendorId === recordVendorId ||
         (c.additionalVendorIds ?? []).includes(recordVendorId)) &&
-      isCogMatchStatus(c.status),
+      isCogMatchContract(c),
   )
   if (activeContracts.length === 0) {
     return { status: "off_contract_item", reason: "no active contract for vendor" }

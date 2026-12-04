@@ -44,10 +44,14 @@ export async function getCOGRecords(input: COGFilters) {
             name: true,
             contracts: {
               where: {
-                ...cogMatchContractWhere(),
-                OR: [
-                  { facilityId: facility.id },
-                  { contractFacilities: { some: { facilityId: facility.id } } },
+                AND: [
+                  cogMatchContractWhere(),
+                  {
+                    OR: [
+                      { facilityId: facility.id },
+                      { contractFacilities: { some: { facilityId: facility.id } } },
+                    ],
+                  },
                 ],
               },
               select: { id: true },
