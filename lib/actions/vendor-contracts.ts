@@ -1,21 +1,16 @@
 "use server"
 
 import { prisma } from "@/lib/db"
-import {
-  earnedRebateRate,
-  loadContractsMatchedDailySpend,
-  loadContractsMatchedSpend,
-} from "@/lib/contracts/contract-matched-spend"
+import { loadContractsMatchedSpend } from "@/lib/contracts/contract-matched-spend"
+import { topTierRatePct, vendorEffectiveRate } from "@/lib/vendor/contract-header-labels"
+import { loadCarveOutMaxFractions } from "@/lib/vendor/carve-out-max-rate"
 import { rebateNotesForDisplay } from "@/lib/contracts/ledger-notes-display"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { Prisma } from "@/lib/generated/prisma/client"
 import type { ContractStatus } from "@/lib/generated/prisma/client"
 import { serialize } from "@/lib/serialize"
 import { sumCollectedRebates } from "@/lib/contracts/rebate-collected-filter"
-import {
-  isRebateEarnedInWindow,
-  sumEarnedRebatesLifetime,
-} from "@/lib/contracts/rebate-earned-filter"
+import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
 import {
   primaryContractOwnershipWhereVendor,
   contractsOwnedByVendor,
@@ -174,12 +169,9 @@ export async function getVendorContractDetail(id: string, _vendorId?: string) {
     },
   })
 
-  const [spendAgg, cogAgg, rebateRows] = await Promise.all([
-    prisma.contractPeriod.aggregate({
-      where: { contractId: id },
-      _sum: { totalSpend: true },
-    }),
+  const [cogAgg, carveOutMax, rebateRows] = await Promise.all([
     loadContractsMatchedSpend([contract]),
+    loadCarveOutMaxFractions([contract.id]),
     prisma.rebate.findMany({
       where: { contractId: id },
       select: {
@@ -195,29 +187,19 @@ export async function getVendorContractDetail(id: string, _vendorId?: string) {
       orderBy: { payPeriodEnd: "desc" },
     }),
   ])
-  const periodSpend = Number(spendAgg._sum.totalSpend ?? 0)
-  const cogSpend = cogAgg.get(contract.id) ?? 0
-  const now = new Date()
-  const earliestEarnedStart = rebateRows
-    .filter((r) => isRebateEarnedInWindow(r, null, now))
-    .reduce<Date | null>(
-      (min, r) =>
-        r.payPeriodStart && (!min || r.payPeriodStart < min) ? r.payPeriodStart : min,
-      null,
-    )
-  const dailySpend = earliestEarnedStart
-    ? ((await loadContractsMatchedDailySpend([contract], {
-        from: earliestEarnedStart,
-        to: now,
-      })).get(contract.id) ?? [])
-    : []
-  const effectiveRate = earnedRebateRate(rebateRows, dailySpend, null, now)
+  const spend = cogAgg.get(contract.id) ?? 0
+  const rebateEarned = sumEarnedRebatesLifetime(rebateRows)
+  const effectiveRate = vendorEffectiveRate(
+    rebateEarned,
+    spend,
+    topTierRatePct(contract.terms, carveOutMax.get(contract.id) ?? null),
+  )
   const lifetimeTotals = {
-    spend: periodSpend > 0 ? periodSpend : cogSpend,
-    rebateEarned: sumEarnedRebatesLifetime(rebateRows),
+    spend,
+    rebateEarned,
     rebateCollected: sumCollectedRebates(rebateRows),
     effectiveRatePct: effectiveRate.ratePct,
-    effectiveRateBasisSpend: effectiveRate.periodSpend,
+    effectiveRateHidden: effectiveRate.hidden,
   }
 
   return serialize({

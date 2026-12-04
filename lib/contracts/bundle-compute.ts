@@ -1,5 +1,5 @@
 import type { Prisma, PrismaClient } from "@/lib/generated/prisma/client"
-import { ACCRUAL_SPEND_MATCH_STATUSES, accrualSpendWhere } from "@/lib/contracts/accrual-spend-filter"
+import { ACCRUAL_SPEND_MATCH_STATUSES, contractTaggedSpendWhere } from "@/lib/contracts/accrual-spend-filter"
 import {
   cogFacilityWhere,
   contractAccrualFacilityIds,
@@ -49,7 +49,7 @@ export function bundleMemberSpendWhere(
       : {}
   if (member.contractId && member.contract) {
     return {
-      ...accrualSpendWhere(member.contractId),
+      ...contractTaggedSpendWhere(member.contractId),
       ...cogFacilityWhere(contractAccrualFacilityIds(member.contract, callerFacilityId)),
       ...dateWhere,
     }

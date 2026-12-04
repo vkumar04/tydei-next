@@ -6,7 +6,8 @@ import { buildUnionCategoryWhereClause } from "@/lib/contracts/cog-category-filt
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import { contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
 import {
-  accrualSpendWhere,
+  spendBasisWhere,
+  type SpendBasis,
   carveOutBasisWhere,
   isCarvedOutSpendRow,
   type CarveOutSpendExclusion,
@@ -29,6 +30,7 @@ export async function buildOverlayOnlyTimeline(ctx: {
   marketShareDisplay: MarketShareDisplayData | null
   carveOutExclusion: CarveOutSpendExclusion | null
   asOf?: Date
+  spendBasis: SpendBasis
 }) {
   const {
     contract,
@@ -100,7 +102,7 @@ export async function buildOverlayOnlyTimeline(ctx: {
     const cogRows = await prisma.cOGRecord.findMany({
       where: {
         ...cogFacilityWhere(facilityIds),
-        ...accrualSpendWhere(contract.id),
+        ...spendBasisWhere(ctx.spendBasis, { id: contract.id, vendorIds: contractVendorIds(contract) }),
         transactionDate: { gte: contract.effectiveDate, lte: end },
         ...unionCategoryWhere,
       },

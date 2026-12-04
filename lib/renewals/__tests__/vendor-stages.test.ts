@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   countVendorRenewalStages,
   DEFAULT_VENDOR_RENEWAL_STAGE,
-  EXPIRING_WITHIN_90_DAYS_LABEL,
+  VENDOR_RENEWAL_AT_RISK_LABEL,
   expiringWithin90Days,
   VENDOR_RENEWAL_STAGES,
   vendorRenewalStage,
@@ -10,15 +10,13 @@ import {
 import { commitmentAtRiskSublabel } from "@/lib/renewals/hero-summary"
 
 describe("vendor renewal stages", () => {
-  it("names stages by time only", () => {
+  it("uses the pre-Dec-1 stage names in the pre-Dec-1 tab order", () => {
     expect(VENDOR_RENEWAL_STAGES.map((s) => s.label)).toEqual([
+      "Upcoming",
+      "In Progress",
+      "Healthy",
       "Expired",
-      "Due within 90 days",
-      "Due in 91-180 days",
-      "More than 180 days out",
     ])
-    const labels = VENDOR_RENEWAL_STAGES.map((s) => s.label).join(" ")
-    expect(labels).not.toMatch(/In Progress|Healthy|Renewed/)
   })
 
   it("keeps the old day thresholds", () => {
@@ -48,12 +46,12 @@ describe("vendor renewal stages", () => {
     })
   })
 
-  it("opens on the contracts due within 90 days", () => {
-    expect(DEFAULT_VENDOR_RENEWAL_STAGE).toBe("due_90")
+  it("opens on the Upcoming tab (91-180 days)", () => {
+    expect(DEFAULT_VENDOR_RENEWAL_STAGE).toBe("due_180")
   })
 
-  it("the hero counts contracts expiring within 90 days under that name", () => {
-    expect(EXPIRING_WITHIN_90_DAYS_LABEL).toBe("Expiring within 90 days")
+  it("the hero counts contracts expiring within 90 days as At-Risk", () => {
+    expect(VENDOR_RENEWAL_AT_RISK_LABEL).toBe("At-Risk")
     expect(
       expiringWithin90Days([
         { daysUntilExpiry: -1 },

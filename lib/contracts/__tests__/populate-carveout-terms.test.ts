@@ -5,7 +5,6 @@ const termFindFirst = vi.fn()
 const termCreate = vi.fn()
 const pricingFindMany = vi.fn()
 const pricingCount = vi.fn()
-const pricingGroupBy = vi.fn()
 const contractFindUnique = vi.fn()
 const termProductDeleteMany = vi.fn()
 const termProductCreateMany = vi.fn()
@@ -26,7 +25,6 @@ vi.mock("@/lib/db", () => ({
     contractPricing: {
       findMany: pricingFindMany,
       count: pricingCount,
-      groupBy: pricingGroupBy,
     },
     contractTermProduct: {
       deleteMany: termProductDeleteMany,
@@ -36,14 +34,8 @@ vi.mock("@/lib/db", () => ({
   },
 }))
 
-const group = (rate: number | null, count: number) => ({
-  carveOutPercent: rate,
-  _count: { _all: count },
-})
-
 beforeEach(() => {
   vi.clearAllMocks()
-  pricingGroupBy.mockResolvedValue([group(0.08, 30), group(0.12, 20), group(null, 400)])
   termFindMany.mockResolvedValue([])
   transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => {
     const tx = {
@@ -190,7 +182,6 @@ describe("ensureCarveOutTermFromPricing", () => {
       created: true,
       termId: "new-term",
       carveOutSkuCount: 50,
-      needsConfirmation: null,
     })
     expect(termCreate).toHaveBeenCalledTimes(1)
     const arg = termCreate.mock.calls[0][0]
@@ -216,7 +207,6 @@ describe("ensureCarveOutTermFromPricing", () => {
       created: false,
       termId: null,
       carveOutSkuCount: 0,
-      needsConfirmation: null,
     })
     expect(termFindFirst).not.toHaveBeenCalled()
     expect(termCreate).not.toHaveBeenCalled()
@@ -235,10 +225,34 @@ describe("ensureCarveOutTermFromPricing", () => {
       created: false,
       termId: "existing-term",
       carveOutSkuCount: 50,
-      needsConfirmation: null,
     })
-    expect(pricingGroupBy).not.toHaveBeenCalled()
     expect(termCreate).not.toHaveBeenCalled()
+  })
+
+  it("auto-creates even when every priced row carries one identical rate", async () => {
+    pricingCount.mockResolvedValueOnce(4210)
+    termFindFirst.mockResolvedValueOnce(null)
+    contractFindUnique.mockResolvedValueOnce(null)
+    termCreate.mockResolvedValueOnce({ id: "new-term" })
+
+    const { ensureCarveOutTermFromPricing } = await import(
+      "../populate-carveout-terms"
+    )
+    const r = await ensureCarveOutTermFromPricing("c1")
+
+    expect(r).toEqual({ created: true, termId: "new-term", carveOutSkuCount: 4210 })
+    expect(termCreate).toHaveBeenCalledTimes(1)
+  })
+
+  it("counts only rows with a carve-out rate above zero", async () => {
+    pricingCount.mockResolvedValueOnce(0)
+    const { ensureCarveOutTermFromPricing } = await import(
+      "../populate-carveout-terms"
+    )
+    await ensureCarveOutTermFromPricing("c1")
+    expect(pricingCount).toHaveBeenCalledWith({
+      where: { contractId: "c1", carveOutPercent: { not: null, gt: 0 } },
+    })
   })
 
   it("falls back to evergreen sentinels when the contract has no dates", async () => {
@@ -255,132 +269,5 @@ describe("ensureCarveOutTermFromPricing", () => {
     const arg = termCreate.mock.calls[0][0]
     expect(arg.data.effectiveStart).toEqual(new Date(Date.UTC(1970, 0, 1)))
     expect(arg.data.effectiveEnd).toEqual(new Date(Date.UTC(9999, 11, 31)))
-  })
-})
-
-describe("ensureCarveOutTermFromPricing confirmation", () => {
-  it("does not create a term when every priced row carries one identical rate", async () => {
-    pricingCount.mockResolvedValueOnce(4210)
-    termFindFirst.mockResolvedValueOnce(null)
-    pricingGroupBy.mockResolvedValueOnce([group(0.1, 4210)])
-
-    const { ensureCarveOutTermFromPricing } = await import(
-      "../populate-carveout-terms"
-    )
-    const r = await ensureCarveOutTermFromPricing("c1")
-
-    expect(r).toEqual({
-      created: false,
-      termId: null,
-      carveOutSkuCount: 4210,
-      needsConfirmation: {
-        reasons: ["uniform_rate"],
-        rate: 0.1,
-        carveOutSkuCount: 4210,
-        pricedSkuCount: 4210,
-        matchingTier: null,
-      },
-    })
-    expect(termCreate).not.toHaveBeenCalled()
-  })
-
-  it("does not create a term when the single rate equals a tier rate on another term", async () => {
-    pricingCount.mockResolvedValueOnce(4210)
-    termFindFirst.mockResolvedValueOnce(null)
-    pricingGroupBy.mockResolvedValueOnce([group(0.1, 4210)])
-    termFindMany.mockResolvedValueOnce([
-      {
-        termName: "Merit Rebate",
-        tiers: [
-          { tierNumber: 1, rebateType: "percent_of_spend", rebateValue: 0.1 },
-          { tierNumber: 2, rebateType: "percent_of_spend", rebateValue: 0.12 },
-        ],
-      },
-    ])
-
-    const { ensureCarveOutTermFromPricing } = await import(
-      "../populate-carveout-terms"
-    )
-    const r = await ensureCarveOutTermFromPricing("c1")
-
-    expect(r.created).toBe(false)
-    expect(r.needsConfirmation).toEqual({
-      reasons: ["uniform_rate", "matches_tier_rate"],
-      rate: 0.1,
-      carveOutSkuCount: 4210,
-      pricedSkuCount: 4210,
-      matchingTier: { termName: "Merit Rebate", tierNumber: 1 },
-    })
-    expect(termFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { contractId: "c1", termType: { not: "carve_out" } },
-      }),
-    )
-    expect(termCreate).not.toHaveBeenCalled()
-  })
-
-  it("creates the term once the user has confirmed", async () => {
-    pricingCount.mockResolvedValueOnce(4210)
-    termFindFirst.mockResolvedValueOnce(null)
-    pricingGroupBy.mockResolvedValueOnce([group(0.1, 4210)])
-    contractFindUnique.mockResolvedValueOnce(null)
-    termCreate.mockResolvedValueOnce({ id: "new-term" })
-
-    const { ensureCarveOutTermFromPricing } = await import(
-      "../populate-carveout-terms"
-    )
-    const r = await ensureCarveOutTermFromPricing("c1", { confirmed: true })
-
-    expect(r).toMatchObject({ created: true, termId: "new-term", needsConfirmation: null })
-    expect(pricingGroupBy).not.toHaveBeenCalled()
-  })
-})
-
-describe("assessCarveOutFromPricing", () => {
-  it("passes a real carve-out: some rows carved, at rates no tier uses", async () => {
-    const { assessCarveOutFromPricing } = await import("../populate-carveout-terms")
-    expect(
-      assessCarveOutFromPricing(
-        [
-          { rate: 0.08, count: 30 },
-          { rate: null, count: 400 },
-        ],
-        [{ termName: "Spend", tierNumber: 1, rate: 0.03 }],
-      ),
-    ).toBeNull()
-    expect(
-      assessCarveOutFromPricing(
-        [
-          { rate: 0.08, count: 30 },
-          { rate: 0.12, count: 20 },
-        ],
-        [{ termName: "Spend", tierNumber: 1, rate: 0.08 }],
-      ),
-    ).toBeNull()
-  })
-
-  it("asks when a partly carved list carries one rate that a tier also pays", async () => {
-    const { assessCarveOutFromPricing } = await import("../populate-carveout-terms")
-    expect(
-      assessCarveOutFromPricing(
-        [
-          { rate: 0.1, count: 30 },
-          { rate: null, count: 400 },
-          { rate: 0, count: 5 },
-        ],
-        [{ termName: "Merit Rebate", tierNumber: 1, rate: 0.1 }],
-      ),
-    ).toEqual({
-      reasons: ["matches_tier_rate"],
-      rate: 0.1,
-      carveOutSkuCount: 30,
-      pricedSkuCount: 435,
-      matchingTier: { termName: "Merit Rebate", tierNumber: 1 },
-    })
-  })
-
-  it("has nothing to ask when no row carries a rate", async () => {
-    const { assessCarveOutFromPricing } = await import("../populate-carveout-terms")
-    expect(assessCarveOutFromPricing([{ rate: null, count: 10 }], [])).toBeNull()
   })
 })

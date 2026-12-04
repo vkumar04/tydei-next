@@ -4,6 +4,7 @@ export interface ConversionCategoryInput {
   category: string
   savingsOpportunity: number
   volumeSharePct: number
+  aboveBenchmarkAsp?: boolean
 }
 
 export interface ConversionTarget {
@@ -12,6 +13,7 @@ export interface ConversionTarget {
   pctOfTotalBenefit: number
   cumulativeBenefitPct: number
   volumeSharePct: number
+  aboveBenchmarkAsp: boolean
 }
 
 export interface ConversionTargetsResult {
@@ -20,6 +22,8 @@ export interface ConversionTargetsResult {
   totalBenefit: number
   unallocatedBenefit: number
 }
+
+const KNEE_THRESHOLD = 0.66
 
 export function computeConversionTargets(
   categories: ConversionCategoryInput[],
@@ -51,19 +55,24 @@ export function computeConversionTargets(
       pctOfTotalBenefit: pct,
       cumulativeBenefitPct: cumBenefit,
       volumeSharePct: c.volumeSharePct,
+      aboveBenchmarkAsp: c.aboveBenchmarkAsp ?? false,
     }
   })
 
-  const top = targets[0]
-  if (!top) {
+  if (targets.length === 0) {
     return { targets, headline: null, totalBenefit, unallocatedBenefit }
   }
 
-  const headline = `${top.category} carries ${pct(
-    top.pctOfTotalBenefit,
-  )} of the modeled saving by spend share and ${pct(
-    top.volumeSharePct,
-  )} of purchased quantity.`
+  const knee =
+    targets.find((t) => t.cumulativeBenefitPct >= KNEE_THRESHOLD) ?? targets[0]!
+
+  const headline = `Converting ${pct(knee.volumeSharePct)} of ${
+    knee.category
+  } volume yields ${pct(
+    knee.cumulativeBenefitPct,
+  )} of total financial benefit while requiring only ${pct(
+    knee.volumeSharePct,
+  )} physician behavior change.`
 
   return { targets, headline, totalBenefit, unallocatedBenefit }
 }

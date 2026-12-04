@@ -157,15 +157,12 @@ export function InvoiceValidationDetail({
   const refresh = { onSuccess: () => router.refresh() }
   const totals = validation.totals
   const disputeOpen = isDisputeOpen(invoice.disputeStatus)
-  const flaggedLines = validation.lineItems.filter((li) => li.isFlagged).length
   const awaiting = isAwaitingReview(invoice.status)
   const approveBlocker = invoice.validatedAt === null
     ? "Re-validate the invoice before approving"
     : disputeOpen
       ? "Resolve the open dispute before approving"
-      : flaggedLines > 0
-        ? "Resolve the flagged lines before approving"
-        : null
+      : null
   const openFindings = invoice.openFindings
   const decide = (action: "approve" | "pay") => {
     if (openFindings.length > 0) {

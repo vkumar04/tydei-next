@@ -43,6 +43,7 @@ import type { getVendorContractDetail } from "@/lib/actions/vendor-contracts"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
 import {
   contractValueShareLabel,
+  EFFECTIVE_RATE_HIDDEN_NOTE,
   effectiveRateLabel,
 } from "@/lib/vendor/contract-header-labels"
 
@@ -88,11 +89,13 @@ export function VendorContractOverview({
       rebateEarned: 0,
       rebateCollected: 0,
       effectiveRatePct: null,
+      effectiveRateHidden: false,
     }
     const spendToDate = lifetime.spend
     const rebateEarned = lifetime.rebateEarned
     const rebateCollected = lifetime.rebateCollected
     const effectiveRatePct = lifetime.effectiveRatePct ?? null
+    const effectiveRateHidden = lifetime.effectiveRateHidden ?? false
 
     const now = mountTime
     const expiration = new Date(contract.expirationDate)
@@ -103,6 +106,7 @@ export function VendorContractOverview({
       rebateEarned,
       rebateCollected,
       effectiveRatePct,
+      effectiveRateHidden,
       daysRemaining,
     }
   }, [contract, mountTime])
@@ -195,6 +199,9 @@ export function VendorContractOverview({
                 </>
               )}
             </p>
+            {summary.effectiveRateHidden && (
+              <p className="text-xs text-muted-foreground mt-0.5">{EFFECTIVE_RATE_HIDDEN_NOTE}</p>
+            )}
           </CardContent>
         </Card>
         <Card>

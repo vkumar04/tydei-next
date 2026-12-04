@@ -13,11 +13,9 @@ export interface DashboardHeroProps {
   totalContractValue: number
   totalSpendYTD: number
   onContractSpendYTD: number
-  totalRebatesEarnedYTD: number
-  totalRebatesCollectedYTD: number
-  rebateCollectionRateYTD: number
-  rebateCollectionRateLifetime: number
   totalRebatesEarnedLifetime: number
+  totalRebatesCollectedOnEarnedLifetime: number
+  rebateCollectionRateLifetime: number
   rebateSplit?: DashboardRebateSplit
   pendingAlerts: number
 }
@@ -39,17 +37,14 @@ export function DashboardHero({
   totalContractValue,
   totalSpendYTD,
   onContractSpendYTD,
-  totalRebatesEarnedYTD,
-  totalRebatesCollectedYTD,
-  rebateCollectionRateYTD,
-  rebateCollectionRateLifetime,
   totalRebatesEarnedLifetime,
+  totalRebatesCollectedOnEarnedLifetime,
+  rebateCollectionRateLifetime,
   rebateSplit,
   pendingAlerts,
 }: DashboardHeroProps) {
   const onContractPct = percent(onContractSpendYTD, totalSpendYTD)
-  const collectionRate = formatCollectionRate(rebateCollectionRateYTD)
-  const lifetimeCollectionRate = formatCollectionRate(rebateCollectionRateLifetime)
+  const collectionRate = formatCollectionRate(rebateCollectionRateLifetime)
 
   return (
     <section className="rounded-xl border bg-card p-6 shadow-sm sm:p-8">
@@ -101,9 +96,15 @@ export function DashboardHero({
         />
         <HeroStat
           label={rebateSplit ? "Rebates (cash + capital)" : "Rebates"}
-          value={formatCurrency(totalRebatesEarnedYTD)}
-          sublabel={`Earned YTD · ${collectionRate} collected of rebates earned this year · ${lifetimeCollectionRate} lifetime · ${formatCurrency(totalRebatesCollectedYTD)} received YTD across all periods · ${formatCurrency(totalRebatesEarnedLifetime)} earned lifetime`}
-          tone="muted"
+          value={formatCurrency(totalRebatesEarnedLifetime)}
+          sublabel={`${formatCurrency(totalRebatesCollectedOnEarnedLifetime)} Collected · ${collectionRate} collection rate`}
+          tone={
+            totalRebatesEarnedLifetime === 0
+              ? "muted"
+              : rebateCollectionRateLifetime >= 0.8
+                ? "positive"
+                : "negative"
+          }
         />
         <HeroStat
           label="Pending Alerts"
@@ -116,17 +117,11 @@ export function DashboardHero({
         <RebateCapitalBreakdown
           className="mt-6"
           columns={[
-            { key: "earnedYTD", label: "Earned YTD", split: rebateSplit.earnedYTD },
-            { key: "collectedYTD", label: "Received YTD", split: rebateSplit.collectedYTD },
+            { key: "earnedLifetime", label: "Earned", split: rebateSplit.earnedLifetime },
             {
-              key: "earnedLifetime",
-              label: "Earned lifetime",
-              split: rebateSplit.earnedLifetime,
-            },
-            {
-              key: "collectedLifetime",
-              label: "Received lifetime",
-              split: rebateSplit.collectedLifetime,
+              key: "collectedOfEarnedLifetime",
+              label: "Collected",
+              split: rebateSplit.collectedOfEarnedLifetime,
             },
           ]}
         />

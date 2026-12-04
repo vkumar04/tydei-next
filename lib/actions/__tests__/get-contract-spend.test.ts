@@ -3,8 +3,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 type ContractShape = {
   id: string
   vendorId: string
+  additionalVendorIds: string[]
   totalValue: number
   facilityId: string
+  terms: Array<{ id: string; appliesTo: string; categories: string[]; tiers: never[] }>
   rebates: Array<{
     id: string
     rebateEarned: number
@@ -22,6 +24,9 @@ let cogAggResult: { _sum: { extendedPrice: number | null } } = {
 let periodAggResult: { _sum: { totalSpend: number | null } } = {
   _sum: { totalSpend: 0 },
 }
+let vendorAggResult: { _sum: { extendedPrice: number | null } } = {
+  _sum: { extendedPrice: 0 },
+}
 
 vi.mock("@/lib/db", () => ({
   prisma: {
@@ -31,6 +36,7 @@ vi.mock("@/lib/db", () => ({
         return contractRow
       }),
     },
+    vendor: { findMany: vi.fn(async () => []) },
     contractPeriod: {
       findFirst: vi.fn(async () => null),
       groupBy: vi.fn(async ({ where }: { where: { contractId: { in: string[] } } }) =>
@@ -38,9 +44,15 @@ vi.mock("@/lib/db", () => ({
       ),
     },
     cOGRecord: {
-      aggregate: vi.fn(async () => ({ _sum: { extendedPrice: 0 } })),
-      groupBy: vi.fn(async ({ where }: { where: { contractId: { in: string[] } } }) =>
-        where.contractId.in.map((contractId) => ({ contractId, _sum: cogAggResult._sum })),
+      aggregate: vi.fn(async () => vendorAggResult),
+      groupBy: vi.fn(
+        async ({ by, where }: { by: string[]; where: { contractId?: { in: string[] } } }) =>
+          by.join() === "contractId"
+            ? (where.contractId?.in ?? []).map((contractId) => ({
+                contractId,
+                _sum: cogAggResult._sum,
+              }))
+            : [],
       ),
     },
   },
@@ -69,8 +81,10 @@ function makeContract(overrides: Partial<ContractShape> = {}): ContractShape {
   return {
     id: "c-1",
     vendorId: "v-1",
+    additionalVendorIds: [],
     totalValue: 100000,
     facilityId: "fac-test",
+    terms: [],
     rebates: [],
     periods: [],
     ...overrides,
@@ -82,6 +96,7 @@ beforeEach(() => {
   contractRow = null
   cogAggResult = { _sum: { extendedPrice: 0 } }
   periodAggResult = { _sum: { totalSpend: 0 } }
+  vendorAggResult = { _sum: { extendedPrice: 0 } }
 })
 
 describe("getContract — spend resolution (Charles R4.2)", () => {
@@ -103,11 +118,54 @@ describe("getContract — spend resolution (Charles R4.2)", () => {
     expect(result.currentSpend).toBe(42000)
   })
 
-  it("returns zero spend when neither source has data", async () => {
+  it("returns zero spend when no source has data", async () => {
     contractRow = makeContract()
 
-    const result = (await getContract("c-1")) as { currentSpend: number }
+    const result = (await getContract("c-1")) as {
+      currentSpend: number
+      currentSpendSource: string
+    }
     expect(result.currentSpend).toBe(0)
+    expect(result.currentSpendSource).toBe("none")
+  })
+
+  it("falls back to the vendor's spend in the contract's scope when the contract has no matched spend", async () => {
+    contractRow = makeContract({ additionalVendorIds: ["v-2"] })
+    vendorAggResult = { _sum: { extendedPrice: 18_250 } }
+
+    const result = (await getContract("c-1")) as {
+      currentSpend: number
+      currentSpendSource: string
+    }
+    expect(result.currentSpend).toBe(18_250)
+    expect(result.currentSpendSource).toBe("vendor")
+
+    const { prisma } = (await import("@/lib/db")) as unknown as {
+      prisma: { cOGRecord: { aggregate: ReturnType<typeof vi.fn> } }
+    }
+    const call = prisma.cOGRecord.aggregate.mock.calls[0][0] as {
+      where: { vendorId?: unknown; OR?: unknown; facilityId?: unknown }
+    }
+    expect(call.where.vendorId).toEqual({ in: ["v-1", "v-2"] })
+    expect(call.where.OR).toEqual([{ contractId: null }, { contractId: "c-1" }])
+    expect(call.where.facilityId).toBe("fac-test")
+  })
+
+  it("keeps matched spend ahead of the vendor tier and does not read the vendor tier", async () => {
+    contractRow = makeContract()
+    cogAggResult = { _sum: { extendedPrice: 42000 } }
+    vendorAggResult = { _sum: { extendedPrice: 900_000 } }
+
+    const result = (await getContract("c-1")) as {
+      currentSpend: number
+      currentSpendSource: string
+    }
+    expect(result.currentSpend).toBe(42000)
+    expect(result.currentSpendSource).toBe("contract")
+    const { prisma } = (await import("@/lib/db")) as unknown as {
+      prisma: { cOGRecord: { aggregate: ReturnType<typeof vi.fn> } }
+    }
+    expect(prisma.cOGRecord.aggregate).not.toHaveBeenCalled()
   })
 
   it("scopes COG spend to this contract's matched lines only (no vendor-wide leak)", async () => {
@@ -203,7 +261,7 @@ describe("getContract — currentSpend is trailing 12 months (Charles R5.28)", (
     expect(deltaDays).toBeLessThanOrEqual(370)
   })
 
-  it("applies the same 12-month window to the vendor-COG fallback aggregate", async () => {
+  it("applies the same 12-month window to the vendor-tier aggregate", async () => {
     contractRow = makeContract()
 
     await getContract("c-1")
@@ -220,6 +278,11 @@ describe("getContract — currentSpend is trailing 12 months (Charles R5.28)", (
     expect(call.where.vendorId).toEqual({ in: ["v-1"] })
     expect(call.where.transactionDate?.gte).toBeInstanceOf(Date)
     expect(call.where.transactionDate?.lte).toBeInstanceOf(Date)
+    const days =
+      (call.where.transactionDate!.lte!.getTime() - call.where.transactionDate!.gte!.getTime()) /
+      (1000 * 60 * 60 * 24)
+    expect(days).toBeGreaterThanOrEqual(360)
+    expect(days).toBeLessThanOrEqual(370)
   })
 
   it("applies the 12-month window to the ContractPeriod aggregate when no explicit period is passed", async () => {

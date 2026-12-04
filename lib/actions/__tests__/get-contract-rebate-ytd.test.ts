@@ -11,8 +11,10 @@ type RebateRow = {
 type ContractShape = {
   id: string
   vendorId: string
+  additionalVendorIds: string[]
   totalValue: number
   facilityId: string
+  terms: never[]
   rebates: RebateRow[]
   periods: Array<{ id: string }>
 }
@@ -62,8 +64,10 @@ function makeContract(overrides: Partial<ContractShape> = {}): ContractShape {
   return {
     id: "c-1",
     vendorId: "v-1",
+    additionalVendorIds: [],
     totalValue: 100000,
     facilityId: "fac-test",
+    terms: [],
     rebates: [],
     periods: [],
     ...overrides,

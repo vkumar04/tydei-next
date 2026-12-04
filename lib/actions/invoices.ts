@@ -490,7 +490,6 @@ export async function approveInvoice(
         validatedAt: true,
         validationFlags: true,
         lineItems: { select: { validationFlags: true } },
-        _count: { select: { lineItems: { where: { isFlagged: true } } } },
       },
     })
     if (!invoice) throw new InvoiceActionError("Invoice not found")
@@ -500,12 +499,6 @@ export async function approveInvoice(
     if (isDisputeOpen(invoice.disputeStatus)) {
       throw new InvoiceActionError(
         `Invoice ${invoice.invoiceNumber} has an open dispute. Resolve or reject the dispute before approving.`,
-      )
-    }
-    const flaggedLines = invoice._count.lineItems
-    if (flaggedLines > 0) {
-      throw new InvoiceActionError(
-        `Invoice ${invoice.invoiceNumber} has ${flaggedLines} flagged line${flaggedLines === 1 ? "" : "s"}. Resolve the flagged lines before approving.`,
       )
     }
     const findings = requireFindingsAcknowledged(invoice, acknowledgement, "approving")

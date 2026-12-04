@@ -226,7 +226,7 @@ export function VendorRenewalsClient({ vendorId }: VendorRenewalsClientProps) {
               <VendorRenewalPipeline
                 vendorId={vendorId}
                 contracts={contractsForStage(t.value)}
-                emptyMessage={`No contracts ${t.value === "expired" ? "expired" : t.label.toLowerCase()}`}
+                emptyMessage={`No contracts in the ${t.label.toLowerCase()} stage`}
               />
             </TabsContent>
           ))}

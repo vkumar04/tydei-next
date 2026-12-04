@@ -23,12 +23,17 @@ let contractRow: ContractRow | null = null
 
 vi.mock("@/lib/db", () => ({
   prisma: {
-    contract: { findFirst: vi.fn(async () => contractRow) },
+    contract: {
+      findFirst: vi.fn(async () => contractRow),
+      findMany: vi.fn(async () => (contractRow ? [contractRow] : [])),
+    },
     cOGRecord: {
       aggregate: vi.fn(async () => ({ _sum: { extendedPrice: 0 } })),
+      groupBy: vi.fn(async () => []),
     },
     contractPeriod: {
       aggregate: vi.fn(async () => ({ _sum: { totalSpend: 0 } })),
+      groupBy: vi.fn(async () => []),
     },
     rebate: { findMany: vi.fn(async () => []) },
   },

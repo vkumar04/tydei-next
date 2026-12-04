@@ -17,14 +17,9 @@ import { EmptyState } from "@/components/shared/empty-state"
 import { TrendingUp } from "lucide-react"
 import { formatCurrency } from "@/lib/formatting"
 import {
-  estimatedCoverageSuffix,
   formatPricedMarginPct,
   pricedCoverageLabel,
 } from "@/lib/case-costing/priced-margin"
-import {
-  contractedMarginNote,
-  reimbursementHeadline,
-} from "@/lib/case-costing/reimbursement-display"
 import { chartTooltipStyle } from "@/lib/chart-config"
 import type { FacilityAverages } from "@/lib/case-costing/facility-averages"
 import type { Surgeon } from "@/lib/case-costing/surgeon-derivation"
@@ -50,7 +45,7 @@ export function FinancialTab({
               {
                 surgeon: shortenName(s.name),
                 marginPct: Number(s.avgMarginPct.toFixed(1)),
-                coverage: `${pricedCoverageLabel(s.pricedCaseCount, s.caseCount)}${estimatedCoverageSuffix(s.estimatedCaseCount)}`,
+                coverage: pricedCoverageLabel(s.pricedCaseCount, s.caseCount),
               },
             ],
       )
@@ -59,9 +54,8 @@ export function FinancialTab({
 
   const facilityMarginPct = averages?.avgMarginPct ?? null
   const coverage = averages
-    ? `${pricedCoverageLabel(averages.pricedCaseCount, averages.caseCount)}${estimatedCoverageSuffix(averages.estimatedCaseCount)}`
+    ? pricedCoverageLabel(averages.pricedCaseCount, averages.caseCount)
     : null
-  const contractedOnly = averages ? contractedMarginNote(averages) : null
 
   if (isLoading) {
     return (
@@ -79,18 +73,7 @@ export function FinancialTab({
           <CardTitle className="text-base">Facility averages</CardTitle>
         </CardHeader>
         <CardContent>
-          {averages && averages.estimatedCaseCount > 0 && (
-            <p
-              className="mb-3 text-sm text-muted-foreground"
-              data-testid="financial-reimbursement-split"
-            >
-              Reimbursement{" "}
-              <span className="font-medium tabular-nums text-foreground">
-                {reimbursementHeadline(averages)}
-              </span>
-            </p>
-          )}
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-4">
             <Stat
               label="Avg case cost"
               value={formatCurrency(averages?.avgCaseCost ?? 0)}
@@ -112,9 +95,7 @@ export function FinancialTab({
             <Stat
               label="Avg margin %"
               value={formatPricedMarginPct(facilityMarginPct)}
-              sublabel={
-                coverage ? [coverage, contractedOnly].filter(Boolean).join(" · ") : undefined
-              }
+              sublabel={coverage ?? undefined}
               tone={
                 facilityMarginPct === null
                   ? "muted"
@@ -123,6 +104,14 @@ export function FinancialTab({
                     : facilityMarginPct > 0
                       ? "warn"
                       : "muted"
+              }
+            />
+            <Stat
+              label="Avg OR time"
+              value={
+                averages?.avgTimeInOrMinutes
+                  ? `${Math.round(averages.avgTimeInOrMinutes)} min`
+                  : "—"
               }
             />
           </div>

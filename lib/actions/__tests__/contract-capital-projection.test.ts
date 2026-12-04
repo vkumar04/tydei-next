@@ -29,15 +29,49 @@ type ContractRow = {
 let contractRow: ContractRow | null = null
 let rebateSumTrailing90 = 0
 
+function rowWithIds() {
+  if (!contractRow) return null
+  return {
+    ...contractRow,
+    tieInCapitalContractId: null,
+    vendorId: "v-1",
+    facilityId: "fac-test",
+    totalValue: 0,
+    payments: [],
+    creditEntries: [],
+    rebates: contractRow.rebates.map((r, i) => ({ id: `r-${i}`, ...r })),
+  }
+}
+
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: {
-      findFirst: vi.fn(async () => contractRow),
+      findFirst: vi.fn(async () => rowWithIds()),
+      findMany: vi.fn(async () => {
+        const row = rowWithIds()
+        return row ? [row] : []
+      }),
     },
     rebate: {
       aggregate: vi.fn(async () => ({
         _sum: { rebateEarned: rebateSumTrailing90 },
       })),
+      findMany: vi.fn(async () => {
+        const row = rowWithIds()
+        if (!row) return []
+        return row.rebates.map((r) => ({
+          ...r,
+          rebateEarned: r.rebateCollected,
+          payPeriodEnd: r.collectionDate,
+          contract: {
+            id: row.id,
+            contractType: row.contractType,
+            tieInCapitalContractId: null,
+            vendorId: row.vendorId,
+            facilityId: row.facilityId,
+          },
+        }))
+      }),
     },
   },
 }))

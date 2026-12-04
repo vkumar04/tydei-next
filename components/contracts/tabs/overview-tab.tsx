@@ -44,7 +44,7 @@ export interface ContractStats {
   currentTierSourceTier: ContractData["terms"][number]["tiers"][number] | null
   atTopTier: boolean
   hasTiers: boolean
-  projectedOpenPeriod: number | null
+  projectedYearEnd: number | null
 }
 
 export interface OverviewTabProps {

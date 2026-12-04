@@ -148,7 +148,22 @@ export async function loadContractPricesBySku(
     list.push(price)
     result.set(key, list)
   }
+  for (const list of result.values()) list.sort(compareFirstMatch)
   return result
+}
+
+export function compareFirstMatch(
+  a: Pick<POContractPrice, "pricingEffectiveDate" | "pricingId">,
+  b: Pick<POContractPrice, "pricingEffectiveDate" | "pricingId">,
+): number {
+  const aTime = a.pricingEffectiveDate?.getTime() ?? null
+  const bTime = b.pricingEffectiveDate?.getTime() ?? null
+  if (aTime !== bTime) {
+    if (aTime === null) return 1
+    if (bTime === null) return -1
+    return bTime - aTime
+  }
+  return a.pricingId < b.pricingId ? -1 : a.pricingId > b.pricingId ? 1 : 0
 }
 
 export interface POLineContractInput {

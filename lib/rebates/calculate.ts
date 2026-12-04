@@ -1,4 +1,4 @@
-import type { ContractTier, RebateType } from "@/lib/generated/prisma/client"
+import type { RebateType } from "@/lib/generated/prisma/client"
 import { calculateCumulativeRebate } from "@/lib/rebates/engine/shared/cumulative"
 import { resolveTierBy } from "@/lib/rebates/engine/shared/determine-tier"
 import { calculateMarginalRebate } from "@/lib/rebates/engine/shared/marginal"
@@ -202,12 +202,17 @@ export function computeRebate(
   }
 }
 
+export interface PrismaTierLike {
+  tierNumber: number
+  spendMin: number | string | { toString(): string }
+  spendMax?: number | string | { toString(): string } | null
+  rebateValue: number | string | { toString(): string }
+  rebateType: RebateType
+}
+
 export function computeRebateFromPrismaTiers(
   spend: number,
-  tiers: Pick<
-    ContractTier,
-    "tierNumber" | "spendMin" | "spendMax" | "rebateValue" | "rebateType"
-  >[],
+  tiers: readonly PrismaTierLike[],
   opts?: { collectionRate?: number; method?: RebateMethodName },
 ): RebateResult {
   if (tiers.length === 0) {

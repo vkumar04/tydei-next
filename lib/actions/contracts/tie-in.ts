@@ -24,13 +24,16 @@ import {
 import {
   CAPITAL_SPLIT_CONTRACT_SELECT,
   attachTieInCapitalTargets,
+  loadTieInCapitalTargets,
+  loadCollectedCapitalPaydown,
   splitCollectedRebates,
-  sumRebateAppliedToCapital,
   type CapitalApplicationContract,
+  type CapitalLedgerScope,
   type ContractTypedRebate,
 } from "@/lib/contracts/rebate-capital-filter"
 import { selectMinAnnualPurchase } from "@/lib/contracts/min-annual-selection"
 import { loadRolling12MatchedSpend } from "@/lib/contracts/rolling12-matched-spend"
+import { loadContractsCurrentSpend } from "@/lib/contracts/contract-current-spend"
 import type { CollectedRebateLike } from "@/lib/contracts/rebate-collected-filter"
 import {
   normalizeCapitalLineItems,
@@ -54,13 +57,21 @@ import type {
   ContractCapitalScheduleRow,
 } from "@/lib/contracts/capital-schedule-types"
 
-type CapitalSplitRebate = CollectedRebateLike & ContractTypedRebate
+type CapitalSplitRebate = CollectedRebateLike & ContractTypedRebate & { id: string }
+
+async function splitWithCapitalShares(
+  rows: readonly CapitalSplitRebate[],
+  ledgerScope: CapitalLedgerScope,
+) {
+  return splitCollectedRebates(await loadTieInCapitalTargets(prisma, rows, ledgerScope))
+}
 
 function tagContract(
-  rows: readonly CollectedRebateLike[],
+  rows: readonly (CollectedRebateLike & { id: string })[],
   contract: CapitalApplicationContract,
 ): CapitalSplitRebate[] {
   return rows.map((r) => ({
+    id: r.id,
     collectionDate: r.collectionDate,
     rebateCollected: r.rebateCollected,
     contract,
@@ -123,12 +134,16 @@ export async function getContractCapitalSchedule(
       creditEntries: { select: { creditAmount: true } },
       rebates: {
         select: {
+          id: true,
           collectionDate: true,
           rebateCollected: true,
         },
       },
+      additionalVendorIds: true,
       terms: {
         select: {
+          appliesTo: true,
+          categories: true,
           termType: true,
           minimumPurchaseCommitment: true,
           spendBaseline: true,
@@ -162,8 +177,9 @@ export async function getContractCapitalSchedule(
     const capitalCost =
       contract.contractType === "capital" ? Number(contract.totalValue) : 0
     if (!(capitalCost > 0)) return empty
-    const rebateCapitalSplit = splitCollectedRebates(
+    const rebateCapitalSplit = await splitWithCapitalShares(
       tagContract(contract.rebates, contract),
+      null,
     )
     const rebateAppliedToCapital = rebateCapitalSplit.capitalPaydown
     const paidToDate = rebateAppliedToCapital + paymentsAppliedToCapital
@@ -231,6 +247,7 @@ export async function getContractCapitalSchedule(
         contract: tieInSiblingContractWhere(contract),
       },
       select: {
+        id: true,
         collectionDate: true,
         rebateCollected: true,
         contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT },
@@ -267,7 +284,7 @@ export async function getContractCapitalSchedule(
     (r) => new Date(r.periodDate).getTime() <= today.getTime(),
   ).length
 
-  const rebateCapitalSplit = splitCollectedRebates(allRebates)
+  const rebateCapitalSplit = await splitWithCapitalShares(allRebates, null)
   const rebateAppliedToCapital = rebateCapitalSplit.capitalPaydown
 
   const paidToDate = rebateAppliedToCapital + paymentsAppliedToCapital
@@ -309,10 +326,8 @@ export async function getContractCapitalSchedule(
     commitmentCount: minAnnualPurchaseCommitmentCount,
   } = selectMinAnnualPurchase(contract.terms)
 
-  const rolling12Spend = await loadRolling12MatchedSpend(
-    contract.id,
-    contractAccrualFacilityIds(contract, facility.id),
-  )
+  const rolling12Spend =
+    (await loadContractsCurrentSpend([contract], facility.id)).get(contract.id)?.currentSpend ?? 0
 
   const paceMonthlyRunRate = rolling12Spend / 12
   const minAnnualPace =
@@ -414,7 +429,7 @@ export async function getVendorContractCapitalSchedule(
       totalValue: true,
       payments: { select: { paymentAmount: true } },
       creditEntries: { select: { creditAmount: true } },
-      rebates: { select: { collectionDate: true, rebateCollected: true } },
+      rebates: { select: { id: true, collectionDate: true, rebateCollected: true } },
     },
   })
 
@@ -431,8 +446,9 @@ export async function getVendorContractCapitalSchedule(
     const capitalCost =
       contract.contractType === "capital" ? Number(contract.totalValue) : 0
     if (!(capitalCost > 0)) return empty
-    const rebateCapitalSplit = splitCollectedRebates(
+    const rebateCapitalSplit = await splitWithCapitalShares(
       tagContract(contract.rebates, contract),
+      contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
     )
     const rebateAppliedToCapital = rebateCapitalSplit.capitalPaydown
     const paidToDate = rebateAppliedToCapital + paymentsAppliedToCapital
@@ -499,6 +515,7 @@ export async function getVendorContractCapitalSchedule(
         },
       },
       select: {
+        id: true,
         collectionDate: true,
         rebateCollected: true,
         contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT },
@@ -537,7 +554,7 @@ export async function getVendorContractCapitalSchedule(
     (r) => new Date(r.periodDate).getTime() <= today.getTime(),
   ).length
 
-  const rebateCapitalSplit = splitCollectedRebates(allRebates)
+  const rebateCapitalSplit = await splitWithCapitalShares(allRebates, contractsPrimaryOwnedByVendor(vendor.id, divisionIds))
   const rebateAppliedToCapital = rebateCapitalSplit.capitalPaydown
 
   const paidToDate = rebateAppliedToCapital + paymentsAppliedToCapital
@@ -586,6 +603,7 @@ const PROJECTION_SELECT = {
   id: true,
   name: true,
   contractType: true,
+  tieInCapitalContractId: true,
   vendorId: true,
   effectiveDate: true,
   expirationDate: true,
@@ -594,6 +612,7 @@ const PROJECTION_SELECT = {
   capitalLineItems: { orderBy: { createdAt: "asc" as const } },
   rebates: {
     select: {
+      id: true,
       collectionDate: true,
       rebateCollected: true,
     },
@@ -661,24 +680,31 @@ async function _projectCapital(
 
   const today = new Date()
   const isCapitalRow = contract.contractType === "capital"
-  let allRebates: CollectedRebateLike[] =
-    contract.contractType === "tie_in" ? [...contract.rebates] : []
+  const allRebates: CapitalSplitRebate[] =
+    contract.contractType === "tie_in" ? tagContract(contract.rebates, contract) : []
   const siblingWhere: Prisma.ContractWhereInput = vendorSiblingScope
     ? { AND: [tieInSiblingContractWhere(contract), vendorSiblingScope] }
     : tieInSiblingContractWhere(contract)
   if (isCapitalRow) {
     const sib = await prisma.rebate.findMany({
       where: { contract: siblingWhere },
-      select: { collectionDate: true, rebateCollected: true },
+      select: {
+        id: true,
+        collectionDate: true,
+        rebateCollected: true,
+        contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT },
+      },
     })
-    allRebates = [...sib, ...contract.rebates]
+    allRebates.push(
+      ...attachTieInCapitalTargets(sib, [
+        { id: contract.id, vendorId: contract.vendorId, facilityId: contract.facilityId },
+      ]),
+      ...tagContract(contract.rebates, contract),
+    )
   }
   const useSiblingTrailing90 = isCapitalRow
 
-  const paidToDate = sumRebateAppliedToCapital(
-    allRebates,
-    isCapitalRow ? "tie_in" : contract.contractType,
-  )
+  const paidToDate = await loadCollectedCapitalPaydown(prisma, allRebates, vendorSiblingScope)
   const remainingBalance = Math.max(0, financedPrincipal - paidToDate)
 
   const ninetyDaysAgo = new Date(today.getTime() - 90 * 24 * 60 * 60 * 1000)

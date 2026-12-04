@@ -8,7 +8,6 @@ import {
 import {
   computeOpportunityEngine,
   DEFAULT_OPPORTUNITY_SCENARIO,
-  OPPORTUNITY_FIT_CAPTION,
 } from "@/lib/prospective-analysis/opportunity-engine"
 import { computeVendorOpportunityScore } from "@/lib/prospective-analysis/vendor-opportunity-score"
 
@@ -23,12 +22,12 @@ const engine = computeOpportunityEngine({
 })
 const score = computeVendorOpportunityScore({
   engine,
-  targetShare: 0.55,
-  rebateCostPct: null,
+  rebateCostPct: 0.1,
   shareOfWalletGainPct: 0.15,
-  competitiveDisplacementScore: null,
-  multiBuPenetrationScore: null,
-  competitiveThreat: null,
+  competitiveDisplacementScore: 0,
+  multiBuPenetrationScore: 0,
+  technologyAdoptionScore: 80,
+  competitiveThreat: "Incumbent supplier",
   hasCapital: true,
 })
 const scenario = {
@@ -54,65 +53,82 @@ describe("opportunityOutcomeRows", () => {
   const rows = opportunityOutcomeRows(engine, score)
   const labels = rows.map(([label]) => label)
 
-  it("prints the fit as a band under the model-estimate caption", () => {
-    expect(rows[0]).toEqual([OPPORTUNITY_FIT_CAPTION, "High"])
+  it("prints the deterministic win probability as a percent", () => {
+    expect(rows[0]?.[0]).toBe("Win probability")
+    expect(rows[0]?.[1]).toMatch(/^\d+\.\d%$/)
   })
 
-  it("prints the score as a model estimate", () => {
-    expect(labels).toContain("Opportunity score (model estimate)")
+  it("prints the score, risk level and recommended action", () => {
+    expect(labels).toContain("Opportunity score")
+    expect(labels).toContain("Risk level")
+    expect(labels).toContain("Recommended action")
   })
 
-  it("drops win probability and blended market share", () => {
-    const joined = labels.join(" ")
-    expect(joined).not.toMatch(/win probability/i)
-    expect(joined).not.toMatch(/blended market share/i)
+  it("leaves out blended market share, which equals the target slider", () => {
+    expect(labels.join(" ")).not.toMatch(/blended market share/i)
   })
 })
 
 describe("buildOpportunityCsv", () => {
   const csv = buildOpportunityCsv(engine, score, scenario, constructs)
 
-  it("has no facility current state section and no conversion target", () => {
+  it("has no facility current state section", () => {
     expect(csv).not.toMatch(/Facility Current State/)
     expect(csv).not.toMatch(/EBITDA|DCF/)
-    expect(csv).not.toMatch(/conversion/i)
-    expect(csv).not.toMatch(/win probability/i)
   })
 
-  it("labels the fit and the score as model estimates", () => {
-    expect(csv).toContain(OPPORTUNITY_FIT_CAPTION)
-    expect(csv).toContain("Vendor Opportunity Score (model estimate)")
+  it("carries the win probability and the 90% conversion target", () => {
+    expect(csv).toMatch(/Win probability/)
+    expect(csv).toContain("Recommended Offer (target 90% conversion)")
   })
 
-  it("lists only computed score dimensions", () => {
-    expect(csv).not.toMatch(/ASP Impact|Gross Margin|Market Share Gain|Technology Adoption/)
-    expect(csv).toContain("Revenue Growth")
+  it("lists all ten score dimensions with their weights", () => {
+    for (const label of [
+      "ASP Impact",
+      "Revenue Growth",
+      "Gross Margin Impact",
+      "Net Unit Growth",
+      "Rebate Cost",
+      "Market Share Gain",
+      "Share of Wallet Gain",
+      "Competitive Displacement",
+      "Multi-BU Penetration",
+      "Technology Adoption",
+    ]) {
+      expect(csv).toContain(label)
+    }
+    expect(csv).toContain("Weight")
   })
 
-  it("carries the offer built from the vendor's target share", () => {
-    expect(csv).toContain("55% category commitment (your target share)")
+  it("carries the screenshot offer items", () => {
+    expect(csv).toMatch(/% TJA commitment/)
+    expect(csv).toMatch(/% Sports commitment/)
+    expect(csv).toContain("10% growth rebate")
+    expect(csv).toContain("mymobility inclusion")
   })
 })
 
 describe("buildOpportunityPdfPayload", () => {
   const payload = buildOpportunityPdfPayload(engine, score, scenario, constructs)
 
-  it("carries the fit band and the score without a probability", () => {
-    expect(payload.engine.fitBand).toBe("high")
-    expect(payload.engine).not.toHaveProperty("winProbability")
+  it("carries the win probability, risk level and conversion target", () => {
+    expect(payload.engine.winProbability).toBeCloseTo(engine.winProbability)
     expect(payload.engine).not.toHaveProperty("blendedMarketShare")
-    expect(payload.score.fit.band).toBe("high")
-    expect(payload.score.recommendedOffer).not.toHaveProperty("targetConversionPct")
+    expect(payload.score.winProbability.probability).toBeCloseTo(
+      engine.winProbability,
+    )
+    expect(payload.score.winProbability.riskLevel).toMatch(/Low|Medium|High/)
+    expect(payload.score.recommendedOffer.targetConversionPct).toBe(90)
   })
 
   it("has no facility block", () => {
     expect(payload).not.toHaveProperty("facility")
   })
 
-  it("leads with the narrative and states fit as a model estimate", () => {
+  it("leads with the narrative and states the win probability", () => {
     expect(payload.narrative[0]).toMatch(/Ortho is pitching Lighthouse Surgical Center/)
     const story = payload.narrative.join(" ")
-    expect(story).toMatch(/model estimate, not a probability/)
+    expect(story).toMatch(/puts win probability at \d+\.\d%/)
     expect(story).toMatch(/proposed deal covers 1 product/)
     expect(story).not.toMatch(/net revenue|EBITDA/)
   })
@@ -125,6 +141,6 @@ describe("buildOpportunityPdfPayload", () => {
   it("keeps vendor-internal figures out of the facility narrative", () => {
     const facing = buildOpportunityPdfPayload(engine, score, scenario, constructs, "facility")
     const story = facing.narrative.join(" ")
-    expect(story).not.toMatch(/fit|score|probability/i)
+    expect(story).not.toMatch(/score|probability/i)
   })
 })

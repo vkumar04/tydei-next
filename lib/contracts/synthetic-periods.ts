@@ -1,6 +1,6 @@
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { prisma } from "@/lib/db"
-import { accrualSpendWhere } from "@/lib/contracts/accrual-spend-filter"
+import { contractTaggedSpendWhere } from "@/lib/contracts/accrual-spend-filter"
 import {
   cogFacilityWhere,
   contractAccrualFacilityIds,
@@ -129,7 +129,7 @@ export async function computeSyntheticContractPeriods(
     contractAccrualFacilityIds(contract, callerFacilityId),
   )
   const matchedWhere: Prisma.COGRecordWhereInput = {
-    ...accrualSpendWhere(contract.id),
+    ...contractTaggedSpendWhere(contract.id),
     ...facilityScope,
   }
   const effective = startOfUtcDay(new Date(contract.effectiveDate))

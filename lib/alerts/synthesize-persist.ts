@@ -10,6 +10,7 @@ import {
   type SynthExistingAlert,
   type SynthTier,
 } from "@/lib/alerts/synthesizer"
+import { resolveExpiringWindowDays } from "@/lib/alerts/expiring-window"
 import { computeBundleStatus } from "@/lib/contracts/bundle-compute"
 import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
 import { deriveBundleShortfalls } from "@/lib/contracts/bundle-shortfalls"
@@ -71,7 +72,7 @@ export async function loadOpenPeriodTierBasis(
   const basis = new Map<string, ContractTierBasis>()
   const failedContractIds = new Set<string>()
   const results = await mapInBatchesSettled(contracts, TIER_PROGRESS_CONCURRENCY, async (c) => {
-    const projection = await loadContractOpenPeriodProjection(c, facilityId, asOf)
+    const projection = await loadContractOpenPeriodProjection(c, facilityId, asOf, "accrual")
     const progress = openPeriodTierProgress(c, projection, asOf, null)
     const term = openPeriodLadderTerm(c.terms, projection)
     return progress && term
@@ -105,6 +106,7 @@ export async function runAlertSynthesisForFacility(
     rebateRows,
     existingRows,
     bundleRows,
+    alertSettingsRows,
     invoiceFindings,
   ] = await Promise.all([
     prisma.cOGRecord.findMany({
@@ -199,6 +201,19 @@ export async function runAlertSynthesisForFacility(
             contract: { select: { id: true, name: true } },
           },
         },
+      },
+    }),
+    prisma.renewalAlertSettings.findMany({
+      where: {
+        user: {
+          members: {
+            some: { organization: { facility: { id: facilityId } } },
+          },
+        },
+      },
+      select: {
+        expirationAlertDays: true,
+        renewalReminderDaysBefore: true,
       },
     }),
     loadInvoiceFindings(facilityId),
@@ -314,6 +329,7 @@ export async function runAlertSynthesisForFacility(
     paymentSchedules: [],
     bundles,
     existingAlerts,
+    expiringWindowDays: resolveExpiringWindowDays(alertSettingsRows),
     tierBasisUnavailableContractIds: failedContractIds,
     invoiceFindings,
   })

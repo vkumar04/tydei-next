@@ -7,8 +7,6 @@ const db = vi.hoisted(() => {
     term: null as Record<string, unknown> | null,
     scheduleRows: [] as Record<string, unknown>[],
     contractUpdates: [] as { where: unknown; data: Record<string, unknown> }[],
-    pricingUpdates: [] as { where: unknown; data: unknown }[],
-    carveOutTerm: null as { id: string } | null,
     inTransaction: 0,
     writesOutsideTransaction: [] as string[],
     ownershipWheres: [] as unknown[],
@@ -69,7 +67,7 @@ vi.mock("@/lib/db", () => {
       }),
     },
     contractTerm: {
-      findFirst: vi.fn(async () => db.carveOutTerm ?? db.term),
+      findFirst: vi.fn(async () => db.term),
       findUniqueOrThrow: vi.fn(async () => {
         if (!db.term) throw new Error("not found")
         return db.term
@@ -89,12 +87,6 @@ vi.mock("@/lib/db", () => {
     contractTermProduct: {
       createMany: vi.fn(async () => ({ count: 0 })),
       deleteMany: vi.fn(async () => ({ count: 0 })),
-    },
-    contractPricing: {
-      updateMany: vi.fn(async (args: { where: unknown; data: unknown }) => {
-        db.pricingUpdates.push(args)
-        return { count: 15641 }
-      }),
     },
     vendor: {
       findUnique: vi.fn(async () => ({ id: "v-stryker", name: "Stryker" })),
@@ -149,7 +141,6 @@ vi.mock("next/cache", () => import("@/tests/setup/next-cache-mock"))
 import {
   saveCustomCapitalSchedule,
 } from "@/lib/actions/contracts/capital-line-items"
-import { resolvePricingCarveOut } from "@/lib/actions/pricing-files"
 import { adminRematchVendorCog } from "@/lib/actions/admin/vendors"
 import {
   createContractTerm,
@@ -204,8 +195,6 @@ beforeEach(() => {
   db.term = null
   db.scheduleRows = []
   db.contractUpdates = []
-  db.pricingUpdates = []
-  db.carveOutTerm = null
   db.writesOutsideTransaction = []
   db.ownershipWheres = []
   mocks.requireFacility.mockResolvedValue({ facility: { id: "fac-1" }, user: { id: "u-1" } })
@@ -372,43 +361,6 @@ describe("custom capital schedule math", () => {
     )
     expect(src.match(/period = customScheduleCadence\(lineItems\)/g)).toHaveLength(2)
     expect(src).not.toContain("period = contractCadence ?? lineItems[0]!.paymentCadence")
-  })
-})
-
-describe("resolvePricingCarveOut", () => {
-  it("clears the rates and audits when the user says it is not a carve-out", async () => {
-    const result = await resolvePricingCarveOut({ contractId: "c-1", decision: "discard" })
-    expect(result).toEqual({
-      carveOutTermCreated: false,
-      carveOutLinked: 0,
-      ratesCleared: 15641,
-      recomputeFailures: [],
-    })
-    expect(db.pricingUpdates).toEqual([
-      { where: { contractId: "c-1", carveOutPercent: { not: null } }, data: { carveOutPercent: null } },
-    ])
-    expect(mocks.ensureCarveOut).not.toHaveBeenCalled()
-    expect(db.audit[0]?.action).toBe("pricing.carve_out_discarded")
-    expect(JSON.stringify(db.ownershipWheres[0])).toContain("fac-1")
-  })
-
-  it("refuses to clear rates a carve-out term is using", async () => {
-    db.carveOutTerm = { id: "t-co" }
-    await expect(
-      resolvePricingCarveOut({ contractId: "c-1", decision: "discard" }),
-    ).rejects.toThrow("already has a carve-out term")
-    expect(db.pricingUpdates).toEqual([])
-  })
-
-  it("creates the term only as a confirmed decision, then recomputes and returns failures", async () => {
-    mocks.recomputeAccruals.mockResolvedValue({ failures: [{ step: "accrual (c-1)", reason: "x" }] })
-    const result = await resolvePricingCarveOut({ contractId: "c-1", decision: "create" })
-    expect(mocks.ensureCarveOut).toHaveBeenCalledWith("c-1", { confirmed: true })
-    expect(result.carveOutTermCreated).toBe(true)
-    expect(result.carveOutLinked).toBe(9)
-    expect(result.recomputeFailures).toEqual([{ step: "accrual (c-1)", reason: "x" }])
-    expect(db.audit[0]?.action).toBe("pricing.carve_out_confirmed")
-    expect(mocks.requireCanMutate).toHaveBeenCalled()
   })
 })
 

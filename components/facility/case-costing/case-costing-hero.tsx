@@ -7,15 +7,9 @@ import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatCurrency, formatPercent } from "@/lib/formatting"
 import {
-  estimatedCoverageSuffix,
   formatPricedMarginPct,
   pricedCoverageLabel,
 } from "@/lib/case-costing/priced-margin"
-import {
-  contractedMarginNote,
-  estimatedCasesNote,
-  reimbursementHeadline,
-} from "@/lib/case-costing/reimbursement-display"
 
 export interface CaseCostingHeroProps {
   totalCases: number
@@ -23,10 +17,6 @@ export interface CaseCostingHeroProps {
   avgMarginPct: number | null
   pricedCaseCount: number
   marginCaseCount: number
-  contractedReimbursement: number
-  estimatedReimbursement: number
-  estimatedCaseCount: number
-  contractedMarginPct: number | null
   onContractPct: number
   lowComplianceCases: number
   scopeLabel: string
@@ -39,10 +29,6 @@ export function CaseCostingHero({
   avgMarginPct,
   pricedCaseCount,
   marginCaseCount,
-  contractedReimbursement,
-  estimatedReimbursement,
-  estimatedCaseCount,
-  contractedMarginPct,
   onContractPct,
   lowComplianceCases,
   scopeLabel,
@@ -56,9 +42,6 @@ export function CaseCostingHero({
         : avgMarginPct < 0
           ? "negative"
           : "muted"
-  const split = { contractedReimbursement, estimatedReimbursement, estimatedCaseCount }
-  const estimatedNote = estimatedCasesNote(estimatedCaseCount)
-  const contractedOnly = contractedMarginNote({ contractedMarginPct, estimatedCaseCount })
   const complianceTone: "positive" | "negative" | "muted" =
     ({ good: "positive", fair: "muted", poor: "negative" } as const)[complianceBand(onContractPct)]
 
@@ -110,7 +93,7 @@ export function CaseCostingHero({
         <HeroStat
           label="Avg Margin"
           value={isLoading ? null : formatPricedMarginPct(avgMarginPct)}
-          sublabel={`Reimbursement − spend · ${pricedCoverageLabel(pricedCaseCount, marginCaseCount)}${estimatedCoverageSuffix(estimatedCaseCount)}`}
+          sublabel={`Reimbursement − spend · ${pricedCoverageLabel(pricedCaseCount, marginCaseCount)}`}
           tone={marginTone}
           skeleton={<Skeleton className="h-9 w-28" />}
         />
@@ -122,19 +105,6 @@ export function CaseCostingHero({
           skeleton={<Skeleton className="h-9 w-28" />}
         />
       </div>
-
-      {!isLoading && estimatedCaseCount > 0 && (
-        <p className="mt-4 text-sm text-muted-foreground" data-testid="hero-reimbursement-split">
-          Reimbursement{" "}
-          <span className="font-medium tabular-nums text-foreground">
-            {reimbursementHeadline(split)}
-          </span>
-          {estimatedNote ? ` · ${estimatedNote}` : ""}
-          {contractedOnly
-            ? ` · ${contractedMarginPct === null ? "" : "margin "}${contractedOnly}`
-            : ""}
-        </p>
-      )}
     </section>
   )
 }

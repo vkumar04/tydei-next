@@ -29,6 +29,21 @@ export function isPOCommitted(status: string): boolean {
   return (PO_COMMITTED_STATUSES as readonly string[]).includes(status)
 }
 
+export const PO_STATS_STATUSES = [
+  "draft",
+  "pending",
+  "approved",
+  "sent",
+  "completed",
+] as const satisfies readonly POStatus[]
+
+export const PO_REBATE_STATUSES = [
+  "pending",
+  "approved",
+  "sent",
+  "completed",
+] as const satisfies readonly POStatus[]
+
 export const PO_STATUS_ACTION_LABEL: Record<POStatus, string> = {
   draft: "Move to Draft",
   pending: "Submit for Approval",

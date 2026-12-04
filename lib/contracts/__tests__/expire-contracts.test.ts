@@ -67,18 +67,14 @@ beforeEach(() => {
 })
 
 describe("expireContracts", () => {
-  it("issues the three updateManys in one transaction with the lifecycle boundaries", async () => {
+  it("issues both updateManys in one transaction with the lifecycle boundaries, and never sets a stored expiring contract back to active", async () => {
     await expireContracts(NOW)
 
     expect(transactionCalls).toHaveBeenCalledTimes(1)
-    expect(updateMany).toHaveBeenCalledTimes(3)
-    expect(updateMany).toHaveBeenCalledWith({
-      where: {
-        status: "expiring",
-        expirationDate: { gt: new Date("2027-03-01T08:00:00.000Z") },
-      },
-      data: { status: "active" },
-    })
+    expect(updateMany).toHaveBeenCalledTimes(2)
+    expect(updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({ data: { status: "active" } }),
+    )
     expect(updateMany).toHaveBeenCalledWith({
       where: {
         status: { in: ["active", "expiring"] },
@@ -120,7 +116,7 @@ describe("expireContracts", () => {
 
     const result = await expireContracts(NOW)
 
-    expect(result).toEqual({ expiring: 2, expired: 3, reactivated: 1 })
+    expect(result).toEqual({ expiring: 2, expired: 3 })
     expect(Object.fromEntries(rows.map((r) => [r.id, r.status]))).toEqual({
       "lapsed-yesterday": "expired",
       "lapsed-long-ago": "expired",
@@ -129,7 +125,7 @@ describe("expireContracts", () => {
       "window-last-day": "expiring",
       "outside-window": "active",
       "already-expiring": "expiring",
-      "expiring-extended": "active",
+      "expiring-extended": "expiring",
       evergreen: "active",
       "already-expired": "expired",
       "draft-lapsed": "draft",
@@ -145,6 +141,6 @@ describe("expireContracts", () => {
       { id: "b", status: "active", expirationDate: day("2027-01-01") },
     ]
     await expireContracts(NOW)
-    expect(await expireContracts(NOW)).toEqual({ expiring: 0, expired: 0, reactivated: 0 })
+    expect(await expireContracts(NOW)).toEqual({ expiring: 0, expired: 0 })
   })
 })

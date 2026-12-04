@@ -159,7 +159,7 @@ const loadFacilityOptimizerProjectionsForRequest = cache(
     const settled = await mapInBatchesSettled(
       contracts,
       OPTIMIZER_PROJECTION_CONCURRENCY,
-      (contract) => loadContractOpenPeriodProjection(contract, facilityId, asOf),
+      (contract) => loadContractOpenPeriodProjection(contract, facilityId, asOf, "accrual"),
     )
     const projected: OptimizerContractProjection[] = []
     const failedContracts: OptimizerContract[] = []
@@ -189,7 +189,16 @@ export async function buildFacilityRebateOpportunities(
   facilityId: string,
   asOf?: Date,
 ): Promise<RebateOpportunity[]> {
-  const loaded = await loadFacilityOptimizerProjections(facilityId, asOf)
+  return rebateOpportunitiesFromProjections(
+    facilityId,
+    await loadFacilityOptimizerProjections(facilityId, asOf),
+  )
+}
+
+export async function rebateOpportunitiesFromProjections(
+  facilityId: string,
+  loaded: FacilityOptimizerProjections,
+): Promise<RebateOpportunity[]> {
   const now = loaded.asOf
   const opportunities: RebateOpportunity[] = []
 
@@ -273,6 +282,8 @@ export async function buildFacilityRebateOpportunities(
           ? (contract.productCategory?.name ?? null)
           : undefined,
         asOf: now,
+        callerFacilityId: facilityId,
+        spendBasis: "accrual",
       })
       if (!spend.open) continue
       const windowShare =

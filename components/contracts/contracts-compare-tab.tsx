@@ -6,9 +6,9 @@ import { ArrowLeftRight, Check } from "lucide-react"
 import type { useContracts } from "@/hooks/use-contracts"
 import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
 import {
-  classifyExpirationSeverity,
+  COMPARE_DAYS_RED_BELOW,
   effectiveContractStatus,
-  isWithinExpiringWindow,
+  isCompareExpiringSoon,
 } from "@/lib/contracts/lifecycle-status"
 import { Button } from "@/components/ui/button"
 import {
@@ -189,7 +189,7 @@ function CompareSection({
 export const EARNED_RATE_LABEL = "Earned rate (12 mo)"
 
 export const EARNED_RATE_BASIS =
-  "Rebates earned in the last 12 months divided by the contract's matched spend inside those rebates' own pay periods — the vendor portal's basis. It does not equal Rebates Earned (lifetime) over Total Spend above."
+  "Rebates earned in the last 12 months divided by the spend those rebates were paid on, inside their own pay periods. For a contract whose only term is a carve-out, that is the purchases matched to the contract; for any other contract, it is the vendor's purchases in the contract's categories, less purchases matched to another contract. It does not equal Rebates Earned (lifetime) over Total Spend above."
 
 export function earnedRateDisplay(ratePct: number | null | undefined): {
   text: string
@@ -419,7 +419,7 @@ function CompareFinancialCard({ contracts }: { contracts: ContractRow[] }) {
   return (
     <CompareSection
       title="Financial Performance"
-      description="Trailing 12-month matched spend, rebates, and the earned rate"
+      description="Trailing 12-month spend, rebates, and the earned rate"
     >
       <div
         className="grid border-b pb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
@@ -586,11 +586,11 @@ function CompareContractTermsCard({ contracts }: { contracts: ContractRow[] }) {
           const cls =
             days < 0
               ? "text-red-600 dark:text-red-400"
-              : !isWithinExpiringWindow(days)
-                ? "text-foreground"
-                : classifyExpirationSeverity(days) === "low"
+              : days < COMPARE_DAYS_RED_BELOW
+                ? "text-amber-600 dark:text-amber-400"
+                : isCompareExpiringSoon(days)
                   ? "text-yellow-600 dark:text-yellow-400"
-                  : "text-amber-600 dark:text-amber-400"
+                  : "text-foreground"
           return (
             <span className={`font-medium ${cls}`}>
               {Number.isFinite(days) ? `${days} days` : "—"}
@@ -604,7 +604,7 @@ function CompareContractTermsCard({ contracts }: { contracts: ContractRow[] }) {
         contracts={contracts}
         cell={(c) => {
           const days = daysUntil(c.expirationDate)
-          if (isWithinExpiringWindow(days)) {
+          if (isCompareExpiringSoon(days)) {
             return (
               <Badge
                 variant="secondary"

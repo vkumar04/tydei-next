@@ -400,7 +400,7 @@ describe("multi-facility contracts read matched COG from every participating fac
     expect(fromPrimary.currentMarketShare).toBeCloseTo(80, 1)
     expect(fromSecondary).toEqual(fromPrimary)
     expect(fromPrimary.ledger.reduce((sum, r) => sum + r.rebateEarned, 0)).toBeCloseTo(
-      0.05 * 140_000,
+      0.05 * (140_000 + 20_000),
       2,
     )
   })
@@ -485,31 +485,12 @@ describe("recomputeAccrualsAfterCogChange reports failures instead of swallowing
   })
 })
 
-describe("a metrics refresh that changes a sibling contract recomputes it too", () => {
-  it("adds the contract whose persisted metrics changed to the targeted recompute", async () => {
-    vi.mocked(refreshContractMetricsForVendor).mockResolvedValueOnce({
-      refreshed: 2,
-      changed: 1,
-      errored: 0,
-      changedContractIds: ["c-1"],
-      failures: [],
-    })
+describe("a COG change recomputes every engine-eligible contract of the vendor", () => {
+  it("recomputes a sibling contract whose rows did not change match", async () => {
     const spy = vi.spyOn(engine, "recomputeAccrualForContractWithFacility")
-    const report = await recomputeAccrualsAfterCogChange("f-1", ["v-1"], {
-      onlyContractIds: ["c-flipped"],
-    })
+    const report = await recomputeAccrualsAfterCogChange("f-1", ["v-1"])
     expect(spy).toHaveBeenCalledWith("c-1", "f-1")
     expect(report.recomputedContractIds).toEqual(["c-1"])
-    spy.mockRestore()
-  })
-
-  it("leaves a sibling alone when its metrics did not change", async () => {
-    const spy = vi.spyOn(engine, "recomputeAccrualForContractWithFacility")
-    const report = await recomputeAccrualsAfterCogChange("f-1", ["v-1"], {
-      onlyContractIds: ["c-flipped"],
-    })
-    expect(spy).not.toHaveBeenCalled()
-    expect(report.recomputedContractIds).toEqual([])
     spy.mockRestore()
   })
 
@@ -521,9 +502,7 @@ describe("a metrics refresh that changes a sibling contract recomputes it too", 
       changedContractIds: [],
       failures: [{ step: "refresh-metrics", reason: "deadlock", contractId: "c-1" }],
     })
-    const report = await recomputeAccrualsAfterCogChange("f-1", ["v-1"], {
-      onlyContractIds: [],
-    })
+    const report = await recomputeAccrualsAfterCogChange("f-1", ["v-1"], { refreshMetrics: true })
     expect(report.failures).toEqual([
       { step: "refresh-metrics (vendor v-1)", reason: "deadlock", contractId: "c-1" },
     ])

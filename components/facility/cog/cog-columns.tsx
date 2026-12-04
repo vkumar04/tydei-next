@@ -1,6 +1,9 @@
 "use client"
 
-import { severityFor, type VarianceSeverity } from "@/lib/contracts/price-variance"
+import {
+  reportSeverityBandFor,
+  type PriceVarianceSeverityBand,
+} from "@/lib/reports/price-variance-bands"
 import type { ColumnDef } from "@/components/shared/tables/table-features"
 import type { COGRecord, COGMatchStatus } from "@/lib/generated/prisma/client"
 import { Badge } from "@/components/ui/badge"
@@ -77,15 +80,15 @@ const MATCH_STATUS_ORDER: COGMatchStatus[] = [
   "pending",
 ]
 
-const VARIANCE_TONE_CLASS: Record<VarianceSeverity, string> = {
-  acceptable: "text-muted-foreground",
-  warning: "text-amber-600 dark:text-amber-400",
-  critical: "text-red-600 dark:text-red-400",
+const VARIANCE_TONE_CLASS: Record<PriceVarianceSeverityBand, string> = {
+  minor: "text-muted-foreground",
+  moderate: "text-amber-600 dark:text-amber-400",
+  major: "text-red-600 dark:text-red-400",
 }
 
 export function cogVarianceTone(variance: number | null): string {
-  if (variance === null) return VARIANCE_TONE_CLASS.acceptable
-  return VARIANCE_TONE_CLASS[severityFor(Math.abs(variance))]
+  if (variance === null) return VARIANCE_TONE_CLASS.minor
+  return VARIANCE_TONE_CLASS[reportSeverityBandFor(Math.abs(variance))]
 }
 
 export function cogVarianceSortValue(row: {

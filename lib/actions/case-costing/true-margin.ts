@@ -51,10 +51,6 @@ export interface TrueMarginSummary {
   pricedCaseCount: number
   pricedStandardMargin: number
   pricedTrueMargin: number
-  contractedRevenue: number
-  estimatedRevenue: number
-  estimatedCaseCount: number
-  contractedStandardMarginPercent: number | null
 }
 
 export interface TrueMarginReport {
@@ -336,10 +332,6 @@ export async function getTrueMarginReport(
       pricedCaseCount: priced.pricedCaseCount,
       pricedStandardMargin: priced.pricedMargin,
       pricedTrueMargin,
-      contractedRevenue: priced.split.contractedReimbursement,
-      estimatedRevenue: priced.split.estimatedReimbursement,
-      estimatedCaseCount: priced.split.estimatedCaseCount,
-      contractedStandardMarginPercent: priced.split.contractedMarginPct,
     },
     procedures,
     vendors,

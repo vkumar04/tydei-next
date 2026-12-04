@@ -8,15 +8,38 @@ const db = vi.hoisted(() => ({
 
 vi.mock("@/lib/db", () => ({
   prisma: {
-    contract: { findFirst: vi.fn(async () => db.contract) },
+    contract: {
+      findFirst: vi.fn(async () => db.contract),
+      findMany: vi.fn(async () => (db.contract ? [db.contract] : [])),
+    },
     rebate: {
-      findMany: vi.fn(async (args: { where: unknown }) => {
+      findMany: vi.fn(async (args: { where: { contract?: { OR?: unknown } } }) => {
         db.rebateWhere.push(args.where)
-        return db.siblings
+        const c = db.contract
+        if (!args.where.contract?.OR || !c) return db.siblings
+        const own = (c.rebates as Array<Record<string, unknown>>).map((r) => ({
+          ...r,
+          rebateEarned: r.rebateCollected,
+          payPeriodEnd: r.collectionDate,
+          contract: {
+            id: c.id,
+            contractType: c.contractType,
+            tieInCapitalContractId: null,
+            vendorId: c.vendorId,
+            facilityId: c.facilityId,
+          },
+        }))
+        return [...own, ...db.siblings]
       }),
     },
-    cOGRecord: { aggregate: vi.fn(async () => ({ _sum: { extendedPrice: 0 } })) },
-    contractPeriod: { aggregate: vi.fn(async () => ({ _sum: { totalSpend: 0 } })) },
+    cOGRecord: {
+      aggregate: vi.fn(async () => ({ _sum: { extendedPrice: 0 } })),
+      groupBy: vi.fn(async () => []),
+    },
+    contractPeriod: {
+      aggregate: vi.fn(async () => ({ _sum: { totalSpend: 0 } })),
+      groupBy: vi.fn(async () => []),
+    },
     contractPricing: { aggregate: vi.fn(async () => ({ _avg: { carveOutPercent: null } })) },
   },
 }))
@@ -26,8 +49,16 @@ vi.mock("@/lib/actions/auth", () => ({
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
+  CAPITAL_ALLOCATION_NOT_LOADED,
+  FULL_CAPITAL_SHARE,
   TIE_IN_CAPITAL_TARGET_NOT_LOADED,
+  attachCapitalShares,
   attachTieInCapitalTargets,
+  capitalGroupId,
+  capitalSharesForGroup,
+  type CapitalApplicationContract,
+  type CapitalLedgerRow,
+  type CapitalShare,
   isCapitalAppliedContract,
   isCapitalAppliedContractType,
   loadTieInCapitalTargets,
@@ -58,8 +89,9 @@ const TODAY = new Date("2026-12-03T12:00:00Z")
 const ROOT = join(import.meta.dirname, "..", "..", "..", "..")
 
 type Row = {
+  id: string
   contractId: string
-  contract: { contractType: string }
+  contract: { id: string; contractType: string }
   rebateEarned: number
   rebateCollected: number
   payPeriodEnd: Date
@@ -74,8 +106,9 @@ function row(
   collected: { amount: number; on: string } | null,
 ): Row {
   return {
+    id: `${contractId}:${payPeriodEnd}`,
     contractId,
-    contract: { contractType },
+    contract: { id: contractId, contractType },
     rebateEarned,
     rebateCollected: collected?.amount ?? 0,
     payPeriodEnd: new Date(payPeriodEnd),
@@ -94,6 +127,27 @@ const FIXTURE: Row[] = [
   row("c-cap", "capital", 1_000, "2026-03-31", { amount: 1_000, on: "2026-04-15" }),
 ]
 
+function withCapacity<T extends CapitalLedgerRow & { contract: CapitalApplicationContract }>(
+  rows: readonly T[],
+  capacity: Readonly<Record<string, number>> = {},
+): T[] {
+  const groups = new Map<string, T[]>()
+  for (const r of rows) {
+    const g = capitalGroupId(r.contract)
+    if (g !== null) groups.set(g, [...(groups.get(g) ?? []), r])
+  }
+  const shares = new Map<string, CapitalShare>()
+  for (const [g, list] of groups) {
+    for (const [id, share] of capitalSharesForGroup(list, capacity[g] ?? Infinity)) {
+      shares.set(id, share)
+    }
+  }
+  return attachCapitalShares(rows, shares)
+}
+
+const SHARED = withCapacity(FIXTURE)
+const FLEX_CAPACITY = { "c-flex": 250_000 }
+
 describe("cash rebates vs capital paydown split", () => {
   it("classifies exactly the contract types sumRebateAppliedToCapital applies to capital", () => {
     for (const type of ["usage", "capital", "service", "tie_in", "grouped", "pricing_only", null]) {
@@ -106,15 +160,30 @@ describe("cash rebates vs capital paydown split", () => {
   })
 
   it("always sums to the combined total", () => {
-    const earned = splitEarnedRebatesLifetime(FIXTURE, TODAY)
+    const earned = splitEarnedRebatesLifetime(SHARED, TODAY)
     expect(earned.cash + earned.capitalPaydown).toBeCloseTo(earned.total, 6)
     expect(earned.total).toBeCloseTo(sumEarnedRebatesLifetime(FIXTURE, TODAY), 6)
     expect(earned.cash).toBeCloseTo(449_740.36, 2)
     expect(earned.capitalPaydown).toBeCloseTo(619_975.62, 2)
 
-    const collected = splitCollectedRebates(FIXTURE)
+    const collected = splitCollectedRebates(SHARED)
     expect(collected.cash + collected.capitalPaydown).toBeCloseTo(collected.total, 6)
     expect(collected.total).toBeCloseTo(sumCollectedRebates(FIXTURE), 6)
+  })
+
+  it("moves rebates past a group's remaining capital balance to cash and keeps the total", () => {
+    const capped = withCapacity(FIXTURE, FLEX_CAPACITY)
+    const earned = splitEarnedRebatesLifetime(capped, TODAY)
+    expect(earned.total).toBeCloseTo(sumEarnedRebatesLifetime(FIXTURE, TODAY), 6)
+    expect(earned.cash).toBeCloseTo(449_740.36 + 73_013.51, 2)
+    expect(earned.capitalPaydown).toBeCloseTo(619_975.62 - 73_013.51, 2)
+    const collected = splitCollectedRebates(capped)
+    expect(collected.total).toBeCloseTo(sumCollectedRebates(FIXTURE), 6)
+    expect(collected.cash + collected.capitalPaydown).toBeCloseTo(collected.total, 6)
+  })
+
+  it("refuses to split a capital-applied row whose capital share was never loaded", () => {
+    expect(() => splitCollectedRebates(FIXTURE)).toThrow(CAPITAL_ALLOCATION_NOT_LOADED)
   })
 
   it("puts in capital paydown what each contract's capital schedule counts as applied", () => {
@@ -126,11 +195,11 @@ describe("cash rebates vs capital paydown split", () => {
     for (const rows of byContract.values()) {
       applied += sumRebateAppliedToCapital(rows, rows[0]!.contract.contractType)
     }
-    expect(splitCollectedRebates(FIXTURE).capitalPaydown).toBeCloseTo(applied, 6)
+    expect(splitCollectedRebates(SHARED).capitalPaydown).toBeCloseTo(applied, 6)
   })
 
   it("leaves the facility dashboard's combined figures equal to the canonical reducers", () => {
-    const split = buildDashboardRebateSplit(FIXTURE, TODAY)
+    const split = buildDashboardRebateSplit(SHARED, TODAY)
     const ytdStart = getPeriodRangeStart("ytd", TODAY)
     expect(dashboardRebateAggFromSplit(split)).toEqual({
       earnedYTD: sumEarnedRebatesYTD(FIXTURE, TODAY),
@@ -149,12 +218,12 @@ describe("cash rebates vs capital paydown split", () => {
   })
 
   it("splits the same way on the facility dashboard, the vendor dashboard and the reports overview", () => {
-    const facility = buildDashboardRebateSplit(FIXTURE, TODAY).earnedLifetime
-    const vendor = splitEarnedRebatesLifetime(FIXTURE, TODAY)
+    const facility = buildDashboardRebateSplit(SHARED, TODAY).earnedLifetime
+    const vendor = splitEarnedRebatesLifetime(SHARED, TODAY)
     const reports = buildReportOverview({
       contractRows: [],
       cogRows: [],
-      rebateRows: FIXTURE,
+      rebateRows: SHARED,
       referenceDate: TODAY,
     }).stats
 
@@ -165,8 +234,9 @@ describe("cash rebates vs capital paydown split", () => {
 
   it("counts a usage contract linked to a capital contract as capital paydown, as the capital schedule does", () => {
     const target = { id: "c-capital", vendorId: "v-1", facilityId: "fac-1" }
-    const linked = [
+    const linked = withCapacity([
       {
+        id: "r-linked",
         contract: {
           contractType: "usage",
           tieInCapitalContractId: "c-capital",
@@ -180,13 +250,20 @@ describe("cash rebates vs capital paydown split", () => {
         rebateCollected: 700,
       },
       {
-        contract: { contractType: "usage", tieInCapitalContractId: null, vendorId: "v-1", facilityId: "fac-1" },
+        id: "r-plain",
+        contract: {
+          contractType: "usage",
+          tieInCapitalContractId: null as string | null,
+          vendorId: "v-1",
+          facilityId: "fac-1",
+          tieInCapitalTarget: undefined as typeof target | undefined,
+        },
         payPeriodEnd: new Date("2026-03-31"),
         rebateEarned: 100,
         collectionDate: new Date("2026-04-10"),
         rebateCollected: 100,
       },
-    ]
+    ])
     expect(isCapitalAppliedContract(linked[0]!.contract)).toBe(true)
     expect(isCapitalAppliedContract(linked[1]!.contract)).toBe(false)
     const scheduleApplied = sumRebateAppliedToCapital(
@@ -210,12 +287,13 @@ describe("cash rebates vs capital paydown split", () => {
       { id: "stranded-vendor", vendorId: "v-2", facilityId: "fac-1" },
       { id: "other-facility", vendorId: "v-1", facilityId: "fac-2" },
     ].map((c) => ({
+      id: `r-${c.id}`,
       contractId: c.id,
       contract: { contractType: "usage", tieInCapitalContractId: "c-capital", vendorId: c.vendorId, facilityId: c.facilityId },
       collectionDate: new Date("2026-04-10"),
       rebateCollected: 100,
     }))
-    const attached = attachTieInCapitalTargets(rows, [target])
+    const attached = withCapacity(attachTieInCapitalTargets(rows, [target]))
     expect(splitCollectedRebates(attached)).toEqual({ cash: 200, capitalPaydown: 100, total: 300 })
     const where = tieInSiblingContractWhere(target)
     const onSchedule = rows.filter(
@@ -236,15 +314,19 @@ describe("cash rebates vs capital paydown split", () => {
     ).toThrow(TIE_IN_CAPITAL_TARGET_NOT_LOADED)
   })
 
-  it("loads capital targets only for linked rows that are not themselves capital-applied", async () => {
+  it("loads capital targets for every linked row, tie-ins included", async () => {
     const findMany = vi.fn(async () => [{ id: "c-capital", vendorId: "v-2", facilityId: "fac-1" }])
-    const rows = await loadTieInCapitalTargets({ contract: { findMany } }, [
-      { contract: { contractType: "usage", tieInCapitalContractId: "c-capital", vendorId: "v-1", facilityId: "fac-1" } },
-      { contract: { contractType: "tie_in", tieInCapitalContractId: "c-other", vendorId: "v-1", facilityId: "fac-1" } },
-      { contract: { contractType: "usage", tieInCapitalContractId: null } },
-    ])
-    expect(findMany).toHaveBeenCalledWith({
-      where: { id: { in: ["c-capital"] } },
+    const reader = {
+      contract: { findMany },
+      rebate: { findMany: vi.fn(async () => []) },
+    } as unknown as Parameters<typeof loadTieInCapitalTargets>[0]
+    const rows = await loadTieInCapitalTargets(reader, [
+      { id: "r-1", contract: { contractType: "usage", tieInCapitalContractId: "c-capital", vendorId: "v-1", facilityId: "fac-1" } },
+      { id: "r-2", contract: { contractType: "tie_in", tieInCapitalContractId: "c-other", vendorId: "v-1", facilityId: "fac-1" } },
+      { id: "r-3", contract: { contractType: "usage", tieInCapitalContractId: null } },
+    ], null)
+    expect(findMany).toHaveBeenNthCalledWith(1, {
+      where: { id: { in: ["c-capital", "c-other"] } },
       select: { id: true, vendorId: true, facilityId: true },
     })
     expect(rows.map((r) => isCapitalAppliedContract(r.contract))).toEqual([false, true, false])
@@ -268,49 +350,61 @@ describe("cash rebates vs capital paydown split", () => {
 
   it("treats a row without a contract type as cash", () => {
     const split = splitRebatesByCapital(
-      [{ contract: null, v: 5 }, { contract: { contractType: "tie_in" }, v: 7 }],
+      [
+        { contract: null, v: 5 },
+        { contract: { contractType: "tie_in" }, capitalShare: FULL_CAPITAL_SHARE, v: 7 },
+      ],
       (rows) => rows.reduce((s, r) => s + r.v, 0),
     )
     expect(split).toEqual({ cash: 5, capitalPaydown: 7, total: 12 })
   })
 
   it("has every surface load the contract type and call the shared split", () => {
-    const surfaces: Array<{ file: string; helper: string }> = [
-      { file: "lib/dashboard/kpi-summary.ts", helper: "buildDashboardRebateSplit" },
-      { file: "lib/actions/vendor-dashboard.ts", helper: "splitEarnedRebatesLifetime" },
-      { file: "lib/actions/reports/overview.ts", helper: "buildReportOverview" },
-      { file: "lib/actions/vendor-reports/overview.ts", helper: "buildReportOverview" },
+    const surfaces: Array<{ file: string; helper: string; ledger: string }> = [
+      { file: "lib/dashboard/kpi-summary.ts", helper: "buildDashboardRebateSplit", ledger: "loadTieInCapitalTargets(prisma, rows, null)" },
+      { file: "lib/actions/vendor-dashboard.ts", helper: "splitEarnedRebatesLifetime", ledger: "loadTieInCapitalTargets(prisma, rows, primary)" },
+      { file: "lib/actions/reports/overview.ts", helper: "buildReportOverview", ledger: "loadTieInCapitalTargets(prisma, rows, null)" },
+      {
+        file: "lib/actions/vendor-reports/overview.ts",
+        helper: "buildReportOverview",
+        ledger: "loadTieInCapitalTargets(prisma, rows, contractsPrimaryOwnedByVendor(vendor.id, divisionIds))",
+      },
     ]
-    for (const { file, helper } of surfaces) {
+    for (const { file, helper, ledger } of surfaces) {
       const src = readFileSync(join(ROOT, file), "utf8")
       expect(src).toContain(helper)
       expect(src).toContain("contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT }")
-      expect(src).toContain("loadTieInCapitalTargets(prisma, rows)")
+      expect(src).toContain(ledger)
     }
+    const vendorDashboard = readFileSync(join(ROOT, "lib/actions/vendor-dashboard.ts"), "utf8")
+    expect(vendorDashboard).toContain("const primary = contractsPrimaryOwnedByVendor(vendorId, divisionIds)")
     const core = readFileSync(join(ROOT, "lib/reports/overview-core.ts"), "utf8")
     expect(core).toContain("splitEarnedRebatesLifetime")
     const agg = readFileSync(join(ROOT, "lib/dashboard/rebate-agg.ts"), "utf8")
     expect(agg).toContain("splitEarnedRebatesLifetime")
   })
 
-  it("gives the contract header the canonical split, even after the financed principal is paid off", () => {
+  it("gives the contract header the canonical split, with rebates past the financed principal as cash", () => {
     const financedPrincipal = 250_000
     const flexRows = FIXTURE.filter((r) => r.contractId === "c-flex")
-    const header = splitCollectedRebates(flexRows)
+    const header = splitCollectedRebates(withCapacity(flexRows, FLEX_CAPACITY))
     expect(sumCollectedRebates(flexRows)).toBeGreaterThan(financedPrincipal)
-    expect(header).toEqual({ cash: 0, capitalPaydown: 323_013.51, total: 323_013.51 })
-    const portfolio = splitCollectedRebates(FIXTURE)
+    expect(header.capitalPaydown).toBeCloseTo(financedPrincipal, 6)
+    expect(header.cash).toBeCloseTo(73_013.51, 6)
+    expect(header.total).toBeCloseTo(323_013.51, 6)
+    const portfolio = splitCollectedRebates(withCapacity(FIXTURE, FLEX_CAPACITY))
     let headerCapital = 0
     let headerCash = 0
     for (const id of new Set(FIXTURE.map((r) => r.contractId))) {
       const rows = FIXTURE.filter((r) => r.contractId === id)
       if (!isCapitalAppliedContract(rows[0]!.contract)) continue
-      const s = splitCollectedRebates(rows)
+      const s = splitCollectedRebates(withCapacity(rows, FLEX_CAPACITY))
       headerCapital += s.capitalPaydown
       headerCash += s.cash
     }
-    expect(headerCash).toBe(0)
+    expect(headerCash).toBeCloseTo(73_013.51, 6)
     expect(headerCapital).toBeCloseTo(portfolio.capitalPaydown, 6)
+    expect(portfolio.cash).toBeCloseTo(287_408 + 73_013.51, 6)
   })
 
   describe("the contract header's capital schedule", () => {
@@ -344,6 +438,7 @@ describe("cash rebates vs capital paydown split", () => {
       payments: [],
       creditEntries: [],
       rebates: FIXTURE.filter((r) => r.contractId === "c-flex").map((r) => ({
+        id: r.id,
         collectionDate: r.collectionDate,
         rebateCollected: r.rebateCollected,
       })),
@@ -356,38 +451,56 @@ describe("cash rebates vs capital paydown split", () => {
       db.rebateWhere = []
     })
 
-    it("splits a tie-in's collected rebates the canonical way, even past the financed principal", async () => {
+    it("applies a tie-in's collected rebates to capital up to the financed principal and the rest as cash", async () => {
       db.contract = contract({})
       const result = await getContractCapitalSchedule("c-flex")
       const flexRows = FIXTURE.filter((r) => r.contractId === "c-flex")
       expect(result.financedPrincipal).toBe(250_000)
       expect(sumCollectedRebates(flexRows)).toBeGreaterThan(result.financedPrincipal)
-      expect(result.rebateCapitalSplit).toEqual(splitCollectedRebates(flexRows))
-      expect(result.rebateCapitalSplit).toEqual({
-        cash: 0,
-        capitalPaydown: 323_013.51,
-        total: 323_013.51,
-      })
+      const canonical = splitCollectedRebates(withCapacity(flexRows, FLEX_CAPACITY))
+      expect(result.rebateCapitalSplit.capitalPaydown).toBeCloseTo(canonical.capitalPaydown, 6)
+      expect(result.rebateCapitalSplit.cash).toBeCloseTo(canonical.cash, 6)
+      expect(result.rebateCapitalSplit.capitalPaydown).toBeCloseTo(250_000, 6)
+      expect(result.rebateCapitalSplit.cash).toBeCloseTo(73_013.51, 6)
+      expect(result.rebateCapitalSplit.total).toBeCloseTo(323_013.51, 6)
       expect(result.rebateAppliedToCapital).toBe(result.rebateCapitalSplit.capitalPaydown)
+      expect(result.remainingBalance).toBeCloseTo(0, 6)
     })
 
     it("counts a capital contract's own and linked contracts' rebates as capital paydown, like the dashboard", async () => {
       db.contract = contract({
         id: "c-cap",
         contractType: "capital",
-        rebates: [{ collectionDate: new Date("2026-04-15T00:00:00Z"), rebateCollected: 1_000 }],
+        rebates: [
+          { id: "r-cap", collectionDate: new Date("2026-04-15T00:00:00Z"), rebateCollected: 1_000 },
+        ],
       })
       db.siblings = [
         {
+          id: "r-sibling",
           collectionDate: new Date("2026-05-10T00:00:00Z"),
+          payPeriodEnd: new Date("2026-03-31T00:00:00Z"),
           rebateCollected: 700,
-          contract: { contractType: "usage", tieInCapitalContractId: "c-cap", vendorId: "v-1", facilityId: "fac-1" },
+          rebateEarned: 700,
+          contract: {
+            id: "c-usage-linked",
+            contractType: "usage",
+            tieInCapitalContractId: "c-cap",
+            vendorId: "v-1",
+            facilityId: "fac-1",
+          },
         },
       ]
       const result = await getContractCapitalSchedule("c-cap")
       const dashboard = splitCollectedRebates([
-        { contract: { contractType: "capital" }, collectionDate: new Date(), rebateCollected: 1_000 },
         {
+          contract: { contractType: "capital" },
+          capitalShare: FULL_CAPITAL_SHARE,
+          collectionDate: new Date(),
+          rebateCollected: 1_000,
+        },
+        {
+          capitalShare: FULL_CAPITAL_SHARE,
           contract: {
             contractType: "usage",
             tieInCapitalContractId: "c-cap",

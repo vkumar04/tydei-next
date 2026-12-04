@@ -5,13 +5,17 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Gauge, Percent, Banknote, Users } from "lucide-react"
 import {
   computeDealScenarioSavings,
-  type EnterpriseValueByMultiple,
   type ProspectiveImpact,
 } from "@/lib/financial-analysis/prospective-impact-model"
 import { formatCurrency } from "@/lib/formatting"
 import { usdCompact, usdDelta } from "./format"
 import { SliderField } from "./slider-field"
-import { EV_MODELED_LABEL } from "./model"
+
+const SCENARIO_LABEL: Record<string, string> = {
+  conservative: "Conservative",
+  expected: "Expected",
+  aggressive: "Aggressive",
+}
 
 function ImpactCard({
   icon: Icon,
@@ -48,12 +52,10 @@ function ImpactCard({
 
 export function ProspectiveImpactSection({
   impact,
-  enterpriseValue,
   currentVendorSpend,
   onSavingsChange,
 }: {
   impact: ProspectiveImpact
-  enterpriseValue: EnterpriseValueByMultiple
   currentVendorSpend: number
   onSavingsChange: (savings: number) => void
 }) {
@@ -154,26 +156,30 @@ export function ProspectiveImpactSection({
         </div>
 
         <div>
-          <h3 className="text-sm font-semibold">Enterprise Value Impact</h3>
-          <p className="text-xs text-muted-foreground">{EV_MODELED_LABEL}.</p>
+          <h3 className="text-sm font-semibold">
+            Enterprise Value Impact (EV = EBITDA × Multiple)
+          </h3>
+          <p className="text-xs text-muted-foreground">
+            Each dollar added to EBITDA is worth the multiple in enterprise
+            value. Three scenarios.
+          </p>
           <div className="mt-3 grid gap-4 sm:grid-cols-3">
-            <Card>
-              <CardContent className="p-5">
-                <div className="flex items-center justify-between text-sm text-muted-foreground">
-                  <span>Incremental EV</span>
-                  <span className="font-semibold">
-                    {enterpriseValue.multiple}×
-                  </span>
-                </div>
-                <div className="mt-2 text-2xl font-bold tabular-nums text-emerald-600">
-                  {usdDelta(enterpriseValue.incrementalEv)}
-                </div>
-                <div className="mt-1 text-xs text-muted-foreground tabular-nums">
-                  {usdCompact(enterpriseValue.currentEv)} →{" "}
-                  {usdCompact(enterpriseValue.futureEv)}
-                </div>
-              </CardContent>
-            </Card>
+            {impact.enterpriseValue.map((ev) => (
+              <Card key={ev.scenario}>
+                <CardContent className="p-5">
+                  <div className="flex items-center justify-between text-sm text-muted-foreground">
+                    <span>{SCENARIO_LABEL[ev.scenario] ?? ev.scenario}</span>
+                    <span className="font-semibold">{ev.multiple}×</span>
+                  </div>
+                  <div className="mt-2 text-2xl font-bold tabular-nums text-emerald-600">
+                    {usdDelta(ev.incrementalEv)}
+                  </div>
+                  <div className="mt-1 text-xs text-muted-foreground tabular-nums">
+                    {usdCompact(ev.currentEv)} → {usdCompact(ev.futureEv)}
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
           </div>
         </div>
       </CardContent>

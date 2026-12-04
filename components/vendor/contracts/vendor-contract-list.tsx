@@ -10,6 +10,7 @@ import {
   type ContractWithFacility,
 } from "./vendor-contract-columns"
 import { VendorContractsHero } from "./vendor-contracts-hero"
+import { vendorContractHeroTotals } from "@/lib/vendor/contract-hero-totals"
 import {
   VendorContractsControlBar,
   type VendorStatusTab,
@@ -163,12 +164,10 @@ export function VendorContractList({ vendorId }: VendorContractListProps) {
     setDeleteTarget(row),
   )
 
-  const totalContracts = portfolio?.contractCount ?? 0
-  const totalValue = portfolio?.totalValue ?? 0
+  const { totalContracts, totalValue, facilitiesServed, pendingReview } =
+    vendorContractHeroTotals(portfolio, mappedPending)
   const activeCount = portfolio?.activeCount ?? 0
   const expiringSoon = portfolio?.expiringSoonCount ?? 0
-  const facilitiesServed = portfolio?.facilitiesServed ?? 0
-  const submittedForReview = portfolio?.submittedForReview ?? { count: 0, totalValue: 0 }
 
   const facilityOptions = useMemo(() => {
     const map = new Map<string, string>()
@@ -188,7 +187,7 @@ export function VendorContractList({ vendorId }: VendorContractListProps) {
         activeCount={activeCount}
         facilitiesServed={facilitiesServed}
         totalValue={totalValue}
-        submittedForReview={submittedForReview}
+        pendingReview={pendingReview}
         expiringSoon={expiringSoon}
         expiringSoonWindowDays={portfolio?.expiringSoonWindowDays}
         isLoading={isLoading}

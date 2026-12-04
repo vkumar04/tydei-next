@@ -2,11 +2,6 @@ import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
 import { formatCompactCurrency, formatPercent } from "@/lib/formatting"
 import { getFinalY, toBytes } from "./shared"
-import {
-  OPPORTUNITY_FIT_CAPTION,
-  OPPORTUNITY_FIT_LABEL,
-  type OpportunityFitBand,
-} from "@/lib/prospective-analysis/opportunity-engine"
 
 export interface OpportunityReportPayload {
   audience?: "internal" | "facility"
@@ -24,7 +19,7 @@ export interface OpportunityReportPayload {
     expectedVolumeGrowthPct: number
   }
   engine: {
-    fitBand: OpportunityFitBand
+    winProbability: number
     incrementalRevenue: number
     currentRevenue: number
     targetRevenue: number
@@ -34,11 +29,12 @@ export interface OpportunityReportPayload {
   }
   score: {
     overall: number
-    fit: {
-      band: OpportunityFitBand
+    winProbability: {
+      probability: number
+      riskLevel: string
       recommendedAction: string
     }
-    recommendedOffer: { items: string[] }
+    recommendedOffer: { targetConversionPct: number; items: string[] }
   }
   constructs: {
     productName: string
@@ -141,7 +137,7 @@ export function generateOpportunityReportPDF(
     startY: y + 6,
     head: [["Outcome", "Value"]],
     body: [
-      [OPPORTUNITY_FIT_CAPTION, OPPORTUNITY_FIT_LABEL[engine.fitBand] ?? "—"],
+      ["Win probability", pct(engine.winProbability)],
       [
         "Incremental revenue",
         `+${formatCompactCurrency(engine.incrementalRevenue)} (${formatCompactCurrency(engine.currentRevenue)} → ${formatCompactCurrency(engine.targetRevenue)})`,
@@ -149,8 +145,9 @@ export function generateOpportunityReportPDF(
       ["Net unit impact", `+${Math.round(engine.netUnitImpact)}`],
       ["Territory recurring revenue", formatCompactCurrency(engine.territoryRecurringRevenue)],
       ["Capital / robotic revenue", formatCompactCurrency(engine.capitalRoboticRevenue)],
-      ["Opportunity score (model estimate)", `${score.overall} / 100`],
-      ["Recommended action", score.fit.recommendedAction],
+      ["Opportunity score", `${score.overall} / 100`],
+      ["Risk level", score.winProbability.riskLevel],
+      ["Recommended action", score.winProbability.recommendedAction],
     ],
     theme: "striped",
     headStyles: { fillColor: [30, 41, 59] },
@@ -183,7 +180,7 @@ export function generateOpportunityReportPDF(
 
   doc.setFontSize(12)
   doc.text(
-    "Recommended Offer",
+    `Recommended Offer — ${score.recommendedOffer.targetConversionPct}% conversion`,
     margin,
     y + 6,
   )

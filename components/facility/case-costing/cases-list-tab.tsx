@@ -11,7 +11,6 @@ import { DataTable } from "@/components/shared/tables/data-table"
 import { EmptyState } from "@/components/shared/empty-state"
 import { Stethoscope } from "lucide-react"
 import { calculateMargin } from "@/lib/case-costing/score-calc"
-import { caseSupplyCompliance } from "@/lib/case-costing/compliance"
 import { casesShownLabel } from "@/lib/case-costing/case-costing-labels"
 import { CasesListFilters } from "./cases-list-filters"
 import { caseListColumns, type CaseListRow } from "./case-list-columns"
@@ -41,13 +40,8 @@ export function CasesListTab({
       const supplies = c.supplies ?? []
       const supplyCount = supplies.length
       const onContractCount = supplies.filter((s) => Boolean(s.contractId)).length
-      const compliancePct = caseSupplyCompliance(
-        supplies.map((s) => ({
-          vendorItemNo: s.vendorItemNo,
-          isOnContract: Boolean(s.contractId),
-          extendedCost: Number(s.extendedCost),
-        })),
-      ).compliancePercent
+      const compliancePct =
+        supplyCount > 0 ? (onContractCount / supplyCount) * 100 : 0
       return {
         id: c.id,
         caseNumber: c.caseNumber,

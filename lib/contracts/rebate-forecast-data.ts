@@ -14,6 +14,7 @@ import {
   carveOutBasisWhere,
   carveOutSpendExclusionFrom,
   isCarvedOutSpendRow,
+  spendBasisForCaller,
   type CarveOutTermWindow,
 } from "@/lib/contracts/accrual-spend-filter"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
@@ -123,7 +124,10 @@ export async function buildRebateForecastForContract(
     },
   })
 
-  const timeline = await buildAccrualTimelineForContract(contract, callerFacilityId, { asOf: now })
+  const timeline = await buildAccrualTimelineForContract(contract, callerFacilityId, {
+    asOf: now,
+    spendBasis: spendBasisForCaller(callerFacilityId),
+  })
   const since = new Date(now)
   since.setUTCMonth(since.getUTCMonth() - 24)
   const sinceKey = monthKeyOf(since)

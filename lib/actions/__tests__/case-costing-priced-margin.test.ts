@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { pricedCaseMargin, surgeonMarginPct } from "@/lib/case-costing/priced-margin"
+import { pricedCaseMargin } from "@/lib/case-costing/priced-margin"
 
 interface CaseRow {
   facilityId: string
@@ -71,7 +71,7 @@ describe("surgeon scorecard margin % is measured on priced cases", () => {
 
     expect(fantry.pricedCaseCount).toBe(2)
     expect(fantry.pricedMargin).toBeCloseTo(1_353 - 435.66, 2)
-    expect(fantry.avgMarginPct).toBeNull()
+    expect(fantry.avgMarginPct).toBeCloseTo(((1_353 - 435.66) / 1_353) * 100, 6)
   })
 
   it("matches the canonical priced-margin reducer per surgeon", async () => {
@@ -79,7 +79,7 @@ describe("surgeon scorecard margin % is measured on priced cases", () => {
     for (const s of surgeons) {
       const expected = pricedCaseMargin(caseRows.filter((r) => r.surgeonName === s.name))
       expect(s.pricedCaseCount).toBe(expected.pricedCaseCount)
-      expect(s.avgMarginPct).toBe(surgeonMarginPct(expected.marginPct, expected.pricedCaseCount))
+      expect(s.avgMarginPct).toBe(expected.marginPct)
     }
   })
 
@@ -157,55 +157,37 @@ describe("margin % surfaces share the priced-margin reducer", () => {
   })
 
   it.each([
-    ["components/facility/case-costing/case-costing-hero.tsx", "reimbursementHeadline(split)"],
-    ["components/facility/case-costing/case-costing-hero.tsx", "estimatedCoverageSuffix(estimatedCaseCount)"],
-    ["components/facility/case-costing/case-costing-hero.tsx", "contractedMarginNote("],
-    ["components/facility/case-costing/financial-tab.tsx", "reimbursementHeadline(averages)"],
-    ["components/facility/case-costing/financial-tab.tsx", "estimatedCoverageSuffix(averages.estimatedCaseCount)"],
-    ["components/facility/case-costing/financial-tab.tsx", "contractedMarginNote(averages)"],
-    ["components/facility/case-costing/surgeon-scorecard-columns.tsx", "reimbursementSplitNote(s)"],
-    ["components/facility/case-costing/surgeon-scorecard-columns.tsx", "estimatedCoverageSuffix(s.estimatedCaseCount)"],
-    ["components/facility/case-costing/surgeons-tab.tsx", "reimbursementHeadline(summary)"],
-    ["components/facility/case-costing/surgeons-tab.tsx", "summary.estimatedReimbursementByPayor"],
     ["components/facility/case-costing/case-list-columns.tsx", "<ReimbursementBasisBadge"],
     ["components/facility/case-costing/report-true-margin-columns.tsx", "<ReimbursementBasisBadge"],
-    ["components/facility/case-costing/report-surgeon-comparison-columns.tsx", "estimatedCoverageSuffix(row.original.estimatedCases)"],
-    ["components/facility/case-costing/payor-contract-margin-card.tsx", "reimbursementSplitNote("],
     ["components/facility/case-costing/payor-contract-margin-card.tsx", "basisCountsLabel(summary.basisCounts)"],
-    ["components/facility/case-costing/payor-contract-margin-card.tsx", "formatPricedMarginPct(summary.contractedMarginPct)"],
-    ["app/dashboard/case-costing/compare/compare-client.tsx", "estimatedCoverageSuffix(surgeon.estimatedCases)"],
-    ["app/dashboard/case-costing/reports/reports-client.tsx", "reimbursementHeadline(report)"],
-    ["app/dashboard/case-costing/reports/reports-client.tsx", "estimatedCoverageSuffix(trueMargin.summary.estimatedCaseCount)"],
-    ["app/dashboard/case-costing/reports/reports-client.tsx", "estimatedCoverageSuffix(m.estimatedCases)"],
-    ["components/facility/analysis/dashboard/current-state-and-assumptions.tsx", "revenue.estimate.estimatedReimbursement"],
-    ["components/facility/analysis/dashboard/analysis-dashboard-client.tsx", "effectiveData.measuredEstimatedReimbursement"],
-    ["lib/pdf/surgeon-scorecard.ts", "report.margin.split.estimatedReimbursement"],
-    ["lib/pdf/surgeon-scorecard.ts", "estimatedCoverageSuffix(report.margin.split.estimatedCaseCount)"],
-    ["lib/pdf/surgeon-scorecard.ts", "report.margin.split.contractedMarginPct"],
-  ])("%s shows the contracted and estimated split: %s", (p, needle) => {
+    ["components/facility/case-costing/surgeons-tab.tsx", "columns={surgeonScorecardColumns}"],
+  ])("%s labels the pricing basis without an estimate: %s", (p, needle) => {
     expect(src(p)).toContain(needle)
   })
 
-  it("the vendor portal carries no contracted or estimated split", () => {
-    for (const p of ["lib/actions/vendor-prospective.ts"]) {
+  it("no surface shows a contracted and estimated split", () => {
+    for (const p of [
+      "components/facility/case-costing/case-costing-hero.tsx",
+      "components/facility/case-costing/case-costing-client.tsx",
+      "components/facility/case-costing/financial-tab.tsx",
+      "components/facility/case-costing/surgeon-scorecard-columns.tsx",
+      "components/facility/case-costing/surgeons-tab.tsx",
+      "components/facility/case-costing/report-surgeon-comparison-columns.tsx",
+      "components/facility/case-costing/payor-contract-margin-card.tsx",
+      "app/dashboard/case-costing/compare/compare-client.tsx",
+      "app/dashboard/case-costing/reports/reports-client.tsx",
+      "components/facility/analysis/dashboard/current-state-and-assumptions.tsx",
+      "components/facility/analysis/dashboard/analysis-dashboard-client.tsx",
+      "lib/pdf/surgeon-scorecard.ts",
+      "lib/actions/vendor-prospective.ts",
+    ]) {
       expect(src(p), `${p}`).not.toMatch(
-        /estimatedReimbursement|contractedReimbursement|estimatedCaseCount|estimatedCases|estimate:/,
+        /reimbursementHeadline|reimbursementSplitNote|contractedMarginNote|estimatedCoverageSuffix|hasEstimatedReimbursement|estimatedReimbursement|contractedReimbursement|estimatedCaseCount|estimatedCases|contractedMarginPct|surgeonScorecardColumnsFor/,
       )
     }
   })
 
-  it.each([
-    ["components/facility/case-costing/case-costing-hero.tsx", "!isLoading && estimatedCaseCount > 0 &&"],
-    ["components/facility/case-costing/financial-tab.tsx", "averages && averages.estimatedCaseCount > 0 &&"],
-    ["components/facility/case-costing/surgeons-tab.tsx", "summary.estimatedCaseCount > 0 &&"],
-    ["components/facility/case-costing/surgeons-tab.tsx", "surgeonScorecardColumnsFor(scorecards)"],
-    ["app/dashboard/case-costing/reports/reports-client.tsx", "report.estimatedCaseCount > 0 &&"],
-    ["lib/pdf/surgeon-scorecard.ts", "hasEstimatedReimbursement(split)"],
-  ])("%s adds nothing when no case is estimated: %s", (p, needle) => {
-    expect(src(p)).toContain(needle)
-  })
-
-  it("the split is formatted by the shared helpers, never rebuilt in a component", () => {
+  it("no surface branches on a pooled basis", () => {
     for (const p of [
       "components/facility/case-costing/case-costing-hero.tsx",
       "components/facility/case-costing/financial-tab.tsx",

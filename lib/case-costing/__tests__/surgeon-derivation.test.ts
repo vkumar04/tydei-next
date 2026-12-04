@@ -55,7 +55,7 @@ describe("deriveSurgeons", () => {
     expect(s.avgSpendPerCase).toBe(10_000)
     expect(s.avgReimbursementPerCase).toBe(20_000)
     expect(s.pricedCaseCount).toBe(3)
-    expect(s.avgMarginPct).toBeNull()
+    expect(s.avgMarginPct).toBe(50)
     expect(s.cptCodes).toEqual(["27447", "27130"])
     expect(s.specialty).toBe("Orthopedics")
   })

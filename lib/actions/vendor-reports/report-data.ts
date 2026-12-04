@@ -15,7 +15,11 @@ import {
   sumCapitalCost,
   sumFinancedPrincipal,
 } from "@/lib/contracts/capital-line-items"
-import { sumRebateAppliedToCapital } from "@/lib/contracts/rebate-capital-filter"
+import {
+  CAPITAL_SPLIT_CONTRACT_SELECT,
+  attachTieInCapitalTargets,
+  loadCollectedCapitalPaydown,
+} from "@/lib/contracts/rebate-capital-filter"
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 import { contractAnchorFacilityId } from "@/lib/contracts/contract-facility-scope"
 import { tieInSiblingContractWhere } from "@/lib/contracts/tie-in-capital-link"
@@ -35,16 +39,26 @@ async function getVendorContractCapitalBalance(
       id: true,
       name: true,
       contractType: true,
+      tieInCapitalContractId: true,
       vendorId: true,
       facilityId: true,
       totalValue: true,
       capitalLineItems: { orderBy: { createdAt: "asc" } },
       payments: { select: { paymentAmount: true } },
       creditEntries: { select: { creditAmount: true } },
-      rebates: { select: { collectionDate: true, rebateCollected: true } },
+      rebates: { select: { id: true, collectionDate: true, rebateCollected: true } },
     },
   })
   if (!contract) return null
+  const ledgerScope = contractsPrimaryOwnedByVendor(vendorId, divisionIds)
+  const splitContract = {
+    id: contract.id,
+    contractType: contract.contractType,
+    tieInCapitalContractId: contract.tieInCapitalContractId,
+    vendorId: contract.vendorId,
+    facilityId: contract.facilityId,
+  }
+  const ownRebates = contract.rebates.map((r) => ({ ...r, contract: splitContract }))
 
   const paymentsAppliedToCapital =
     contract.payments.reduce((s, p) => s + Number(p.paymentAmount), 0) +
@@ -56,9 +70,10 @@ async function getVendorContractCapitalBalance(
     const capitalCost =
       contract.contractType === "capital" ? Number(contract.totalValue) : 0
     if (!(capitalCost > 0)) return null
-    const rebateAppliedToCapital = sumRebateAppliedToCapital(
-      contract.rebates,
-      contract.contractType === "capital" ? "tie_in" : contract.contractType,
+    const rebateAppliedToCapital = await loadCollectedCapitalPaydown(
+      prisma,
+      ownRebates,
+      ledgerScope,
     )
     const paidToDate = rebateAppliedToCapital + paymentsAppliedToCapital
     return {
@@ -74,26 +89,29 @@ async function getVendorContractCapitalBalance(
 
   const isCapital = contract.contractType === "capital"
   const isTieIn = contract.contractType === "tie_in"
-  const allRebates = isTieIn ? [...contract.rebates] : []
+  const allRebates = isTieIn ? [...ownRebates] : []
   if (isCapital) {
     const siblingRebates = await prisma.rebate.findMany({
       where: {
         contract: {
-          AND: [
-            tieInSiblingContractWhere(contract),
-            contractsPrimaryOwnedByVendor(vendorId, divisionIds),
-          ],
+          AND: [tieInSiblingContractWhere(contract), ledgerScope],
         },
       },
-      select: { collectionDate: true, rebateCollected: true },
+      select: {
+        id: true,
+        collectionDate: true,
+        rebateCollected: true,
+        contract: { select: CAPITAL_SPLIT_CONTRACT_SELECT },
+      },
     })
-    allRebates.push(...siblingRebates)
-    if (contract.rebates.length > 0) allRebates.push(...contract.rebates)
+    allRebates.push(
+      ...attachTieInCapitalTargets(siblingRebates, [
+        { id: contract.id, vendorId: contract.vendorId, facilityId: contract.facilityId },
+      ]),
+      ...ownRebates,
+    )
   }
-  const rebateAppliedToCapital = sumRebateAppliedToCapital(
-    allRebates,
-    isCapital ? "tie_in" : contract.contractType,
-  )
+  const rebateAppliedToCapital = await loadCollectedCapitalPaydown(prisma, allRebates, ledgerScope)
   const paidToDate = rebateAppliedToCapital + paymentsAppliedToCapital
   return {
     capitalCost,

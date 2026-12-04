@@ -10,23 +10,51 @@ import {
   medicareRateCoverageLabel,
   medicareRateMissing,
   splitMedicareVolume,
-  usesIllustrativeMedicareRates,
+  usesBuiltInMedicareRates,
   NO_DEFAULT_MEDICARE_RATE_LABEL,
   DEFAULT_PERCENT_OF_MEDICARE,
-  ILLUSTRATIVE_MEDICARE_RATES_LABEL,
+  BUILT_IN_MEDICARE_RATES_SOURCE_LABEL,
   BUILT_IN_MEDICARE_TABLE_NAME,
 } from "../medicare-asc-rates"
 
 describe("medicare-asc-rates", () => {
-  it("anchors: total knee CPT 27447 $9,450 / total hip CPT 27130 $9,641 (CY2025)", () => {
-    expect(getMedicareAscRate("Total Knee Replacement")).toMatchObject({
-      code: "CPT 27447",
-      medicareRate: 9_450,
-    })
-    expect(getMedicareAscRate("Total Hip Replacement")).toMatchObject({
-      code: "CPT 27130",
-      medicareRate: 9_641,
-    })
+  it("carries the CMS CY2026 ASC Addendum AA national unadjusted rate for every built-in CPT", () => {
+    const expected: Record<string, number> = {
+      "CPT 27447": 9_393.16,
+      "CPT 27130": 9_614.11,
+      "CPT 27446": 9_213.82,
+      "CPT 27487": 13_964.28,
+      "CPT 29827": 3_695.53,
+      "CPT 23472": 13_911.66,
+      "CPT 29888": 4_817.25,
+      "CPT 29882": 1_644.87,
+      "CPT 29824": 1_644.87,
+      "CPT 27792": 4_813.11,
+      "CPT 26720": 135.54,
+      "CPT 25607": 4_970.99,
+      "CPT 25447": 1_644.87,
+      "CPT 25545": 4_653,
+      "CPT 24586": 9_087.81,
+      "CPT 26356": 1_644.87,
+      "CPT 24515": 8_818.21,
+      "CPT 26608": 1_644.87,
+      "CPT 27759": 8_846.34,
+      "CPT 23615": 9_193.89,
+      "CPT 27245": 4_831.57,
+      "CPT 20985": 0,
+    }
+    const rows = getAllMedicareAscRates()
+    expect(new Set(rows.map((r) => r.code))).toEqual(new Set(Object.keys(expected)))
+    for (const r of rows) expect(r.medicareRate).toBe(expected[r.code])
+    expect(rows).toHaveLength(23)
+  })
+
+  it("drops CPT 76497 and 29999, which have no ASC payment rate", () => {
+    const codes = getAllMedicareAscRates().map((r) => r.code)
+    expect(codes).not.toContain("CPT 76497")
+    expect(codes).not.toContain("CPT 29999")
+    expect(getMedicareAscRate("Pre-op Planning CT")).toBeUndefined()
+    expect(getMedicareAscRate("Other Sports Med")).toBeUndefined()
   })
 
   it("packaged add-on (navigation) carries $0 separate payment with a note", () => {
@@ -36,8 +64,8 @@ describe("medicare-asc-rates", () => {
   })
 
   it("lookup is case/whitespace-insensitive (uploaded names vary)", () => {
-    expect(getMedicareAscRate("total knee replacement")?.medicareRate).toBe(9_450)
-    expect(getMedicareAscRate("  Rotator Cuff Repair ")?.medicareRate).toBe(5_650)
+    expect(getMedicareAscRate("total knee replacement")?.medicareRate).toBe(9_393.16)
+    expect(getMedicareAscRate("  Rotator Cuff Repair ")?.medicareRate).toBe(3_695.53)
     expect(getMedicareAscRate("Not A Real Group")).toBeUndefined()
   })
 
@@ -68,22 +96,24 @@ describe("medicare-asc-rates", () => {
     for (const r of rows) expect(r.code).toMatch(/^CPT \d{5}$/)
   })
 
-  it("names the built-in table as illustrative, not CMS published", () => {
-    expect(BUILT_IN_MEDICARE_TABLE_NAME).toBe("Built-in illustrative defaults")
-    expect(ILLUSTRATIVE_MEDICARE_RATES_LABEL).toMatch(/not CMS published/)
+  it("names the built-in table by its CMS source", () => {
+    expect(BUILT_IN_MEDICARE_TABLE_NAME).toBe("Built-in CMS CY2026 ASC rates")
+    expect(BUILT_IN_MEDICARE_RATES_SOURCE_LABEL).toBe(
+      "CMS CY2026 ASC national unadjusted rates (Addendum AA, January 2026)",
+    )
   })
 
-  it("flags illustrative rates only when a built-in rate is in use and no manual rate is set", () => {
+  it("flags built-in rates only when a built-in rate is in use and no manual rate is set", () => {
     const builtIn = createMedicareRateResolver()("Total Knee Replacement")
-    expect(builtIn?.source).toBe("estimate")
-    expect(usesIllustrativeMedicareRates([builtIn])).toBe(true)
-    expect(usesIllustrativeMedicareRates([builtIn], 9000)).toBe(false)
+    expect(builtIn?.source).toBe("builtin")
+    expect(usesBuiltInMedicareRates([builtIn])).toBe(true)
+    expect(usesBuiltInMedicareRates([builtIn], 9000)).toBe(false)
 
     const uploaded = createMedicareRateResolver({
       uploaded: [{ group: "Total Knee Replacement", code: "CPT 27447", medicareRate: 9100 }],
     })("Total Knee Replacement")
     expect(uploaded?.source).toBe("uploaded")
-    expect(usesIllustrativeMedicareRates([uploaded, undefined])).toBe(false)
+    expect(usesBuiltInMedicareRates([uploaded, undefined])).toBe(false)
   })
 
   it("keeps every selected case affected and prices incremental cases at the rated blend only", () => {
@@ -95,7 +125,7 @@ describe("medicare-asc-rates", () => {
     expect(lines[1]!.rate).toBeUndefined()
     const split = splitMedicareVolume(lines)
     expect(split).toMatchObject({
-      blendedRate: 9_450,
+      blendedRate: 9_393.16,
       totalVolume: 150,
       ratedVolume: 100,
       unratedVolume: 50,
@@ -148,6 +178,6 @@ describe("medicare-asc-rates", () => {
     const row = listEffectiveMedicareRates(sources).find((r) => r.group === "Shoulder")
     expect(row).toMatchObject({ label: "Shoulder scope", medicareRate: 0, source: "none" })
     expect(NO_DEFAULT_MEDICARE_RATE_LABEL).toBe("No default rate")
-    expect(usesIllustrativeMedicareRates([row])).toBe(false)
+    expect(usesBuiltInMedicareRates([row])).toBe(false)
   })
 })

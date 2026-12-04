@@ -10,7 +10,7 @@ import {
   recomputeAccrualsAfterCogChange,
 } from "@/lib/contracts/recompute/after-cog-change"
 import { logAudit } from "@/lib/audit"
-import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
+import { cogMatchContractWhere } from "@/lib/contracts/lifecycle-status"
 
 export interface BackfillResult {
   vendorsProcessed: number
@@ -34,8 +34,7 @@ export async function backfillCOGEnrichment(): Promise<BackfillResult> {
 
   const contracts = await prisma.contract.findMany({
     where: {
-      ...contractsOwnedByFacility(facility.id),
-      ...engineEligibleContractWhere(),
+      AND: [contractsOwnedByFacility(facility.id), cogMatchContractWhere()],
     },
     select: { id: true, vendorId: true, additionalVendorIds: true },
   })
@@ -47,21 +46,14 @@ export async function backfillCOGEnrichment(): Promise<BackfillResult> {
   const distinctVendors = Array.from(
     new Set(contracts.flatMap((c) => [c.vendorId, ...c.additionalVendorIds])),
   )
-  const changedVendorIds = new Set<string>()
-  const changedContractIds = new Set<string>()
   let recordsScanned = 0
   let recordsChanged = 0
   for (const vendorId of distinctVendors) {
     const summary = await recomputeMatchStatusesForVendor(vendorId, facility.id)
     recordsScanned += summary.total
     recordsChanged += summary.updated
-    if (summary.changedContractIds.length === 0) continue
-    changedVendorIds.add(vendorId)
-    for (const id of summary.changedContractIds) changedContractIds.add(id)
   }
-  const accrualReport = await recomputeAccrualsAfterCogChange(facility.id, changedVendorIds, {
-    onlyContractIds: [...changedContractIds],
-  })
+  const accrualReport = await recomputeAccrualsAfterCogChange(facility.id, distinctVendors)
 
   const pendingAfter = await prisma.cOGRecord.count({
     where: { facilityId: facility.id, matchStatus: "pending" },

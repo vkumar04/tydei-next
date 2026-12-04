@@ -32,11 +32,12 @@ describe("headlineProjection", () => {
   })
 })
 
-describe("the header reads the accrual timeline projection", () => {
-  it("does not run its own tier projection on unfiltered spend", () => {
-    expect(DETAIL).not.toContain("computeProjectedRebate")
-    expect(DETAIL).toContain("queryKeys.contracts.accrualTimeline(contractId)")
-    expect(DETAIL).toContain("accrualTimeline?.totals.projected")
+describe("the header projects the rebate at the current run rate", () => {
+  it("projects from the header's rolling-12 spend through projectedRunRateRebate", () => {
+    expect(DETAIL).toContain("projectedRunRateRebate(contract.terms, totalSpend)")
+    expect(DETAIL).not.toContain("headlineProjection")
+    expect(DETAIL).not.toContain("queryKeys.contracts.accrualTimeline(contractId)")
+    expect(DETAIL).toContain("projected at period end if current pace holds")
   })
 
   it("the tier card scales the next-tier projection to the paid share and hides it on expired contracts", () => {

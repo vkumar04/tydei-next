@@ -89,9 +89,6 @@ export interface CaseCostingReport {
   totalReimbursement: number
   pricedCaseCount: number
   avgMarginPerPricedCase: number | null
-  contractedReimbursement: number
-  estimatedReimbursement: number
-  estimatedCaseCount: number
   complianceRate: number
   monthlyCosts: { month: string; spend: number; reimbursement: number }[]
   topSurgeons: { name: string; cases: number; spend: number }[]
@@ -642,9 +639,6 @@ export async function getCaseCostingReportData(input: {
     totalReimbursement,
     pricedCaseCount: priced.pricedCaseCount,
     avgMarginPerPricedCase: avgMarginPerPricedCase(priced),
-    contractedReimbursement: priced.split.contractedReimbursement,
-    estimatedReimbursement: priced.split.estimatedReimbursement,
-    estimatedCaseCount: priced.split.estimatedCaseCount,
     complianceRate: compliance.compliancePercent,
     monthlyCosts: Array.from(monthlyMap.entries())
       .sort(([a], [b]) => a.localeCompare(b))

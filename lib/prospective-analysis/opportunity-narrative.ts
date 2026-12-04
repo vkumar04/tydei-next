@@ -1,9 +1,5 @@
 import { formatCompactCurrency, formatPercent } from "@/lib/formatting"
-import {
-  OPPORTUNITY_FIT_LABEL,
-  type OpportunityEngineResult,
-  type OpportunityFitBand,
-} from "./opportunity-engine"
+import type { OpportunityEngineResult } from "./opportunity-engine"
 
 const pct = (fraction: number) => formatPercent(fraction * 100)
 const usd = (n: number) => formatCompactCurrency(n, { kDecimals: 1 })
@@ -18,11 +14,12 @@ export interface NarrativeScenario {
 
 export interface NarrativeScore {
   overall: number
-  fit: {
-    band: OpportunityFitBand
+  winProbability: {
+    probability: number
+    riskLevel: string
     recommendedAction: string
   }
-  recommendedOffer: { items: string[] }
+  recommendedOffer: { targetConversionPct: number; items: string[] }
 }
 
 export interface NarrativeConstruct {
@@ -37,7 +34,7 @@ export interface OpportunityNarrativeInput {
   scenario: NarrativeScenario
   engine: Pick<
     OpportunityEngineResult,
-    | "fitBand"
+    | "winProbability"
     | "currentRevenue"
     | "targetRevenue"
     | "incrementalRevenue"
@@ -108,8 +105,7 @@ export function buildOpportunityNarrative(
       ? `+${usd(engine.incrementalRevenue)}`
       : usd(engine.incrementalRevenue)
   let winParagraph =
-    `The model rates opportunity fit ${OPPORTUNITY_FIT_LABEL[engine.fitBand]} ` +
-    `(model estimate, not a probability). ` +
+    `The deterministic model puts win probability at ${pct(engine.winProbability)}. ` +
     `Winning moves vendor revenue from ${usd(engine.currentRevenue)} to ` +
     `${usd(engine.targetRevenue)} (${incremental}), with ${usd(engine.territoryRecurringRevenue)} ` +
     `counting as territory recurring revenue.`
@@ -121,11 +117,13 @@ export function buildOpportunityNarrative(
   paragraphs.push(winParagraph)
 
   let offerParagraph =
-    `It scores ${score.overall}/100 on the opportunity model (model estimate). ` +
-    `Recommended action: ${score.fit.recommendedAction}.`
+    `It scores ${score.overall}/100 on the opportunity model ` +
+    `(${score.winProbability.riskLevel.toLowerCase()} risk). ` +
+    `Recommended action: ${score.winProbability.recommendedAction}.`
   if (score.recommendedOffer.items.length > 0) {
     offerParagraph +=
-      ` The recommended offer includes ${score.recommendedOffer.items.join(", ")}.`
+      ` To reach ${score.recommendedOffer.targetConversionPct}% conversion, the ` +
+      `recommended offer includes ${score.recommendedOffer.items.join(", ")}.`
   }
   paragraphs.push(offerParagraph)
 

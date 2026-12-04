@@ -18,7 +18,12 @@ const contract: ComplianceContract = {
 }
 
 describe("complianceFromMatchStatus", () => {
-  const base = { variancePercent: null, uomMismatch: false, vendorHasContract: true }
+  const base = {
+    variancePercent: null,
+    uomMismatch: false,
+    vendorHasContract: true,
+    skuOnContract: true,
+  }
 
   it("on_contract is compliant", () => {
     expect(complianceFromMatchStatus({ ...base, matchStatus: "on_contract" })).toEqual({
@@ -43,13 +48,28 @@ describe("complianceFromMatchStatus", () => {
     ).toEqual({ compliant: false, reasons: ["off_contract"] })
   })
 
-  it("unknown vendor is off contract and out of scope is out of period", () => {
+  it("unknown vendor is off contract", () => {
     expect(complianceFromMatchStatus({ ...base, matchStatus: "unknown_vendor" })?.reasons).toEqual([
       "off_contract",
     ])
-    expect(complianceFromMatchStatus({ ...base, matchStatus: "out_of_scope" })?.reasons).toEqual([
-      "expired_contract",
-    ])
+  })
+
+  it("out-of-scope rows defer to the pure evaluator instead of the matcher's category and facility gates", () => {
+    expect(complianceFromMatchStatus({ ...base, matchStatus: "out_of_scope" })).toBeNull()
+  })
+
+  it("rows the matcher's fallbacks matched without a contract price for the SKU defer to the pure evaluator", () => {
+    expect(
+      complianceFromMatchStatus({ ...base, matchStatus: "on_contract", skuOnContract: false }),
+    ).toBeNull()
+    expect(
+      complianceFromMatchStatus({
+        ...base,
+        matchStatus: "price_variance",
+        variancePercent: 3,
+        skuOnContract: false,
+      }),
+    ).toBeNull()
   })
 
   it("a discount is never a violation, however large", () => {

@@ -165,7 +165,7 @@ describe("getFacilityPayorMix", () => {
     })
   })
 
-  it("prices a case with no stored reimbursement from its payor contract, like every other surface", async () => {
+  it("prices a case with no stored reimbursement from the facility's pooled contract rates, like every other surface", async () => {
     contractRows = [
       { id: "pc-com", payorName: "Aetna", payorType: "commercial", cptRates: [{ cptCode: "27447", rate: 12000 }] },
       { id: "pc-ma", payorName: "Humana Gold Plus", payorType: "medicare_advantage", cptRates: [{ cptCode: "27447", rate: 7000 }] },
@@ -182,11 +182,11 @@ describe("getFacilityPayorMix", () => {
     const result = await getFacilityPayorMix()
     expect(result.reimbursementByPayor).toMatchObject({
       commercial: 12000 + 12000 + 500,
-      medicare: 7000,
+      medicare: 7000 + 12000,
       medicaid: 0,
       private: 0,
     })
-    expect(result.totalReimbursement).toBe(31500)
+    expect(result.totalReimbursement).toBe(12000 + 12000 + 500 + 7000 + 12000 + 12000)
   })
 
   it("a valid link classifies the case by the linked contract's type, not its payorClass", async () => {

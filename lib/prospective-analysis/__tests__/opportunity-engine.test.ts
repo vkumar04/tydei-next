@@ -2,10 +2,9 @@ import { describe, it, expect } from "vitest"
 import {
   computeOpportunityEngine,
   DEFAULT_OPPORTUNITY_SCENARIO,
-  fitBandForScore,
-  OPPORTUNITY_FIT_CAPTION,
-  opportunityFitScore,
-  savedOpportunityFitLabel,
+  insightFitForWinProbability,
+  savedWinProbabilityLabel,
+  winProbabilityRiskLevel,
   type OpportunityScenarioInput,
 } from "../opportunity-engine"
 
@@ -24,11 +23,15 @@ describe("computeOpportunityEngine", () => {
     expect(r.incrementalRevenue).toBeCloseTo(4_000_000, 0)
   })
 
-  it("returns no blended market share figure", () => {
-    const r = computeOpportunityEngine(DEFAULT_OPPORTUNITY_SCENARIO)
-    expect(r).not.toHaveProperty("blendedMarketShare")
-    expect(r).not.toHaveProperty("winProbability")
-    expect(r).not.toHaveProperty("winProbabilityBand")
+  it("blended market share rises toward the target share", () => {
+    const r = computeOpportunityEngine({
+      ...DEFAULT_OPPORTUNITY_SCENARIO,
+      currentShare: 0.08,
+      targetShare: 0.6,
+      priceChangePct: 0,
+      expectedVolumeGrowthPct: 0,
+    })
+    expect(r.blendedMarketShare).toBeCloseTo(0.6, 2)
   })
 
   it("a price cut yields more units per revenue dollar (net unit impact up)", () => {
@@ -53,7 +56,7 @@ describe("computeOpportunityEngine", () => {
     expect(r.territoryRecurringRevenue).toBe(5_600_000)
   })
 
-  it("opportunity fit: aggressive deal is high, soft ambitious deal is low", () => {
+  it("win probability: aggressive deal is likely, soft ambitious deal is a long shot", () => {
     const aggressive = computeOpportunityEngine({
       ...DEFAULT_OPPORTUNITY_SCENARIO,
       priceChangePct: -0.12,
@@ -70,34 +73,21 @@ describe("computeOpportunityEngine", () => {
       expectedVolumeGrowthPct: 0.02,
       incumbentStrength: 0.7,
     })
-    expect(aggressive.fitBand).toBe("high")
-    expect(softAmbitious.fitBand).toBe("low")
+    expect(aggressive.winProbability).toBeGreaterThan(0.6)
+    expect(aggressive.winProbabilityBand).toBe("likely")
+    expect(softAmbitious.winProbability).toBeLessThan(0.4)
   })
 
-  it("a stronger incumbent lowers the fit score, all else equal", () => {
-    const args = { priceChangePct: 0, shareGap: 0.2, expectedVolumeGrowthPct: 0 }
-    expect(opportunityFitScore({ ...args, incumbent: 0.9 })).toBeLessThan(
-      opportunityFitScore({ ...args, incumbent: 0.2 }),
-    )
-  })
-
-  it("bands the fit score at 0.35 and 0.6", () => {
-    expect(fitBandForScore(0.34)).toBe("low")
-    expect(fitBandForScore(0.35)).toBe("medium")
-    expect(fitBandForScore(0.59)).toBe("medium")
-    expect(fitBandForScore(0.6)).toBe("high")
-  })
-
-  it("labels the fit as a model estimate, not a probability", () => {
-    expect(OPPORTUNITY_FIT_CAPTION).toMatch(/model estimate/)
-    expect(OPPORTUNITY_FIT_CAPTION).toMatch(/not a probability/)
-  })
-
-  it("shows a saved scenario's fit as a band, never a percent", () => {
-    expect(savedOpportunityFitLabel({ fitBand: "medium" })).toBe("Medium")
-    expect(savedOpportunityFitLabel({ winProbability: 0.72 })).toBe("High")
-    expect(savedOpportunityFitLabel({ winProbability: 0.1 })).toBe("Low")
-    expect(savedOpportunityFitLabel({})).toBe("—")
+  it("a stronger incumbent lowers win probability, all else equal", () => {
+    const weak = computeOpportunityEngine({
+      ...DEFAULT_OPPORTUNITY_SCENARIO,
+      incumbentStrength: 0.2,
+    })
+    const strong = computeOpportunityEngine({
+      ...DEFAULT_OPPORTUNITY_SCENARIO,
+      incumbentStrength: 0.9,
+    })
+    expect(strong.winProbability).toBeLessThan(weak.winProbability)
   })
 
   it("capital/robotic revenue is 0 when the deal carries none", () => {
@@ -108,15 +98,16 @@ describe("computeOpportunityEngine", () => {
     expect(r.capitalRoboticRevenue).toBe(0)
   })
 
-  it("fit score stays within [0,1]", () => {
-    const score = opportunityFitScore({
+  it("win probability stays within [0,1]", () => {
+    const extreme = computeOpportunityEngine({
+      ...DEFAULT_OPPORTUNITY_SCENARIO,
       priceChangePct: -0.9,
-      shareGap: 1,
+      targetShare: 1,
+      currentShare: 0,
       expectedVolumeGrowthPct: 2,
-      incumbent: 0,
     })
-    expect(score).toBeGreaterThanOrEqual(0)
-    expect(score).toBeLessThanOrEqual(1)
+    expect(extreme.winProbability).toBeGreaterThanOrEqual(0)
+    expect(extreme.winProbability).toBeLessThanOrEqual(1)
   })
 
   it("no divide-by-zero when ASP or addressable spend is 0", () => {
@@ -126,5 +117,26 @@ describe("computeOpportunityEngine", () => {
       addressableSpend: 0,
     })
     expect(Number.isFinite(r.netUnitImpact)).toBe(true)
+    expect(Number.isFinite(r.blendedMarketShare)).toBe(true)
+  })
+})
+
+describe("saved scenarios and labels", () => {
+  it("shows a saved win probability as a percent", () => {
+    expect(savedWinProbabilityLabel({ winProbability: 0.398 })).toBe("39.8%")
+  })
+
+  it("falls back to the band a scenario saved between #333 and this revert stored", () => {
+    expect(savedWinProbabilityLabel({ fitBand: "medium" })).toBe("Medium fit band")
+    expect(savedWinProbabilityLabel({})).toBe("—")
+  })
+
+  it("keeps the 0.6 / 0.35 cut-offs for risk and the AI band", () => {
+    expect(winProbabilityRiskLevel(0.6)).toBe("Low")
+    expect(winProbabilityRiskLevel(0.35)).toBe("Medium")
+    expect(winProbabilityRiskLevel(0.34)).toBe("High")
+    expect(insightFitForWinProbability("likely")).toBe("high")
+    expect(insightFitForWinProbability("competitive")).toBe("medium")
+    expect(insightFitForWinProbability("long_shot")).toBe("low")
   })
 })
