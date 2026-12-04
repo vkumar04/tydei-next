@@ -7,6 +7,7 @@ import { failAction, UserFacingError, type ActionFailure } from "@/lib/action-re
 import {
   assertVendorArtifactEditable,
   datasetUsableInDivision,
+  isVendorArtifactEditable,
   resolveArtifactWriteDivision,
   vendorArtifactDivisionLabel,
   vendorArtifactDivisionWhere,
@@ -26,6 +27,7 @@ export interface DividendProposalListItem {
   id: string
   vendorDivisionId: string | null
   divisionLabel: string
+  canDelete: boolean
   name: string
   facilityKey: string | null
   facilityLabel: string
@@ -69,12 +71,13 @@ type ListRow = {
   updatedAt: Date
 }
 
-function toListItem(row: ListRow): DividendProposalListItem {
+function toListItem(row: ListRow, divisionIds: string[] | undefined): DividendProposalListItem {
   const summary = resolveDividendProposalSummary(row.payload)
   return {
     id: row.id,
     vendorDivisionId: row.vendorDivisionId,
     divisionLabel: vendorArtifactDivisionLabel(row.vendorDivision),
+    canDelete: isVendorArtifactEditable(divisionIds, row.vendorDivisionId),
     name: row.name,
     facilityKey: row.facilityKey,
     facilityLabel: row.facilityLabel,
@@ -96,7 +99,7 @@ export async function listDividendProposals(): Promise<DividendProposalListItem[
     select: LIST_SELECT,
     orderBy: { updatedAt: "desc" },
   })
-  return serialize(rows.map(toListItem))
+  return serialize(rows.map((row) => toListItem(row, divisionIds)))
 }
 
 export async function getDividendProposal(
@@ -116,7 +119,7 @@ export async function getDividendProposal(
     })
     return null
   }
-  return serialize({ ...toListItem(row), payload: payload.data })
+  return serialize({ ...toListItem(row, divisionIds), payload: payload.data })
 }
 
 const SOURCE_UNAVAILABLE =
@@ -193,7 +196,7 @@ export async function saveDividendProposal(
         data,
         select: LIST_SELECT,
       })
-      return serialize(toListItem(updated))
+      return serialize(toListItem(updated, divisionIds))
     }
 
     const inferred = sources.find((src) => src.vendorDivisionId !== null)?.vendorDivisionId ?? null
@@ -229,7 +232,7 @@ export async function saveDividendProposal(
       data: { ...data, vendorId: vendor.id, vendorDivisionId },
       select: LIST_SELECT,
     })
-    return serialize(toListItem(created))
+    return serialize(toListItem(created, divisionIds))
   } catch (err) {
     return failAction("[saveDividendProposal]", err, "Failed to save the dividend proposal", {
       vendorId: vendor.id,

@@ -9,6 +9,7 @@ import { failAction, type ActionFailure } from "@/lib/action-result"
 import {
   assertVendorArtifactEditable,
   lockVendorArtifactKey,
+  isVendorArtifactEditable,
   pickVisibleArtifactPerFacilityKey,
   resolveArtifactWriteDivision,
   vendorArtifactDivisionLabel,
@@ -43,11 +44,12 @@ function toView(row: {
   totalAnnualizedVolume: number
   updatedAt: Date
   vendorDivision?: { name: string } | null
-}): PayorVolumeDatasetView {
+}, canDelete: boolean): PayorVolumeDatasetView {
   return {
     id: row.id,
     vendorDivisionId: row.vendorDivisionId,
     divisionLabel: vendorArtifactDivisionLabel(row.vendorDivision),
+    canDelete,
     facilityKey: row.facilityKey,
     facilityLabel: row.facilityLabel,
     connected: row.facilityId !== null,
@@ -67,7 +69,9 @@ export async function listPayorVolumeDatasets(): Promise<PayorVolumeDatasetView[
     orderBy: { facilityLabel: "asc" },
   })
   return serialize(
-    pickVisibleArtifactPerFacilityKey(rows, divisionIds).map(toView),
+    pickVisibleArtifactPerFacilityKey(rows, divisionIds).map((row) =>
+      toView(row, isVendorArtifactEditable(divisionIds, row.vendorDivisionId)),
+    ),
   ) as PayorVolumeDatasetView[]
 }
 

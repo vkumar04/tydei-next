@@ -9,6 +9,7 @@ import { failAction, type ActionFailure } from "@/lib/action-result"
 import {
   assertVendorArtifactEditable,
   lockVendorArtifactKey,
+  isVendorArtifactEditable,
   pickVisibleArtifactPerFacilityKey,
   resolveArtifactWriteDivision,
   vendorArtifactDivisionLabel,
@@ -31,6 +32,7 @@ export interface ProformaStatementView {
   id: string
   vendorDivisionId: string | null
   divisionLabel: string
+  canDelete: boolean
   facilityKey: string
   facilityLabel: string
   connected: boolean
@@ -62,6 +64,7 @@ export async function listProformaStatements(): Promise<ProformaStatementView[]>
           id: row.id,
           vendorDivisionId: row.vendorDivisionId,
           divisionLabel: vendorArtifactDivisionLabel(row.vendorDivision),
+          canDelete: isVendorArtifactEditable(divisionIds, row.vendorDivisionId),
           facilityKey: row.facilityKey,
           facilityLabel: row.facilityLabel,
           connected: row.facilityId !== null,
@@ -78,6 +81,7 @@ export async function listProformaStatements(): Promise<ProformaStatementView[]>
 export interface IngestProformaResult {
   id: string
   vendorDivisionId: string | null
+  canDelete: boolean
   facilityKey: string
   facilityLabel: string
   matchedCount: number
@@ -181,6 +185,7 @@ export async function ingestProformaMatrix(
     return {
       id: saved.id,
       vendorDivisionId: saved.vendorDivisionId,
+      canDelete: isVendorArtifactEditable(divisionIds, saved.vendorDivisionId),
       facilityKey: saved.facilityKey,
       facilityLabel: saved.facilityLabel,
       matchedCount: parsed.matchedFields.length,

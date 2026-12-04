@@ -296,6 +296,56 @@ d("prospective artifacts are scoped by vendor division (real Postgres)", () => {
       expect(own[0]?.divisionLabel).toBe("Spine")
     })
 
+    it("a user in several divisions lists every own and shared row, own newest first, and can pick an older one", async () => {
+      const shared = await prisma.proformaStatement.create({
+        data: {
+          vendorId: ids.vendor,
+          facilityKey: `facility:${ids.facility}`,
+          facilityId: ids.facility,
+          facilityLabel: "Lighthouse Surgical Center",
+          fileName: "shared.csv",
+          lineItems: LINE_ITEMS_JSON,
+        },
+      })
+      as([ids.divA])
+      const a = await proforma.ingestProformaMatrix(STATEMENT, { fileName: "a.csv", facilityId: ids.facility })
+      as([ids.divB])
+      const b = await proforma.ingestProformaMatrix(STATEMENT, { fileName: "b.csv", facilityId: ids.facility })
+
+      as([ids.divA, ids.divB])
+      const listed = await proforma.listProformaStatements()
+      expect(listed.map((s) => s.id)).toEqual([b.id, a.id, shared.id])
+      expect(listed.map((s) => [s.divisionLabel, s.canDelete])).toEqual([
+        ["Spine", true],
+        ["Recon", true],
+        ["All divisions", false],
+      ])
+      expect(await proforma.deleteProformaStatement(a.id)).toBeUndefined()
+      expect(await prisma.proformaStatement.count({ where: { id: a.id } })).toBe(0)
+    })
+
+    it("canDelete is false on vendor-wide rows for restricted users and true for unrestricted users", async () => {
+      as(undefined)
+      await proforma.ingestProformaMatrix(STATEMENT, { fileName: "w.csv", adhocName: "Wide ASC" })
+      await payor.ingestPayorVolumeRows(VOLUME_ROWS, { fileName: "w.csv", adhocName: "Wide ASC" })
+      await prisma.dividendProposal.create({
+        data: { vendorId: ids.vendor, name: "Wide", facilityLabel: "W", payload: PAYLOAD_JSON },
+      })
+      expect((await proforma.listProformaStatements()).map((s) => s.canDelete)).toEqual([true])
+      expect((await payor.listPayorVolumeDatasets()).map((s) => s.canDelete)).toEqual([true])
+      expect((await proposals.listDividendProposals()).map((s) => s.canDelete)).toEqual([true])
+
+      as([ids.divA])
+      expect((await proforma.listProformaStatements()).map((s) => s.canDelete)).toEqual([false])
+      expect((await payor.listPayorVolumeDatasets()).map((s) => s.canDelete)).toEqual([false])
+      expect((await proposals.listDividendProposals()).map((s) => s.canDelete)).toEqual([false])
+
+      const own = await proforma.ingestProformaMatrix(STATEMENT, { fileName: "a.csv", adhocName: "A ASC" })
+      expect(own.canDelete).toBe(true)
+      const ownRow = (await proforma.listProformaStatements()).find((s) => s.id === own.id)
+      expect(ownRow?.canDelete).toBe(true)
+    })
+
     it("a re-upload by the same division updates in place", async () => {
       as([ids.divA])
       const first = await proforma.ingestProformaMatrix(STATEMENT, { fileName: "a.csv", adhocName: "Northside" })

@@ -354,6 +354,7 @@ describe("ingestProformaMatrix", () => {
     expect(result).toEqual({
       id: "pf-1",
       vendorDivisionId: null,
+      canDelete: true,
       facilityKey: "facility:fac-1",
       facilityLabel: "Lighthouse Surgical Center",
       matchedCount: 6,

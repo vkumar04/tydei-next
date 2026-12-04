@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { ReadOnlyGuard } from "@/components/shared/auth/can"
 import { useCanMutate } from "@/components/shared/auth/access-context"
 import { ConfirmDialog } from "@/components/shared/forms/confirm-dialog"
+import { showArtifactDelete } from "@/components/vendor/prospective/dividend/artifact-delete"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -142,6 +143,7 @@ export function DividendImpactSection({
   const [proformaRef, setProformaRef] = useState<{
     id: string
     vendorDivisionId: string | null
+    canDelete: boolean
   } | null>(null)
   const [currentProposalId, setCurrentProposalId] = useState<string | null>(null)
   const [currentProposalDivisionId, setCurrentProposalDivisionId] = useState<
@@ -317,13 +319,18 @@ export function DividendImpactSection({
   const applyProforma = (statement: {
     id: string
     vendorDivisionId: string | null
+    canDelete: boolean
     facilityKey: string
     lineItems: ProformaLineItems
     facilityLabel: string
   }) => {
     setLineItems(statement.lineItems)
     setProformaSource(statement.facilityLabel)
-    setProformaRef({ id: statement.id, vendorDivisionId: statement.vendorDivisionId })
+    setProformaRef({
+      id: statement.id,
+      vendorDivisionId: statement.vendorDivisionId,
+      canDelete: statement.canDelete,
+    })
   }
 
   const applyFacility = (key: string, vendorDivisionId: string | null) => {
@@ -605,7 +612,7 @@ export function DividendImpactSection({
                   Upload payor data
                 </Button>
               </ReadOnlyGuard>
-              {activeDataset && canMutate ? (
+              {activeDataset && showArtifactDelete(canMutate, activeDataset) ? (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -1283,7 +1290,7 @@ export function DividendImpactSection({
               Reset to example
             </Button>
           ) : null}
-          {proformaRef && canMutate ? (
+          {proformaRef && showArtifactDelete(canMutate, proformaRef) ? (
             <Button
               variant="ghost"
               size="sm"

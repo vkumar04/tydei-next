@@ -99,6 +99,27 @@ describe("pickVisibleArtifactPerFacilityKey", () => {
     ])
   })
 
+  it("a restricted caller in several divisions gets every visible row, own newest first, then shared", () => {
+    const more = [
+      ...rows,
+      { id: "own-c-new", facilityKey: "facility:f1", vendorDivisionId: "d-c", updatedAt: at("2026-12-02") },
+    ]
+    expect(pickVisibleArtifactPerFacilityKey(more, ["d-a", "d-c"]).map((r) => r.id)).toEqual([
+      "own-c-new",
+      "own-a",
+      "shared",
+      "only-shared",
+    ])
+  })
+
+  it("a single-division caller keeps one row per facility, own over shared", () => {
+    expect(pickVisibleArtifactPerFacilityKey(rows, ["d-b"]).map((r) => r.id)).toEqual([
+      "other-b",
+      "only-b",
+      "only-shared",
+    ])
+  })
+
   it("unrestricted callers never lose a division row to a competing row on the same key", () => {
     const picked = pickVisibleArtifactPerFacilityKey(rows, undefined)
     expect(picked).toHaveLength(rows.length)

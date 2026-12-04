@@ -70,16 +70,24 @@ export function vendorArtifactDivisionLabel(division: { name: string } | null | 
 export function pickVisibleArtifactPerFacilityKey<
   T extends { facilityKey: string; vendorDivisionId: string | null; updatedAt: Date },
 >(rows: readonly T[], divisionIds: string[] | undefined): T[] {
-  if (divisionIds === undefined) {
+  if (divisionIds === undefined || divisionIds.length >= 2) {
+    const visible = rows.filter((row) => isVendorArtifactVisible(divisionIds, row.vendorDivisionId))
     const keyOrder = new Map<string, number>()
-    rows.forEach((row, index) => {
+    visible.forEach((row, index) => {
       if (!keyOrder.has(row.facilityKey)) keyOrder.set(row.facilityKey, index)
     })
-    const sharedFirst = (row: T): number => (row.vendorDivisionId === null ? 0 : 1)
-    return [...rows].sort(
+    const first = (row: T): number =>
+      divisionIds === undefined
+        ? row.vendorDivisionId === null
+          ? 0
+          : 1
+        : row.vendorDivisionId === null
+          ? 1
+          : 0
+    return [...visible].sort(
       (a, b) =>
         (keyOrder.get(a.facilityKey) ?? 0) - (keyOrder.get(b.facilityKey) ?? 0) ||
-        sharedFirst(a) - sharedFirst(b) ||
+        first(a) - first(b) ||
         b.updatedAt.getTime() - a.updatedAt.getTime(),
     )
   }

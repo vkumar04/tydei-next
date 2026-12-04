@@ -46,6 +46,7 @@ import {
 } from "@/hooks/use-dividend"
 import { GOOD_TONE, BAD_TONE } from "./primitives"
 import { DivisionChoiceSelect, useDivisionChoice } from "./division-choice"
+import { showArtifactDelete } from "./artifact-delete"
 import { useCanMutate } from "@/components/shared/auth/access-context"
 import { ReadOnlyGuard } from "@/components/shared/auth/can"
 import {
@@ -367,7 +368,7 @@ export function DividendProposalActions({
                           "Open"
                         )}
                       </Button>
-                      {canMutate && (
+                      {showArtifactDelete(canMutate, p) && (
                         <Button
                           size="icon"
                           variant="ghost"

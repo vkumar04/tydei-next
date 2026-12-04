@@ -21,6 +21,7 @@ export interface PayorVolumeDatasetView {
   id: string
   vendorDivisionId?: string | null
   divisionLabel?: string
+  canDelete?: boolean
   facilityKey: string
   facilityLabel: string
   connected: boolean
