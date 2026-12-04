@@ -637,6 +637,7 @@ model MedicareRateOverride {
 model ProformaStatement {
   id            String   @id @default(cuid())
   vendorId      String
+  vendorDivisionId String?
   facilityKey   String
   facilityId    String?
   facilityLabel String
@@ -648,8 +649,10 @@ model ProformaStatement {
   updatedAt     DateTime @updatedAt
   vendor        Vendor    @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   facility      Facility? @relation(fields: [facilityId], references: [id], onDelete: SetNull)
+  vendorDivision VendorDivision? @relation(fields: [vendorDivisionId], references: [id], onDelete: Restrict)
 
-  @@unique([vendorId, facilityKey])
+  @@unique([vendorId, vendorDivisionId, facilityKey])
+  @@index([vendorDivisionId])
   @@index([vendorId])
   @@map("proforma_statement")
 }
@@ -673,6 +676,7 @@ model MedicareRateSet {
 model PayorVolumeDataset {
   id                    String   @id @default(cuid())
   vendorId              String
+  vendorDivisionId      String?
   facilityKey           String
   facilityId            String?
   facilityLabel         String
@@ -685,8 +689,10 @@ model PayorVolumeDataset {
   updatedAt             DateTime @updatedAt
   vendor                Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   facility              Facility? @relation(fields: [facilityId], references: [id], onDelete: SetNull)
+  vendorDivision        VendorDivision? @relation(fields: [vendorDivisionId], references: [id], onDelete: Restrict)
 
-  @@unique([vendorId, facilityKey])
+  @@unique([vendorId, vendorDivisionId, facilityKey])
+  @@index([vendorDivisionId])
   @@index([vendorId])
   @@map("payor_volume_dataset")
 }
@@ -694,6 +700,7 @@ model PayorVolumeDataset {
 model DividendProposal {
   id                   String   @id @default(cuid())
   vendorId             String
+  vendorDivisionId     String?
   name                 String
   facilityKey          String?
   facilityLabel        String
@@ -706,9 +713,11 @@ model DividendProposal {
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
   vendor               Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  vendorDivision       VendorDivision? @relation(fields: [vendorDivisionId], references: [id], onDelete: Restrict)
   dcfLinks             ContractDcfLink[]
 
   @@index([vendorId])
+  @@index([vendorDivisionId])
   @@map("dividend_proposal")
 }
 
@@ -766,6 +775,9 @@ model VendorDivision {
   vendorCogRecords VendorCogRecord[]
   connections      Connection[]
   pendingContracts PendingContract[]
+  dividendProposals DividendProposal[]
+  payorVolumeDatasets PayorVolumeDataset[]
+  proformaStatements ProformaStatement[]
 
   @@unique([vendorId, code])
   @@index([vendorId])

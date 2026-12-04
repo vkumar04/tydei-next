@@ -29,9 +29,13 @@ describe("divisionCategoryKeySet", () => {
     expect(divisionFindMany).not.toHaveBeenCalled()
   })
 
-  it("divisions with NO categories → null (nothing to isolate by)", async () => {
-    divisionFindMany.mockResolvedValueOnce([{ categories: [] }])
-    expect(await divisionCategoryKeySet(["d-1"])).toBeNull()
+  it("restricted caller whose divisions have NO categories → empty set, never the whole vendor", async () => {
+    divisionFindMany.mockResolvedValueOnce([{ categories: [] }, { categories: ["  "] }])
+    const keys = await divisionCategoryKeySet(["d-1", "d-2"])
+    expect(keys).not.toBeNull()
+    expect(keys!.size).toBe(0)
+    expect(categoryInDivisionScope("Joint Replacement", keys)).toBe(false)
+    expect(categoryInDivisionScope(null, keys)).toBe(false)
   })
 
   it("divisions with categories → canonical key set", async () => {

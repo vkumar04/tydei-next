@@ -5,6 +5,11 @@ import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { primaryContractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
 import { serialize } from "@/lib/serialize"
+import { failAction, UserFacingError, type ActionFailure } from "@/lib/action-result"
+import {
+  vendorArtifactDivisionWhere,
+  vendorArtifactVisibleWhere,
+} from "@/lib/divisions/vendor-artifact-scope"
 import { toEngineRebateUnits } from "@/lib/rebates/calculate"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
 import { annualizePeriodCap } from "@/lib/contracts/rebate-accrual-schedule"
@@ -50,7 +55,7 @@ async function assertContractVisible(
     where: primaryContractOwnershipWhereVendor(contractId, vendorId, divisionIds),
     select: { id: true },
   })
-  if (!contract) throw new Error("Contract not found")
+  if (!contract) throw new UserFacingError("Contract not found")
   return contract
 }
 
@@ -93,7 +98,10 @@ export async function getContractDcfBundle(
         orderBy: { createdAt: "asc" },
       },
       dcfLinks: {
-        where: { vendorId: vendor.id },
+        where: {
+          vendorId: vendor.id,
+          proposal: vendorArtifactVisibleWhere(vendor.id, divisionIds),
+        },
         select: {
           proposal: {
             select: {
@@ -187,55 +195,63 @@ export async function getContractDcfBundle(
 export async function linkDcfProposalToContract(input: {
   contractId: string
   proposalId: string
-}): Promise<void> {
+}): Promise<void | ActionFailure> {
   const { vendor, user, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
-  const { contractId, proposalId } = contractDcfLinkInputSchema.parse(input)
-  await assertContractVisible(contractId, vendor.id, divisionIds)
-
-  const proposal = await prisma.dividendProposal.findFirst({
-    where: { id: proposalId, vendorId: vendor.id },
-    select: { id: true },
-  })
-  if (!proposal) throw new Error("Proposal not found")
-
+  let contractId: string | undefined
   try {
+    const parsed = contractDcfLinkInputSchema.parse(input)
+    contractId = parsed.contractId
+    const { proposalId } = parsed
+    await assertContractVisible(parsed.contractId, vendor.id, divisionIds)
+
+    const proposal = await prisma.dividendProposal.findFirst({
+      where: { id: proposalId, vendorId: vendor.id, ...vendorArtifactDivisionWhere(divisionIds) },
+      select: { id: true },
+    })
+    if (!proposal) throw new UserFacingError("Proposal not found")
+
     await prisma.contractDcfLink.upsert({
-      where: { contractId_proposalId: { contractId, proposalId } },
+      where: { contractId_proposalId: { contractId: parsed.contractId, proposalId: proposal.id } },
       create: {
         vendorId: vendor.id,
-        contractId,
-        proposalId,
+        contractId: parsed.contractId,
+        proposalId: proposal.id,
         createdBy: user.id,
       },
       update: {},
     })
   } catch (err) {
-    console.error("[linkDcfProposalToContract]", err, {
+    return failAction("[linkDcfProposalToContract]", err, "Failed to link the proposal", {
       vendorId: vendor.id,
       contractId,
     })
-    throw new Error("Failed to link the proposal")
   }
 }
 
 export async function unlinkDcfProposalFromContract(input: {
   contractId: string
   proposalId: string
-}): Promise<void> {
+}): Promise<void | ActionFailure> {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
-  const { contractId, proposalId } = contractDcfLinkInputSchema.parse(input)
-  await assertContractVisible(contractId, vendor.id, divisionIds)
+  let contractId: string | undefined
   try {
+    const parsed = contractDcfLinkInputSchema.parse(input)
+    contractId = parsed.contractId
+    await assertContractVisible(parsed.contractId, vendor.id, divisionIds)
     await prisma.contractDcfLink.deleteMany({
-      where: { vendorId: vendor.id, contractId, proposalId },
+      where: {
+        vendorId: vendor.id,
+        contractId: parsed.contractId,
+        proposalId: parsed.proposalId,
+        proposal: vendorArtifactVisibleWhere(vendor.id, divisionIds),
+      },
     })
   } catch (err) {
-    console.error("[unlinkDcfProposalFromContract]", err, {
+    return failAction("[unlinkDcfProposalFromContract]", err, "Failed to unlink the proposal", {
       vendorId: vendor.id,
       contractId,
     })
-    throw new Error("Failed to unlink the proposal")
   }
 }

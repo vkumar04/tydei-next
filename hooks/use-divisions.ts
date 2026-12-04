@@ -63,9 +63,10 @@ export function useDetachUserFromDivision() {
   )
 }
 
-export function useMyVendorDivisions() {
+export function useMyVendorDivisions(options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: queryKeys.divisionMembers.mine,
     queryFn: () => getMyVendorDivisions(),
+    enabled: options.enabled ?? true,
   })
 }

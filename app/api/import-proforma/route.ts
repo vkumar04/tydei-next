@@ -51,6 +51,7 @@ export async function POST(request: Request) {
     const file = formData.get("file") as File | null
     const facilityId = formData.get("facilityId")
     const adhocName = formData.get("adhocName")
+    const vendorDivisionId = formData.get("vendorDivisionId")
 
     if (!file) {
       return NextResponse.json({ error: "No file provided" }, { status: 400 })
@@ -101,6 +102,10 @@ export async function POST(request: Request) {
       adhocName:
         typeof adhocName === "string" && adhocName.trim()
           ? adhocName.trim()
+          : undefined,
+      vendorDivisionId:
+        typeof vendorDivisionId === "string" && vendorDivisionId
+          ? vendorDivisionId
           : undefined,
     })
     return NextResponse.json(result)
