@@ -7,6 +7,8 @@ import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { serialize } from "@/lib/serialize"
 import { buildReportOverview } from "@/lib/reports/overview-core"
 import { reportVendorFilterScope } from "@/lib/reports/vendor-filter-scope"
+import { reportContractWhere } from "@/lib/reports/report-contract-scope"
+import type { Prisma } from "@/lib/generated/prisma/client"
 
 export type { ReportsOverviewPayload } from "@/lib/reports/overview-core"
 
@@ -65,14 +67,11 @@ export async function getReportsOverview(input?: {
     select: { transactionDate: true, extendedPrice: true },
   })
 
-  const rebateWhere: {
-    facilityId: string
-    contractId?: { in: string[] }
-    payPeriodEnd?: { gte?: Date; lte?: Date }
-  } = scope
-    ? { facilityId: facility.id, contractId: { in: scope.contractIds } }
-    : { facilityId: facility.id }
-  if (transactionDate) rebateWhere.payPeriodEnd = transactionDate
+  const rebateWhere: Prisma.RebateWhereInput = {
+    contract: reportContractWhere(facility.id),
+    ...(scope ? { contractId: { in: scope.contractIds } } : {}),
+    ...(transactionDate ? { payPeriodEnd: transactionDate } : {}),
+  }
 
   const rebateRows = await prisma.rebate.findMany({
     where: rebateWhere,

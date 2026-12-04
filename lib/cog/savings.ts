@@ -45,7 +45,12 @@ export function cogRowPriceDiscrepancyReason(row: {
 export const PRICE_DISCREPANCY_SUPPRESSED_WHERE = {
   savingsAmount: null,
   OR: [
-    { savingsSuppressedReason: { not: null } },
+    {
+      savingsSuppressedReason: {
+        not: null,
+        in: [...SAVINGS_SUPPRESSED_REASONS],
+      },
+    },
     { uomMismatch: true },
   ],
 } satisfies Prisma.COGRecordWhereInput

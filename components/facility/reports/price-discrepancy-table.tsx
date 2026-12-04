@@ -171,22 +171,41 @@ type DiscrepancySummary = Awaited<
 >
 
 export function buildDiscrepancySampleNotice(input: {
-  loaded: number
-  total: number | null | undefined
-  cap: number | null | undefined
+  pricedLoaded: number
+  pricedTotal: number | null | undefined
+  pricedCap: number | null | undefined
+  heldLoaded: number
+  heldTotal: number | null | undefined
+  heldCap: number | null | undefined
 }): string | null {
-  const total = input.total ?? null
-  if (total == null || total <= input.loaded) return null
+  const pricedTotal = input.pricedTotal ?? null
+  const heldTotal = input.heldTotal ?? null
+  if (pricedTotal == null || heldTotal == null) return null
+  const pricedCut = pricedTotal > input.pricedLoaded
+  const heldCut = heldTotal > input.heldLoaded
+  if (!pricedCut && !heldCut) return null
+  const pricedNote = pricedCut
+    ? `Showing ${formatNumber(input.pricedLoaded)} of ${formatNumber(pricedTotal)} priced discrepancies, ` +
+      `ordered by variance % descending — the largest overcharges first, with ` +
+      `undercharges and off-contract rows dropped first, so these rows are a ` +
+      `biased sample rather than a representative one.`
+    : `Showing all ${formatNumber(pricedTotal)} priced discrepancies.`
+  const heldNote =
+    heldTotal === 0
+      ? ""
+      : heldCut
+        ? ` Showing ${formatNumber(input.heldLoaded)} of ${formatNumber(heldTotal)} lines held for review ` +
+          `(unit mismatch or exceeds spend), largest line cost first.`
+        : ` Showing all ${formatNumber(heldTotal)} lines held for review (unit mismatch or exceeds spend).`
   const capNote =
-    input.cap != null
-      ? ` This table and the CSV export are capped at ${formatNumber(input.cap)} rows.`
+    input.pricedCap != null && input.heldCap != null
+      ? ` This table and the CSV export are capped at ${formatNumber(input.pricedCap)} priced rows ` +
+        `and ${formatNumber(input.heldCap)} held rows.`
       : " This table and the CSV export are capped."
   return (
-    `Showing ${formatNumber(input.loaded)} of ${formatNumber(total)} discrepancies, ` +
-    `ordered by variance % descending — the largest overcharges first, with ` +
-    `undercharges and off-contract rows dropped first, so these rows are a ` +
-    `biased sample rather than a representative one. ` +
-    `The totals above cover all ${formatNumber(total)}.` +
+    pricedNote +
+    heldNote +
+    ` The totals above cover all ${formatNumber(pricedTotal + heldTotal)}.` +
     capNote
   )
 }
@@ -486,10 +505,14 @@ export function PriceDiscrepancyTable({
     [discrepancies]
   )
 
+  const heldLoaded = enriched.filter((d) => d.priceDiscrepancyReason != null).length
   const sampleNotice = buildDiscrepancySampleNotice({
-    loaded: enriched.length,
-    total: summary?.totalDiscrepancies,
-    cap: summary?.rowCap,
+    pricedLoaded: enriched.length - heldLoaded,
+    pricedTotal: summary?.pricedDiscrepancies,
+    pricedCap: summary?.rowCap,
+    heldLoaded,
+    heldTotal: summary?.heldForReview,
+    heldCap: summary?.heldRowCap,
   })
 
   const filtered = useMemo(() => {

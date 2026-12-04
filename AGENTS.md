@@ -850,6 +850,21 @@ never the test.
     is primary (`reportVendorFilterScope`, `lib/reports/vendor-filter-scope.ts`)
     and scopes contracts and rebates to those contracts, and COG to that
     vendor's rows plus rows on those contracts (`cogWhere`).
+    - **One contract scope for report rebates.** The per-type tabs, the
+      Overview's rebate total and the By Rebate Type tab
+      (`getRebateBreakdownByType`, bucketed by
+      `bucketRebatesByTypeInWindow` on the same window from
+      `reportEarnedWindow`) read rebates of `reportContractWhere(facilityId)`
+      (`lib/reports/report-contract-scope.ts`): contracts the facility owns
+      (`contract.facilityId`), engine-eligible status, and a report contract
+      type. A contract the facility only joins through `contractFacilities`
+      is reported by its owner, a draft contract's rebates are on no report,
+      and `rebate.facilityId` is never the filter. So for one range, By
+      Rebate Type's earned and collected equal the sum of the per-type tabs,
+      and the Overview's rebate total equals their earned
+      (`report-rebate-scope-parity.integration.test.ts`). The vendor By
+      Rebate Type tab (`lib/actions/vendor-reports/by-rebate-type.ts`) is
+      still lifetime and is not on this basis yet.
 - **Engine accrual rows are locked.** A `Rebate` row whose `notes` starts with
   one of `AUTO_ACCRUAL_PREFIXES` belongs to the accrual engine: test with
   `isEngineAccrualNotes`, refuse delete and earned-amount edits, and keep the
@@ -868,6 +883,10 @@ never the test.
   one function, `loadContractsCurrentSpend`
   (`lib/contracts/contract-current-spend.ts`): `ContractPeriod` rollups, else
   matched contract-wide spend, and never a vendor or category fallback. The
+  header's `period` option (`getContract(id, { periodId })`) swaps the
+  trailing 12-month window for that period's dates, so the list equals the
+  header only without it (`contracts-list-header-spend-parity.integration.test.ts`
+  compares them with no period). The
   Compare tab's "Earned rate (12 mo)" is `loadContractsTrailingEarnedRate`
   (same file, on `earnedRebateRate`). The vendor portal reads the same
   basis: performance spend and rebate rate through `loadContractsMatchedSpend`
@@ -902,6 +921,20 @@ never the test.
   `cog_record` and `vendor_cog_record`. The COG table shows it as "Price
   discrepancy" and `getCOGStats` counts it, both through
   `cogRowPriceDiscrepancyReason`; never show such a row as a bare "—".
+  Such a row is held for review, not a price variance: it shows the short
+  reason (`SAVINGS_SUPPRESSED_SHORT`) and no %, sorts after real variances,
+  is "Needs Review" in the discrepancy table (never Overcharge or
+  Undercharge), carries the reason in the CSV (`priceDiscrepancyCsv`), and is
+  in no severity band (`getPriceVarianceSeverityBreakdown` adds `NOT:
+  PRICE_DISCREPANCY_SUPPRESSED_WHERE`). `getPriceDiscrepancies` loads held
+  rows in their own query and cap (1,500 priced rows, 500 held), and the
+  summary reports both counts. `PRICE_DISCREPANCY_SUPPRESSED_WHERE`
+  (`lib/cog/savings.ts`) is the SQL twin of `cogRowPriceDiscrepancyReason`
+  and must select exactly the rows it names: savings null, and a known
+  reason or `uomMismatch`. An unknown stored reason is priced on both sides,
+  and the filter never evaluates to NULL, so `NOT` of it keeps every priced
+  row (`price-discrepancy-suppressed-where.test.ts` checks it under SQL
+  three-valued logic; the `.integration` twin checks real rows).
 - **Purchase compliance reads the matching engine.** The compliance report
   classifies each COG row from its stored `matchStatus` with
   `complianceFromMatchStatus` (`lib/contracts/compliance.ts`): `on_contract`

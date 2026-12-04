@@ -242,13 +242,6 @@ describe("getPriceVarianceSeverityBreakdown — band predicates", () => {
     for (const where of wheres) {
       expect(where.NOT).toEqual(PRICE_DISCREPANCY_SUPPRESSED_WHERE)
     }
-    expect(PRICE_DISCREPANCY_SUPPRESSED_WHERE).toEqual({
-      savingsAmount: null,
-      OR: [
-        { savingsSuppressedReason: { not: null } },
-        { uomMismatch: true },
-      ],
-    })
   })
 
   it("matches the thresholds the cards are labelled with", async () => {

@@ -2,7 +2,7 @@
 
 import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
-import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
+import { reportContractWhere } from "@/lib/reports/report-contract-scope"
 import { serialize } from "@/lib/serialize"
 import { bucketRebatesByTypeInWindow } from "@/lib/reports/infer-type"
 import { reportEarnedWindow } from "@/lib/reports/report-data-core"
@@ -19,8 +19,8 @@ export async function getRebateBreakdownByType(input: {
 
     const vendorId = input.vendorId && input.vendorId !== "all" ? input.vendorId : null
     const baseWhere = vendorId
-      ? { AND: [contractsOwnedByFacility(facility.id), { vendorId }] }
-      : contractsOwnedByFacility(facility.id)
+      ? { AND: [reportContractWhere(facility.id), { vendorId }] }
+      : reportContractWhere(facility.id)
     const { rangeStart, asOf } = reportEarnedWindow(
       new Date(input.dateFrom),
       new Date(input.dateTo),
