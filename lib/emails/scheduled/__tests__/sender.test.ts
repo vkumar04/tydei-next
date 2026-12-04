@@ -94,11 +94,11 @@ describe("scheduled sender", () => {
     ).toBe(1)
   })
 
-  it("a Resend failure releases the claim, logs no address, and the retry uses a fresh idempotency key", async () => {
+  it("a 4xx Resend refusal releases the claim, logs no address, and the retry uses a fresh idempotency key", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined)
     const send = vi.fn(async (input: SendEmailInput) => {
       if (input.to === "user1@example.com") {
-        throw new EmailSendError("boom user1@example.com", "application_error", 500)
+        throw new EmailSendError("boom user1@example.com", "validation_error", 422)
       }
       return { id: "ok" }
     })
@@ -118,6 +118,46 @@ describe("scheduled sender", () => {
       .filter(([input]) => input.to === "user1@example.com")
       .map(([input]) => input.idempotencyKey)
     expect(new Set(keys).size).toBe(2)
+  })
+
+  it.each([
+    ["a 5xx", () => new EmailSendError("upstream", "application_error", 500)],
+    ["a missing status", () => new EmailSendError("socket hang up", "application_error", null)],
+    ["a network error", () => new Error("timeout")],
+  ])("keeps the claim after %s so the stale reclaim retries with the same key", async (_label, makeError) => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined)
+    const send = vi.fn().mockRejectedValueOnce(makeError()).mockResolvedValue({ id: "ok" })
+    const { d, time } = harness({ send })
+    expect(await createScheduledSender(d).deliver(job(1))).toBe("failed")
+    const memory = d.claims as ReturnType<typeof memoryClaimStore>
+    const row = [...memory.rows.values()][0]
+    expect(row.sentAt).toBeNull()
+    expect(await createScheduledSender(d).deliver(job(1))).toBe("skipped")
+    time.t += STALE_CLAIM_MS + 1000
+    expect(await createScheduledSender(d).deliver(job(1))).toBe("sent")
+    const keys = send.mock.calls.map(([input]) => (input as SendEmailInput).idempotencyKey)
+    expect(keys).toEqual([keys[0], keys[0]])
+  })
+
+  it("releases the claim when rendering fails before anything is sent", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined)
+    const { d } = harness()
+    const outcome = await createScheduledSender(d).deliver(
+      job(1, { render: async () => Promise.reject(new Error("template broke")) }),
+    )
+    expect(outcome).toBe("failed")
+    expect((d.claims as ReturnType<typeof memoryClaimStore>).rows.size).toBe(0)
+    expect(d.send).not.toHaveBeenCalled()
+  })
+
+  it("measures the time budget from the start time it is given", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => undefined)
+    const { d, time } = harness({ budgetMs: 150_000 })
+    const sender = createScheduledSender(d, time.t - 149_000)
+    expect(await sender.deliver(job(1))).toBe("sent")
+    time.t += 1000
+    expect(await sender.deliver(job(2))).toBe("stopped")
+    expect(sender.stopReason).toBe("budget")
   })
 
   it("stops the run on a 429 and leaves the rest unclaimed", async () => {

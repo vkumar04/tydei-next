@@ -43,7 +43,7 @@ const MONDAY = new Date("2026-12-14T14:00:00Z")
 let ctx: Awaited<ReturnType<typeof setupTestDb>>
 let prisma: PrismaClient
 let runScheduledEmails: (
-  args: { now: Date },
+  args: { now: Date; startedAt?: number },
   overrides?: Partial<ScheduledEmailDeps>,
 ) => Promise<ScheduledEmailCounts>
 let EmailSendErrorCtor: new (detail: string, code?: string | null, statusCode?: number | null) => Error
@@ -546,7 +546,7 @@ d("scheduled emails (real Postgres)", () => {
     })
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined)
     const failing = recorder((input) =>
-      input.to === "vA@example.com" ? new EmailSendErrorCtor("mailbox unavailable", "application_error", 500) : null,
+      input.to === "vA@example.com" ? new EmailSendErrorCtor("mailbox unavailable", "validation_error", 422) : null,
     )
     const counts = await run(runStart, failing.send)
     expect(failing.sent.filter((s) => s.kind === "alert").map((s) => s.to).sort()).toEqual([
@@ -680,5 +680,53 @@ d("scheduled emails (real Postgres)", () => {
     expect(left.map((r) => r.key).sort()).toEqual(
       ["prune:alert-recent", `renewal:prune-live:${future}:180`].sort(),
     )
+  })
+
+  it("9. a 5xx keeps the claim unsent and the stale reclaim retries with the same idempotency key", async () => {
+    const now = new Date(TUESDAY.getTime() + 22 * 3_600_000)
+    const a = await alert({ portal: "facility", facilityId: ids.facB, alertType: "off_contract", createdAt: now })
+    const key = `alert:facility:${ids.facB}:${(a.metadata as { dedupeKey: string }).dedupeKey}`
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined)
+    const failing = recorder((input) =>
+      input.to === "fb1@example.com" ? new EmailSendErrorCtor("upstream", "application_error", 502) : null,
+    )
+    const attempted: string[] = []
+    const send = vi.fn(async (input: SendEmailInput) => {
+      if (input.to === "fb1@example.com") attempted.push(input.idempotencyKey ?? "")
+      return failing.send(input)
+    })
+    await run(now, send)
+    consoleError.mockRestore()
+    const row = await prisma.emailSend.findUniqueOrThrow({
+      where: { key_recipient: { key, recipient: ids.fb1 } },
+    })
+    expect(row.sentAt).toBeNull()
+
+    const soon = recorder()
+    await run(new Date(now.getTime() + 60_000), soon.send)
+    expect(to(soon.sent, "alert", "fb1@example.com")).toHaveLength(0)
+
+    await prisma.emailSend.update({
+      where: { id: row.id },
+      data: { createdAt: new Date(Date.now() - 2 * 3_600_000) },
+    })
+    const retry = recorder()
+    await run(new Date(now.getTime() + 2 * 60_000), retry.send)
+    const resent = to(retry.sent, "alert", "fb1@example.com")
+    expect(resent).toHaveLength(1)
+    expect(resent[0].idempotencyKey).toBe(attempted[0])
+    expect(resent[0].idempotencyKey).toBe(`alert:${row.id}`)
+  })
+
+  it("4. counts the time budget from the route's start, so a run that starts late sends nothing", async () => {
+    const now = new Date(TUESDAY.getTime() + 23 * 3_600_000)
+    await alert({ portal: "facility", facilityId: ids.facB, alertType: "off_contract", createdAt: now })
+    const r = recorder()
+    const counts = await runScheduledEmails(
+      { now, startedAt: Date.now() - 150_000 },
+      { send: r.send, sleep: async () => undefined, minIntervalMs: 0 },
+    )
+    expect(r.sent).toHaveLength(0)
+    expect(counts.budgetExhausted).toBe(true)
   })
 })

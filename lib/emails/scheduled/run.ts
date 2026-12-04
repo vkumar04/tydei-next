@@ -40,7 +40,7 @@ const defaultDeps: ScheduledEmailDeps = {
 }
 
 export async function runScheduledEmails(
-  { now }: { now: Date },
+  { now, startedAt: routeStartedAt }: { now: Date; startedAt?: number },
   overrides: Partial<ScheduledEmailDeps> = {},
 ): Promise<ScheduledEmailCounts> {
   const counts: ScheduledEmailCounts = {
@@ -56,8 +56,8 @@ export async function runScheduledEmails(
   if (!counts.enabled) return counts
 
   const deps: ScheduledEmailDeps = { ...defaultDeps, ...overrides }
-  const startedAt = deps.clock()
-  const sender = createScheduledSender(deps)
+  const startedAt = routeStartedAt ?? deps.clock()
+  const sender = createScheduledSender(deps, startedAt)
 
   const parts: Array<[Part, Array<() => Promise<ScheduledEmailJob[]>>]> = [
     [

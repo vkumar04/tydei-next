@@ -128,12 +128,22 @@ describe("GET /api/cron/synthesize-alerts", () => {
     expect(await res.json()).toMatchObject({ emails: null })
   })
 
-  it("runs scheduled emails after facility and vendor synthesis when on", async () => {
+  it("runs scheduled emails after facility and vendor synthesis when on, with the route's start time", async () => {
     process.env.SCHEDULED_EMAILS = "on"
+    let synthesizedAt = 0
+    runAlertSynthesisForFacility.mockImplementationOnce(async () => {
+      callOrder.push("synthesize")
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      synthesizedAt = Date.now()
+      return { created: 1, updated: 2, resolved: 0 }
+    })
     const res = await GET(request(`Bearer ${SECRET}`))
     expect(callOrder).toEqual(["expire", "synthesize", "synthesize-vendor", "emails"])
-    const [{ now }] = runScheduledEmails.mock.calls[0] as [{ now: Date }]
+    const [{ now, startedAt }] = runScheduledEmails.mock.calls[0] as [{ now: Date; startedAt: number }]
     expect(now).toBeInstanceOf(Date)
+    expect(typeof startedAt).toBe("number")
+    expect(startedAt).toBeLessThanOrEqual(now.getTime())
+    expect(startedAt).toBeLessThan(synthesizedAt)
     expect(await res.json()).toMatchObject({
       emails: { alerts: 2, renewals: 1, digests: 0, failures: 0 },
     })

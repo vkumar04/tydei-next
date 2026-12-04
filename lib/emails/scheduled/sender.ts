@@ -36,6 +36,12 @@ export function isRateLimitError(err: unknown): boolean {
   return p.statusCode === 429 || (p.code !== null && RATE_LIMIT_CODES.has(p.code))
 }
 
+export function mayHaveBeenAccepted(err: unknown): boolean {
+  const p = providerError(err)
+  if (!p) return true
+  return p.statusCode === null || p.statusCode >= 500
+}
+
 export function isAlreadySentError(err: unknown): boolean {
   return providerError(err)?.code === "invalid_idempotent_request"
 }
@@ -58,8 +64,10 @@ export interface ScheduledSender {
   readonly stopReason: StopReason | null
 }
 
-export function createScheduledSender(deps: ScheduledEmailDeps): ScheduledSender {
-  const startedAt = deps.clock()
+export function createScheduledSender(
+  deps: ScheduledEmailDeps,
+  startedAt: number = deps.clock(),
+): ScheduledSender {
   let stopReason: StopReason | null = null
   let attempts = 0
   let lastSendAt = Number.NEGATIVE_INFINITY
@@ -94,11 +102,13 @@ export function createScheduledSender(deps: ScheduledEmailDeps): ScheduledSender
       const token = await deps.claims.claim(job.kind, job.key, job.recipientId)
       if (token === null) return "skipped"
       attempts += 1
+      let sending = false
       try {
         const email = await job.render()
         const wait = lastSendAt + deps.minIntervalMs - deps.clock()
         if (wait > 0) await deps.sleep(wait)
         lastSendAt = deps.clock()
+        sending = true
         await deps.send({
           to: job.to,
           subject: email.subject,
@@ -111,6 +121,10 @@ export function createScheduledSender(deps: ScheduledEmailDeps): ScheduledSender
         if (isAlreadySentError(err)) {
           await finish(job)
           return "sent"
+        }
+        if (sending && !isRateLimitError(err) && mayHaveBeenAccepted(err)) {
+          logFailure(job, err)
+          return "failed"
         }
         await deps.claims.release(job.key, job.recipientId)
         if (isRateLimitError(err)) {
