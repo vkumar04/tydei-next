@@ -25,6 +25,11 @@ import {
 } from "@/lib/contracts/cog-variance-band"
 import { cn } from "@/lib/utils"
 import {
+  SAVINGS_SUPPRESSED_DETAIL,
+  SAVINGS_SUPPRESSED_SHORT,
+  type SavingsSuppressedReason,
+} from "@/lib/cog/savings"
+import {
   Search,
   AlertTriangle,
   TrendingDown,
@@ -50,6 +55,7 @@ export interface PriceDiscrepancy {
   totalLineCost: number
   varianceBand: CogVarianceBand | null
   uomMismatch: boolean
+  priceDiscrepancyReason?: SavingsSuppressedReason | null
 }
 
 export type DiscrepancyType =
@@ -57,6 +63,7 @@ export type DiscrepancyType =
   | "overcharge"
   | "undercharge"
   | "no_contract"
+  | "needs_review"
 
 export type DiscrepancyTypeFilter = DiscrepancyType | "all"
 
@@ -65,10 +72,12 @@ export const DISCREPANCY_TYPE_LABEL: Record<DiscrepancyType, string> = {
   undercharge: "Undercharge",
   no_contract: "No Contract",
   match: "Match",
+  needs_review: "Needs Review",
 }
 
 export function classifyDiscrepancy(d: PriceDiscrepancy): DiscrepancyType {
   if (d.contractPrice == null) return "no_contract"
+  if (d.priceDiscrepancyReason) return "needs_review"
   const variance = d.invoicePrice - d.contractPrice
   if (variance > 0) return "overcharge"
   if (variance < 0) return "undercharge"
@@ -76,12 +85,12 @@ export function classifyDiscrepancy(d: PriceDiscrepancy): DiscrepancyType {
 }
 
 function getVarianceDollar(d: PriceDiscrepancy): number | null {
-  if (d.contractPrice == null) return null
+  if (d.contractPrice == null || d.priceDiscrepancyReason) return null
   return d.invoicePrice - d.contractPrice
 }
 
 function getVarianceBand(d: PriceDiscrepancy): CogVarianceBand | null {
-  if (d.contractPrice == null) return null
+  if (d.contractPrice == null || d.priceDiscrepancyReason) return null
   return cogPriceVarianceBand(d.invoicePrice, d.contractPrice).band
 }
 
@@ -122,6 +131,7 @@ const DISCREPANCY_TYPE_BADGE_CLASS: Record<DiscrepancyType, string | null> = {
   no_contract:
     "bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300 border-0",
   match: null,
+  needs_review: null,
 }
 
 export function getTypeBadge(type: DiscrepancyType) {
@@ -150,7 +160,7 @@ export const DISCREPANCY_TYPE_OPTIONS: {
   label: string
 }[] = [
   { value: "all", label: "All Types" },
-  ...(["overcharge", "undercharge", "no_contract"] as const).map((value) => ({
+  ...(["overcharge", "undercharge", "no_contract", "needs_review"] as const).map((value) => ({
     value,
     label: DISCREPANCY_TYPE_LABEL[value],
   })),
@@ -378,8 +388,20 @@ function buildColumns(): ColumnDef<
       header: "Variance %",
       meta: { filterVariant: "range", filterLabel: "Variance %" },
       accessorFn: (row) =>
-        row.variancePercent == null ? NaN : Number(row.variancePercent),
+        row.variancePercent == null ? undefined : Number(row.variancePercent),
+      sortUndefined: "last",
       cell: ({ row }) => {
+        const reason = row.original.priceDiscrepancyReason
+        if (reason) {
+          return (
+            <span
+              className="text-xs font-medium text-muted-foreground"
+              title={SAVINGS_SUPPRESSED_DETAIL[reason]}
+            >
+              {SAVINGS_SUPPRESSED_SHORT[reason]}
+            </span>
+          )
+        }
         const v = row.original.variancePercent
         if (v == null) return <span className="text-muted-foreground">--</span>
         const isPositive = v > 0

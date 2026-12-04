@@ -99,90 +99,48 @@ beforeEach(() => {
   cogByVendorCategory = []
 })
 
-describe("getContracts — category-scoped trailing-12mo cascade (Charles W1.U-A)", () => {
-  it("specific_category term: currentSpend reflects only Cat A ($10K, not $30K)", async () => {
+describe("getContracts — no category or vendor fallback for a contract without matched spend", () => {
+  for (const term of [
+    { appliesTo: "specific_category", categories: ["Cat A"], tiers: [{ id: "t-1" }] },
+    { appliesTo: "all_products", categories: [], tiers: [{ id: "t-1" }] },
+  ]) {
+    it(`${term.appliesTo} term: currentSpend is $0, not the vendor's or category's spend`, async () => {
+      contractRows = [makeContract([term])]
+      cogByVendor = [{ vendorId: "v-1", _sum: { extendedPrice: 30000 } }]
+      cogByVendorCategory = [
+        { vendorId: "v-1", category: "Cat A", _sum: { extendedPrice: 10000 } },
+      ]
+
+      const { contracts } = (await getContracts({})) as {
+        contracts: Array<{ currentSpend: number }>
+      }
+      expect(contracts[0].currentSpend).toBe(0)
+
+      const { prisma } = (await import("@/lib/db")) as unknown as {
+        prisma: { cOGRecord: { groupBy: ReturnType<typeof vi.fn> } }
+      }
+      const calls = prisma.cOGRecord.groupBy.mock.calls as Array<
+        [{ by: string[]; where: { category?: unknown } }]
+      >
+      expect(calls.some(([arg]) => arg.by.includes("vendorId"))).toBe(false)
+      expect(calls.some(([arg]) => arg.where.category !== undefined)).toBe(false)
+    })
+  }
+
+  it("a category-scoped contract with matched spend shows its matched spend", async () => {
     contractRows = [
       makeContract([
-        {
-          appliesTo: "specific_category",
-          categories: ["Cat A"],
-          tiers: [{ id: "t-1" }],
-        },
+        { appliesTo: "specific_category", categories: ["Cat A"], tiers: [{ id: "t-1" }] },
       ]),
     ]
-    periodGroupBy = []
-    cogByContract = []
-    cogByVendor = [{ vendorId: "v-1", _sum: { extendedPrice: 30000 } }]
+    cogByContract = [{ contractId: "c-1", _sum: { extendedPrice: 7000 } }]
     cogByVendorCategory = [
       { vendorId: "v-1", category: "Cat A", _sum: { extendedPrice: 10000 } },
     ]
 
     const { contracts } = (await getContracts({})) as {
-      contracts: Array<{ id: string; currentSpend: number }>
-    }
-    expect(contracts).toHaveLength(1)
-    expect(contracts[0].currentSpend).toBe(10000)
-    expect(contracts[0].currentSpend).not.toBe(30000)
-
-    const { prisma } = (await import("@/lib/db")) as unknown as {
-      prisma: {
-        cOGRecord: {
-          groupBy: ReturnType<typeof vi.fn>
-        }
-      }
-    }
-    const calls = prisma.cOGRecord.groupBy.mock.calls as Array<
-      [
-        {
-          by: string[]
-          where: {
-            category?: { in: string[] }
-            vendorId?: { in: string[] }
-          }
-        },
-      ]
-    >
-    const categoryCall = calls.find(
-      ([arg]) => arg.by.includes("vendorId") && arg.by.includes("category"),
-    )
-    expect(categoryCall).toBeDefined()
-    expect(categoryCall![0].where.category).toEqual({ in: ["Cat A"] })
-    expect(categoryCall![0].where.vendorId).toEqual({ in: ["v-1"] })
-  })
-
-  it("all_products term: currentSpend reflects full vendor spend ($30K)", async () => {
-    contractRows = [
-      makeContract([
-        {
-          appliesTo: "all_products",
-          categories: [],
-          tiers: [{ id: "t-1" }],
-        },
-      ]),
-    ]
-    periodGroupBy = []
-    cogByContract = []
-    cogByVendor = [{ vendorId: "v-1", _sum: { extendedPrice: 30000 } }]
-    cogByVendorCategory = []
-
-    const { contracts } = (await getContracts({})) as {
       contracts: Array<{ currentSpend: number }>
     }
-    expect(contracts[0].currentSpend).toBe(30000)
-
-    const { prisma } = (await import("@/lib/db")) as unknown as {
-      prisma: {
-        cOGRecord: {
-          groupBy: ReturnType<typeof vi.fn>
-        }
-      }
-    }
-    const calls = prisma.cOGRecord.groupBy.mock.calls as Array<
-      [{ by: string[] }]
-    >
-    const categoryCall = calls.find(
-      ([arg]) => arg.by.includes("vendorId") && arg.by.includes("category"),
-    )
-    expect(categoryCall).toBeUndefined()
+    expect(contracts[0].currentSpend).toBe(7000)
   })
 })

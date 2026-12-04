@@ -174,7 +174,7 @@ export function ReportsClient({ facilityId }: ReportsClientProps) {
           ))}
 
           <TabsContent value="by_rebate_type" className="mt-4">
-            <ReportsByRebateTypeTab vendorId={selectedVendorId} />
+            <ReportsByRebateTypeTab vendorId={selectedVendorId} dateRange={dateRange} />
           </TabsContent>
 
           <TabsContent value="calculations" className="mt-4">

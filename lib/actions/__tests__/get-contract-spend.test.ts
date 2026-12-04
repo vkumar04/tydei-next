@@ -33,10 +33,15 @@ vi.mock("@/lib/db", () => ({
     },
     contractPeriod: {
       findFirst: vi.fn(async () => null),
-      aggregate: vi.fn(async () => periodAggResult),
+      groupBy: vi.fn(async ({ where }: { where: { contractId: { in: string[] } } }) =>
+        where.contractId.in.map((contractId) => ({ contractId, _sum: periodAggResult._sum })),
+      ),
     },
     cOGRecord: {
-      aggregate: vi.fn(async () => cogAggResult),
+      aggregate: vi.fn(async () => ({ _sum: { extendedPrice: 0 } })),
+      groupBy: vi.fn(async ({ where }: { where: { contractId: { in: string[] } } }) =>
+        where.contractId.in.map((contractId) => ({ contractId, _sum: cogAggResult._sum })),
+      ),
     },
   },
 }))
@@ -105,18 +110,20 @@ describe("getContract — spend resolution (Charles R4.2)", () => {
     expect(result.currentSpend).toBe(0)
   })
 
-  it("scopes COG aggregate to this contract only (no vendor-wide leak)", async () => {
+  it("scopes COG spend to this contract's matched lines only (no vendor-wide leak)", async () => {
     contractRow = makeContract()
 
     await getContract("c-1")
 
     const { prisma } = (await import("@/lib/db")) as unknown as {
-      prisma: { cOGRecord: { aggregate: ReturnType<typeof vi.fn> } }
+      prisma: { cOGRecord: { groupBy: ReturnType<typeof vi.fn> } }
     }
-    const call = prisma.cOGRecord.aggregate.mock.calls[0][0] as {
-      where: { contractId?: string; OR?: unknown }
+    const call = prisma.cOGRecord.groupBy.mock.calls.map((c: unknown[]) => c[0] as { by?: string[] }).find((a) => a.by?.join() === "contractId") as {
+      where: { contractId?: unknown; matchStatus?: unknown; vendorId?: unknown; OR?: unknown }
     }
-    expect(call.where.contractId).toBe("c-1")
+    expect(call.where.contractId).toEqual({ in: ["c-1"] })
+    expect(call.where.matchStatus).toEqual({ in: ["on_contract", "price_variance"] })
+    expect(call.where.vendorId).toBeUndefined()
     expect(call.where.OR).toBeUndefined()
   })
 
@@ -127,13 +134,13 @@ describe("getContract — spend resolution (Charles R4.2)", () => {
     await getContract("c-1")
 
     const { prisma } = (await import("@/lib/db")) as unknown as {
-      prisma: { contractPeriod: { aggregate: ReturnType<typeof vi.fn> } }
+      prisma: { contractPeriod: { groupBy: ReturnType<typeof vi.fn> } }
     }
-    const call = prisma.contractPeriod.aggregate.mock.calls[0][0] as {
-      where: { contractId?: string }
+    const call = prisma.contractPeriod.groupBy.mock.calls[0][0] as {
+      where: { contractId?: unknown }
       _sum: { totalSpend?: boolean }
     }
-    expect(call.where.contractId).toBe("c-1")
+    expect(call.where.contractId).toEqual({ in: ["c-1"] })
     expect(call._sum.totalSpend).toBe(true)
   })
 })
@@ -180,9 +187,9 @@ describe("getContract — currentSpend is trailing 12 months (Charles R5.28)", (
     await getContract("c-1")
 
     const { prisma } = (await import("@/lib/db")) as unknown as {
-      prisma: { cOGRecord: { aggregate: ReturnType<typeof vi.fn> } }
+      prisma: { cOGRecord: { groupBy: ReturnType<typeof vi.fn> } }
     }
-    const call = prisma.cOGRecord.aggregate.mock.calls[0][0] as {
+    const call = prisma.cOGRecord.groupBy.mock.calls.map((c: unknown[]) => c[0] as { by?: string[] }).find((a) => a.by?.join() === "contractId") as {
       where: { transactionDate?: { gte?: Date; lte?: Date } }
     }
     const range = extractDateRange(call.where)
@@ -204,7 +211,7 @@ describe("getContract — currentSpend is trailing 12 months (Charles R5.28)", (
     const { prisma } = (await import("@/lib/db")) as unknown as {
       prisma: { cOGRecord: { aggregate: ReturnType<typeof vi.fn> } }
     }
-    const call = prisma.cOGRecord.aggregate.mock.calls[1][0] as {
+    const call = prisma.cOGRecord.aggregate.mock.calls[0][0] as {
       where: {
         vendorId?: { in?: string[] }
         transactionDate?: { gte?: Date; lte?: Date }
@@ -221,16 +228,16 @@ describe("getContract — currentSpend is trailing 12 months (Charles R5.28)", (
     await getContract("c-1")
 
     const { prisma } = (await import("@/lib/db")) as unknown as {
-      prisma: { contractPeriod: { aggregate: ReturnType<typeof vi.fn> } }
+      prisma: { contractPeriod: { groupBy: ReturnType<typeof vi.fn> } }
     }
-    const call = prisma.contractPeriod.aggregate.mock.calls[0][0] as {
+    const call = prisma.contractPeriod.groupBy.mock.calls[0][0] as {
       where: {
-        contractId?: string
+        contractId?: unknown
         periodStart?: { gte?: Date }
         periodEnd?: { gte?: Date; lte?: Date }
       }
     }
-    expect(call.where.contractId).toBe("c-1")
+    expect(call.where.contractId).toEqual({ in: ["c-1"] })
     expect(call.where.periodStart).toBeUndefined()
     expect(call.where.periodEnd?.gte).toBeInstanceOf(Date)
     expect(call.where.periodEnd?.lte).toBeInstanceOf(Date)
@@ -243,9 +250,9 @@ describe("getContract — currentSpend is trailing 12 months (Charles R5.28)", (
     const after = new Date()
 
     const { prisma } = (await import("@/lib/db")) as unknown as {
-      prisma: { cOGRecord: { aggregate: ReturnType<typeof vi.fn> } }
+      prisma: { cOGRecord: { groupBy: ReturnType<typeof vi.fn> } }
     }
-    const call = prisma.cOGRecord.aggregate.mock.calls[0][0] as {
+    const call = prisma.cOGRecord.groupBy.mock.calls.map((c: unknown[]) => c[0] as { by?: string[] }).find((a) => a.by?.join() === "contractId") as {
       where: { transactionDate?: { gte?: Date; lte?: Date } }
     }
     const lte = call.where.transactionDate?.lte as Date

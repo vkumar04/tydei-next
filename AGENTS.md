@@ -863,7 +863,13 @@ never the test.
   (`contractAccrualFacilityIds` + `cogFacilityWhere`,
   `lib/contracts/contract-facility-scope.ts`) — on the engine and on every
   surface that shows the contract's spend. Don't filter a contract's spend by
-  vendor alone or by the session facility. The vendor portal reads the same
+  vendor alone or by the session facility. A contract's "Spend (Last 12
+  Months)" on the list, the header, the Compare tab and the contracts CSV is
+  one function, `loadContractsCurrentSpend`
+  (`lib/contracts/contract-current-spend.ts`): `ContractPeriod` rollups, else
+  matched contract-wide spend, and never a vendor or category fallback. The
+  Compare tab's "Earned rate (12 mo)" is `loadContractsTrailingEarnedRate`
+  (same file, on `earnedRebateRate`). The vendor portal reads the same
   basis: performance spend and rebate rate through `loadContractsMatchedSpend`
   / `earnedRebateRate` (`lib/contracts/contract-matched-spend.ts`), market
   share through `loadVendorMarketShare` (`lib/vendor/market-share.ts`, on

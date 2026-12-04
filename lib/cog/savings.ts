@@ -1,4 +1,5 @@
 import { roundToCents } from "@/lib/money/round"
+import type { Prisma } from "@/lib/generated/prisma/client"
 
 export const UOM_MISMATCH_MIN_RATIO = 2
 export const UOM_MISMATCH_TOLERANCE = 0.05
@@ -40,6 +41,14 @@ export function cogRowPriceDiscrepancyReason(row: {
     (row.uomMismatch ? "uom_mismatch" : null)
   )
 }
+
+export const PRICE_DISCREPANCY_SUPPRESSED_WHERE = {
+  savingsAmount: null,
+  OR: [
+    { savingsSuppressedReason: { in: [...SAVINGS_SUPPRESSED_REASONS] } },
+    { uomMismatch: true },
+  ],
+} satisfies Prisma.COGRecordWhereInput
 
 export const SAVINGS_SUPPRESSED_LABEL = "Price discrepancy"
 

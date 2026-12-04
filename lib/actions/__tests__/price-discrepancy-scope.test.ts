@@ -45,6 +45,7 @@ import {
   getPriceDiscrepancies,
   getPriceDiscrepancySummary,
 } from "@/lib/actions/reports"
+import { PRICE_DISCREPANCY_SUPPRESSED_WHERE } from "@/lib/cog/savings"
 
 function cogRow(id: string) {
   return {
@@ -176,5 +177,39 @@ describe("price-discrepancy reads — tenant + filter scope parity", () => {
       expect(args.where.savingsAmount).toBeDefined()
     }
     expect(countWhere.savingsAmount).toBeUndefined()
+  })
+})
+
+describe("getPriceDiscrepancies — unit-mismatch and exceeds-spend rows", () => {
+  it("lists them after the priced rows with no variance %, band or overcharge", async () => {
+    const priced = { ...cogRow("r-priced"), savingsAmount: -40 }
+    const uom = {
+      ...cogRow("r-uom"),
+      unitCost: 1200,
+      variancePercent: 1100,
+      savingsAmount: null,
+      savingsSuppressedReason: "uom_mismatch",
+      uomMismatch: true,
+    }
+    findManyMock.mockImplementation(async (args: { where: Where & { NOT?: unknown }; take: number }) =>
+      args.where.NOT ? [priced] : [uom],
+    )
+
+    const rows = await getPriceDiscrepancies("current")
+
+    expect(rows.map((r) => r.id)).toEqual(["r-priced", "r-uom"])
+    const [first, second] = findManyMock.mock.calls.map(
+      ([a]) => a as unknown as { where: Record<string, unknown>; take: number },
+    )
+    expect(first.where.NOT).toEqual(PRICE_DISCREPANCY_SUPPRESSED_WHERE)
+    expect(second.where.savingsAmount).toBeNull()
+    expect(second.take).toBe(1499)
+    expect(rows[1]).toMatchObject({
+      variancePercent: null,
+      varianceBand: null,
+      priceDiscrepancyReason: "uom_mismatch",
+    })
+    expect(rows[0].priceDiscrepancyReason).toBeNull()
+    expect(rows[0].variancePercent).toBe(20)
   })
 })

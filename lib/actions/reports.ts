@@ -12,6 +12,10 @@ import { reportAsOf, withBucketedRebates } from "@/lib/reports/rebate-period-buc
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 import { cogPriceVarianceBand } from "@/lib/contracts/cog-variance-band"
 import { formatCsvNumber } from "@/lib/reports/csv-export"
+import {
+  PRICE_DISCREPANCY_SUPPRESSED_WHERE,
+  cogRowPriceDiscrepancyReason,
+} from "@/lib/cog/savings"
 
 export async function getContracts(_facilityId?: string) {
   const { facility } = await requireFacility()
@@ -267,22 +271,38 @@ export async function getPriceDiscrepancySummary(_facilityId?: string) {
 export async function getPriceDiscrepancies(_facilityId?: string) {
   const { facility } = await requireFacility()
 
-  const rows = await prisma.cOGRecord.findMany({
-    where: priceDiscrepancyWhere(facility.id),
-    include: { vendor: { select: { id: true, name: true } } },
+  const where = priceDiscrepancyWhere(facility.id)
+  const include = { vendor: { select: { id: true, name: true } } } as const
+  const priced = await prisma.cOGRecord.findMany({
+    where: { ...where, NOT: PRICE_DISCREPANCY_SUPPRESSED_WHERE },
+    include,
     orderBy: [
       { variancePercent: { sort: "desc", nulls: "last" } },
       { extendedPrice: { sort: "desc", nulls: "last" } },
     ],
     take: PRICE_DISCREPANCY_ROW_CAP,
   })
+  const suppressed =
+    priced.length < PRICE_DISCREPANCY_ROW_CAP
+      ? await prisma.cOGRecord.findMany({
+          where: { ...where, ...PRICE_DISCREPANCY_SUPPRESSED_WHERE },
+          include,
+          orderBy: [
+            { extendedPrice: { sort: "desc", nulls: "last" } },
+            { id: "asc" },
+          ],
+          take: PRICE_DISCREPANCY_ROW_CAP - priced.length,
+        })
+      : []
+  const rows = [...priced, ...suppressed]
 
   return serialize(
     rows.map((r) => {
       const unitCost = Number(r.unitCost)
       const contractPrice = r.contractPrice != null ? Number(r.contractPrice) : null
+      const priceDiscrepancyReason = cogRowPriceDiscrepancyReason(r)
       const variance =
-        contractPrice != null && contractPrice > 0
+        priceDiscrepancyReason == null && contractPrice != null && contractPrice > 0
           ? cogPriceVarianceBand(unitCost, contractPrice)
           : null
       return {
@@ -297,11 +317,12 @@ export async function getPriceDiscrepancies(_facilityId?: string) {
         contractPrice,
         variancePercent: variance
           ? Math.round(variance.variancePct * 100) / 100
-          : r.variancePercent != null
+          : priceDiscrepancyReason == null && r.variancePercent != null
             ? Number(r.variancePercent)
             : null,
         varianceBand: variance?.band ?? null,
         uomMismatch: r.uomMismatch,
+        priceDiscrepancyReason,
         quantity: r.quantity,
         totalLineCost:
           r.extendedPrice != null ? Number(r.extendedPrice) : unitCost * r.quantity,
@@ -370,6 +391,7 @@ export async function getPriceVarianceSeverityBreakdown(_facilityId?: string) {
   const band = (severity: PriceVarianceSeverity): Prisma.COGRecordWhereInput => ({
     ...where,
     ...SEVERITY_BAND_WHERE[severity],
+    NOT: PRICE_DISCREPANCY_SUPPRESSED_WHERE,
   })
   const signedTotal = (
     scope: Prisma.COGRecordWhereInput,

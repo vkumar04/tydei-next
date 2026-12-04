@@ -70,3 +70,30 @@ export function completeMonthWindow(now: Date, months: number): CompleteMonthWin
   }
   return { start, endExclusive, monthKeys, partialMonthKey: utcMonthKey(endExclusive) }
 }
+
+export interface CompleteMonthSpendTrend {
+  changePct: number
+  trend: "up" | "down" | "stable"
+  recentMonths: string[]
+  priorMonths: string[]
+  partialMonthKey: string
+}
+
+export function completeMonthSpendTrend(
+  monthly: readonly { month: string; spend: number }[],
+  now: Date,
+): CompleteMonthSpendTrend {
+  const window = completeMonthWindow(now, 6)
+  const byMonth = new Map<string, number>()
+  for (const m of monthly) byMonth.set(m.month, (byMonth.get(m.month) ?? 0) + m.spend)
+  const { changePct, trend } = classifySpendTrend(
+    window.monthKeys.map((k) => byMonth.get(k) ?? 0),
+  )
+  return {
+    changePct,
+    trend,
+    recentMonths: window.monthKeys.slice(-3),
+    priorMonths: window.monthKeys.slice(0, 3),
+    partialMonthKey: window.partialMonthKey,
+  }
+}
