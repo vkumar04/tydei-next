@@ -202,6 +202,6 @@ export async function getVendorOpportunityData(
     contractTypeCount,
     hasCapitalContract,
     categoryBenchmarks,
-    hasData: vendorRows.length > 0,
+    hasData: scopedVendorRows.length > 0,
   })
 }

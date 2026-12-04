@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db"
 import { parseUserNotificationPrefs } from "@/lib/notifications/prefs"
 import { vendorDivisionIdsForTier } from "@/lib/divisions/division-ids-for-tier"
 import type { NotificationPreferences } from "@/lib/validators/settings"
+import type { AccessTier } from "@/lib/auth/permissions"
 
 export interface EmailRecipient {
   userId: string
@@ -66,6 +67,50 @@ export async function loadFacilityAudiences(
   }))
 }
 
+type MemberRow = { userId: string; accessTier: AccessTier; user: { email: string } }
+
+async function vendorRecipientsFor(
+  vendorId: string,
+  metadata: string | null | undefined,
+  members: readonly MemberRow[],
+): Promise<VendorEmailRecipient[]> {
+  const recipients: VendorEmailRecipient[] = []
+  for (const m of members) {
+    recipients.push({
+      userId: m.userId,
+      email: m.user.email,
+      prefs: parseUserNotificationPrefs(metadata, m.userId),
+      divisionIds: await vendorDivisionIdsForTier(m.userId, vendorId, m.accessTier),
+    })
+  }
+  return recipients
+}
+
+export async function loadEligibleVendorMembers(vendorId: string): Promise<VendorEmailRecipient[]> {
+  const vendor = await prisma.vendor.findUnique({
+    where: { id: vendorId },
+    select: {
+      organization: {
+        select: {
+          metadata: true,
+          members: { where: { user: ELIGIBLE_USER }, select: MEMBER_SELECT, orderBy: { userId: "asc" } },
+        },
+      },
+    },
+  })
+  if (!vendor?.organization) return []
+  return vendorRecipientsFor(vendorId, vendor.organization.metadata, vendor.organization.members)
+}
+
+export function memberCanSeeDivisionItem(
+  memberDivisionIds: string[] | undefined,
+  itemDivisionId: string | null,
+): boolean {
+  if (itemDivisionId === null) return true
+  if (memberDivisionIds === undefined) return true
+  return memberDivisionIds.includes(itemDivisionId)
+}
+
 export async function loadVendorAudiences(
   vendorIds?: string[],
 ): Promise<VendorAudience[]> {
@@ -89,15 +134,11 @@ export async function loadVendorAudiences(
   })
   const out: VendorAudience[] = []
   for (const v of vendors) {
-    const recipients: VendorEmailRecipient[] = []
-    for (const m of v.organization?.members ?? []) {
-      recipients.push({
-        userId: m.userId,
-        email: m.user.email,
-        prefs: parseUserNotificationPrefs(v.organization?.metadata, m.userId),
-        divisionIds: await vendorDivisionIdsForTier(m.userId, v.id, m.accessTier),
-      })
-    }
+    const recipients = await vendorRecipientsFor(
+      v.id,
+      v.organization?.metadata,
+      v.organization?.members ?? [],
+    )
     out.push({ vendorId: v.id, vendorName: v.name, recipients })
   }
   return out

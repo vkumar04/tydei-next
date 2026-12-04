@@ -78,6 +78,10 @@ export const dividendVerdictSchema = z.enum(["accretive", "dilutive", "neutral"]
 
 export const saveDividendProposalSchema = z.object({
   id: z.string().max(64).optional(),
+  vendorDivisionId: z.string().max(64).nullable().optional(),
+  proformaStatementId: z.string().max(64).nullable().optional(),
+  payorVolumeDatasetId: z.string().max(64).nullable().optional(),
+  copiedFromProposalId: z.string().max(64).nullable().optional(),
   name: z.string().min(1, "Give the proposal a name").max(200),
   facilityKey: z.string().max(300).nullable(),
   facilityLabel: z.string().min(1).max(300),
@@ -113,6 +117,7 @@ export type ContractDcfLinkInput = z.infer<typeof contractDcfLinkInputSchema>
 export const ingestPayorVolumeMetaSchema = z
   .object({
     fileName: z.string().min(1).max(300),
+    vendorDivisionId: z.string().max(64).nullable().optional(),
     facilityId: z.string().max(64).optional(),
     adhocName: z.string().trim().min(1).max(200).optional(),
   })
@@ -142,6 +147,7 @@ export const payorProcedureGroupsSchema = z
 export const ingestProformaMetaSchema = z
   .object({
     fileName: z.string().min(1).max(300),
+    vendorDivisionId: z.string().max(64).nullable().optional(),
     facilityId: z.string().max(64).optional(),
     adhocName: z.string().trim().min(1).max(200).optional(),
   })

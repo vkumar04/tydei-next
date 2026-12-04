@@ -32,9 +32,19 @@ vi.mock("@/lib/actions/auth", () => ({
   requireVendor: requireVendorMock,
 }))
 
+const { callerDivisionIdsMock, divisionKeySetMock } = vi.hoisted(() => ({
+  callerDivisionIdsMock: vi.fn(),
+  divisionKeySetMock: vi.fn(),
+}))
+
 vi.mock("@/lib/divisions/caller-divisions", () => ({
-  callerVendorDivisionIds: vi.fn().mockResolvedValue(undefined),
+  callerVendorDivisionIds: callerDivisionIdsMock,
   divisionScopeWhere: vi.fn().mockResolvedValue({}),
+}))
+
+vi.mock("@/lib/divisions/category-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/divisions/category-scope")>()),
+  divisionCategoryKeySet: divisionKeySetMock,
 }))
 
 import { getVendorOpportunityData } from "@/lib/actions/vendor-opportunity-data"
@@ -56,6 +66,8 @@ const OWN_ROWS = [
 
 beforeEach(() => {
   vi.clearAllMocks()
+  callerDivisionIdsMock.mockResolvedValue(undefined)
+  divisionKeySetMock.mockResolvedValue(null)
   requireVendorMock.mockResolvedValue({
     vendor: { id: "vendor-1" },
     user: { id: "user-1" },
@@ -166,5 +178,42 @@ describe("getVendorOpportunityData — two-way mode gate on the market/competito
     expect(res.topCompetitorSharePct).toBeNull()
     expect(connectionFindManyMock).not.toHaveBeenCalled()
     expect(cogFindManyMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("getVendorOpportunityData — hasData follows the caller's division scope", () => {
+  it("a restricted caller whose division categories match none of the rows has no data", async () => {
+    callerDivisionIdsMock.mockResolvedValue(["div-spine"])
+    divisionKeySetMock.mockResolvedValue(new Set(["spine"]))
+    cogFindManyMock.mockResolvedValue(OWN_ROWS)
+    connectionFindManyMock.mockResolvedValue([])
+
+    const res = await getVendorOpportunityData()
+
+    expect(res.currentRevenue).toBe(0)
+    expect(res.hasData).toBe(false)
+  })
+
+  it("a restricted caller whose divisions have no categories has no data", async () => {
+    callerDivisionIdsMock.mockResolvedValue(["div-empty"])
+    divisionKeySetMock.mockResolvedValue(new Set())
+    cogFindManyMock.mockResolvedValue(OWN_ROWS)
+    connectionFindManyMock.mockResolvedValue([])
+
+    const res = await getVendorOpportunityData()
+
+    expect(res.hasData).toBe(false)
+  })
+
+  it("a restricted caller with matching categories keeps its rows", async () => {
+    callerDivisionIdsMock.mockResolvedValue(["div-recon"])
+    divisionKeySetMock.mockResolvedValue(new Set(["joint replacement"]))
+    cogFindManyMock.mockResolvedValue(OWN_ROWS)
+    connectionFindManyMock.mockResolvedValue([])
+
+    const res = await getVendorOpportunityData()
+
+    expect(res.currentRevenue).toBe(1500)
+    expect(res.hasData).toBe(true)
   })
 })

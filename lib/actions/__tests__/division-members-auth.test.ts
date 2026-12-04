@@ -223,7 +223,7 @@ describe("deleteVendorDivision", () => {
     expect(await deleteVendorDivision("div-1")).toMatchObject({
       ok: false,
       error: expect.stringMatching(
-        /still has contracts assigned: "Recon" \(2 contract\(s\)\)/,
+        /still has contracts or prospective data assigned: "Recon" \(2 contract\(s\)\)/,
       ),
     })
     expect(divisionDeleteManyMock).not.toHaveBeenCalled()

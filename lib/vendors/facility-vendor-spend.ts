@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db"
+import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import {
   categoryInDivisionScope,
   divisionCategoryKeySet,
@@ -35,6 +36,15 @@ export async function loadFacilityCogForCallerVendor(input: {
     divisionCategoryKeySet(input.divisionIds),
   ])
   return rows.filter((r) => categoryInDivisionScope(r.category, divisionCategoryKeys))
+}
+
+export function filterRowsToCategories<T extends { category: string | null }>(
+  rows: readonly T[],
+  categories: readonly string[],
+): T[] {
+  const wanted = new Set(categories.map(canonicalizeCategoryName).filter((k) => k !== ""))
+  if (wanted.size === 0) return [...rows]
+  return rows.filter((r) => wanted.has(canonicalizeCategoryName(r.category ?? "")))
 }
 
 export function sumFacilityVendorSpend(rows: readonly FacilityVendorCogRow[]): number {

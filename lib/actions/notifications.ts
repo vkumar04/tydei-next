@@ -3,6 +3,10 @@ import { requireAuth, requireFacility } from "@/lib/actions/auth"
 import { createInAppNotificationsInternal } from "@/lib/notifications/in-app-helper"
 import { sendEmail } from "@/lib/email"
 import {
+  loadEligibleVendorMembers,
+  memberCanSeeDivisionItem,
+} from "@/lib/emails/scheduled/recipients"
+import {
   pendingContractSubmittedEmail,
   pendingContractDecisionEmail,
 } from "@/lib/emails/render"
@@ -42,37 +46,6 @@ async function getFacilityMemberUserIds(facilityId: string): Promise<string[]> {
   return facility?.organization?.members.map((m) => m.user.id) ?? []
 }
 
-async function getVendorMemberUserIds(vendorId: string): Promise<string[]> {
-  const vendor = await prisma.vendor.findUnique({
-    where: { id: vendorId },
-    select: {
-      organization: {
-        select: {
-          members: {
-            select: { user: { select: { id: true } } },
-          },
-        },
-      },
-    },
-  })
-  return vendor?.organization?.members.map((m) => m.user.id) ?? []
-}
-
-async function getVendorMemberEmails(vendorId: string): Promise<string[]> {
-  const vendor = await prisma.vendor.findUnique({
-    where: { id: vendorId },
-    select: {
-      organization: {
-        select: {
-          members: {
-            select: { user: { select: { email: true } } },
-          },
-        },
-      },
-    },
-  })
-  return vendor?.organization?.members.map((m) => m.user.email) ?? []
-}
 
 export async function notifyFacilityOfPendingContract(input: {
   facilityId: string
@@ -112,6 +85,16 @@ export async function notifyFacilityOfPendingContract(input: {
   }
 }
 
+export async function vendorMembersWhoCanSeeSubmission(
+  vendorId: string,
+  vendorDivisionId: string | null,
+): Promise<{ userId: string; email: string }[]> {
+  const members = await loadEligibleVendorMembers(vendorId)
+  return members
+    .filter((m) => memberCanSeeDivisionItem(m.divisionIds, vendorDivisionId))
+    .map((m) => ({ userId: m.userId, email: m.email }))
+}
+
 export async function notifyVendorOfPendingDecision(input: {
   contractName: string
   vendorName: string
@@ -124,7 +107,7 @@ export async function notifyVendorOfPendingDecision(input: {
   const session = await requireFacility()
   const pending = await prisma.pendingContract.findUniqueOrThrow({
     where: { id: input.pendingId },
-    select: { vendorId: true, facilityId: true },
+    select: { vendorId: true, facilityId: true, vendorDivisionId: true },
   })
   if (pending.facilityId !== session.facility.id) {
     throw new Error(
@@ -133,7 +116,8 @@ export async function notifyVendorOfPendingDecision(input: {
   }
   const vendorId = pending.vendorId
   try {
-    const userIds = await getVendorMemberUserIds(vendorId)
+    const recipients = await vendorMembersWhoCanSeeSubmission(vendorId, pending.vendorDivisionId)
+    const userIds = recipients.map((r) => r.userId)
     if (userIds.length > 0) {
       const decisionLabel =
         input.decision === "approved"
@@ -157,7 +141,7 @@ export async function notifyVendorOfPendingDecision(input: {
             : `/vendor/contracts/pending/${input.pendingId}/edit`,
       })
     }
-    const emails = await getVendorMemberEmails(vendorId)
+    const emails = recipients.map((r) => r.email)
     if (emails.length === 0) return { sent: 0 }
     const { subject, html, text } = await pendingContractDecisionEmail({
       contractName: input.contractName,

@@ -24,12 +24,11 @@ import {
 import { reimbursementBasisSplit } from "@/lib/case-costing/priced-margin"
 import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
 import { vendorRelatedFacilityWhere } from "@/lib/vendors/related-facilities"
-import { expandCategoriesToCogVariants } from "@/lib/contracts/cog-category-filter"
-import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import { vendorCogScopedByDivisions } from "@/lib/contracts/vendor-cog-scope"
 import {
+  filterRowsToCategories,
   loadFacilityCogForCallerVendor,
   sumFacilityVendorSpend,
 } from "@/lib/vendors/facility-vendor-spend"
@@ -346,14 +345,13 @@ export async function getFacilityActualsForVendor(
 export async function getVendorProspectiveAnalysis(
   input: VendorProspectiveAnalysisInput,
 ): Promise<VendorProspectiveAnalysisResult> {
-  const { vendor, user } = await requireVendor()
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
-  const divisionIds = await callerVendorDivisionIds(user.id, vendor.id)
   const divisionScope = await divisionScopeWhere(divisionIds)
   const divisionCategoryKeys = await divisionCategoryKeySet(divisionIds)
 
   try {
-    return await runAnalysis(vendor, input, divisionScope, divisionCategoryKeys)
+    return await runAnalysis(vendor, input, divisionIds, divisionScope, divisionCategoryKeys)
   } catch (err) {
     console.error("[getVendorProspectiveAnalysis]", err, {
       vendorId: vendor.id,
@@ -365,9 +363,32 @@ export async function getVendorProspectiveAnalysis(
   }
 }
 
+const NO_DIVISION_CATEGORIES_WARNING =
+  "Your divisions have no product categories assigned, so your current sales at this facility can't be measured. Enter the facility's total category spend (or your current share %) for penetration figures."
+
+async function backfillFacilityVendorSpend(input: {
+  facilityId: string
+  vendorId: string
+  divisionIds: string[] | undefined
+  divisionCategoryKeys: Set<string> | null
+  categories: string[]
+}): Promise<number | null> {
+  if (input.divisionCategoryKeys !== null && input.divisionCategoryKeys.size === 0) return null
+  const { start, end } = getTrailing12MonthWindow()
+  const rows = await loadFacilityCogForCallerVendor({
+    facilityId: input.facilityId,
+    vendorId: input.vendorId,
+    divisionIds: input.divisionIds,
+    start,
+    end,
+  })
+  return sumFacilityVendorSpend(filterRowsToCategories(rows, input.categories))
+}
+
 async function runAnalysis(
   vendor: { id: string },
   input: VendorProspectiveAnalysisInput,
+  divisionIds: string[] | undefined,
   divisionScope: { vendorDivisionId?: { in: string[] } } = {},
   divisionCategoryKeys: Set<string> | null = null,
 ): Promise<VendorProspectiveAnalysisResult> {
@@ -454,40 +475,29 @@ async function runAnalysis(
       : undefined
   let backfillWarning: string | null = null
   if (facilityEstimatedAnnualSpend == null) {
-    const { start: oneYearAgo } = getTrailing12MonthWindow()
-    const spendCategories = [
-      input.estimatedSpendCategory?.trim() ?? "",
-      ...(input.estimatedCategorySpends ?? []).map((r) => r.category.trim()),
-    ].filter((c) => c !== "")
-    const categoryFilter: Prisma.COGRecordWhereInput =
-      spendCategories.length > 0
-        ? {
-            category: {
-              in: expandCategoriesToCogVariants(
-                spendCategories,
-                await facilityCogCategoryUniverse(facility.id),
-              ),
-            },
-          }
-        : {}
-    const agg = await prisma.cOGRecord.aggregate({
-      where: {
-        facilityId: facility.id,
-        vendorId: vendor.id,
-        transactionDate: { gte: oneYearAgo },
-        ...categoryFilter,
-      },
-      _sum: { extendedPrice: true },
+    const backfill = await backfillFacilityVendorSpend({
+      facilityId: facility.id,
+      vendorId: vendor.id,
+      divisionIds,
+      divisionCategoryKeys,
+      categories: [
+        input.estimatedSpendCategory?.trim() ?? "",
+        ...(input.estimatedCategorySpends ?? []).map((r) => r.category.trim()),
+      ].filter((c) => c !== ""),
     })
-    const vendorSpend = Number(agg._sum?.extendedPrice ?? 0)
-    facilityCurrentVendorRevenue ??= vendorSpend
-    const share = input.facilityCurrentVendorShare
-    if (share != null && share > 0) {
-      facilityEstimatedAnnualSpend = vendorSpend / share
+    if (backfill === null) {
+      backfillWarning = NO_DIVISION_CATEGORIES_WARNING
     } else {
-      facilityEstimatedAnnualSpend = vendorSpend
-      backfillWarning =
-        "Facility total spend estimated from your own sales — penetration deltas are approximate. Supply a current share % or the facility's total category spend for accurate numbers."
+      const vendorSpend = backfill
+      facilityCurrentVendorRevenue ??= vendorSpend
+      const share = input.facilityCurrentVendorShare
+      if (share != null && share > 0) {
+        facilityEstimatedAnnualSpend = vendorSpend / share
+      } else {
+        facilityEstimatedAnnualSpend = vendorSpend
+        backfillWarning =
+          "Facility total spend estimated from your own sales — penetration deltas are approximate. Supply a current share % or the facility's total category spend for accurate numbers."
+      }
     }
   }
 
@@ -501,7 +511,7 @@ async function runAnalysis(
     pricingScenarios: input.pricingScenarios,
     benchmarks,
     internalUnitCost: input.internalUnitCost ?? null,
-    facilityEstimatedAnnualSpend,
+    facilityEstimatedAnnualSpend: facilityEstimatedAnnualSpend ?? 0,
     facilityCurrentVendorRevenue,
     facilityCurrentVendorShare: input.facilityCurrentVendorShare,
     targetVendorShare: input.targetVendorShare,

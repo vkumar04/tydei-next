@@ -23,12 +23,13 @@ import {
 } from "@/components/ui/select"
 import { Loader2, Upload, FileSpreadsheet, AlertCircle, X } from "lucide-react"
 import { queryKeys } from "@/lib/query-keys"
+import { DivisionChoiceSelect, useDivisionChoice } from "./division-choice"
 
 interface PayorVolumeUploadDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   facilities: { id: string; name: string }[]
-  onSaved?: (facilityKey: string) => void
+  onSaved?: (facilityKey: string, vendorDivisionId: string | null) => void
 }
 
 type Target = "connected" | "unconnected"
@@ -49,6 +50,7 @@ export function PayorVolumeUploadDialog({
   const [file, setFile] = useState<File | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
+  const division = useDivisionChoice(open)
 
   const canSave = useMemo(
     () =>
@@ -85,6 +87,7 @@ export function PayorVolumeUploadDialog({
       formData.append("file", file)
       if (target === "connected") formData.append("facilityId", connectedId)
       else formData.append("adhocName", adhocName.trim())
+      if (division.value) formData.append("vendorDivisionId", division.value)
 
       const res = await fetch("/api/import-payor-volume", {
         method: "POST",
@@ -93,6 +96,7 @@ export function PayorVolumeUploadDialog({
       const body = (await res.json()) as {
         error?: string
         facilityKey?: string
+        vendorDivisionId?: string | null
         facilityLabel?: string
         groupCount?: number
         totalAnnualizedVolume?: number
@@ -107,7 +111,7 @@ export function PayorVolumeUploadDialog({
       toast.success(
         `Loaded ${body.groupCount} procedure groups for ${body.facilityLabel} (${(body.totalAnnualizedVolume ?? 0).toLocaleString()} cases/yr)`,
       )
-      onSaved?.(body.facilityKey)
+      onSaved?.(body.facilityKey, body.vendorDivisionId ?? null)
       onOpenChange(false)
       reset()
     } catch {
@@ -195,6 +199,8 @@ export function PayorVolumeUploadDialog({
               />
             )}
           </div>
+
+          <DivisionChoiceSelect choice={division} />
 
           {!file ? (
             <div

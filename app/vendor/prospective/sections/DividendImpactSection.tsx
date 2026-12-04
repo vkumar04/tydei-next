@@ -12,6 +12,9 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ReadOnlyGuard } from "@/components/shared/auth/can"
+import { useCanMutate } from "@/components/shared/auth/access-context"
+import { ConfirmDialog } from "@/components/shared/forms/confirm-dialog"
+import { showArtifactDelete } from "@/components/vendor/prospective/dividend/artifact-delete"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -34,6 +37,7 @@ import {
   Timer,
   TrendingDown,
   TrendingUp,
+  Trash2,
   Upload,
 } from "lucide-react"
 import { formatCurrency, formatCompactCurrency } from "@/lib/formatting"
@@ -65,6 +69,8 @@ import {
 import {
   usePayorVolumeDatasets,
   useProformaStatements,
+  useDeletePayorVolumeDataset,
+  useDeleteProformaStatement,
   useMedicareRateSets,
   useMedicareRateOverrides,
 } from "@/hooks/use-dividend"
@@ -125,13 +131,30 @@ export function DividendImpactSection({
   const [medicareRateOverride, setMedicareRateOverride] = useState<
     number | null
   >(null)
-  const [facilityKeySel, setFacilityKeySel] = useState<string>("")
+  const [datasetSel, setDatasetSel] = useState<{
+    facilityKey: string
+    vendorDivisionId: string | null
+  } | null>(null)
   const [uploadOpen, setUploadOpen] = useState(false)
   const [proformaUploadOpen, setProformaUploadOpen] = useState(false)
   const [ratesUploadOpen, setRatesUploadOpen] = useState(false)
   const [rateSetId, setRateSetId] = useState<string>("")
   const [proformaSource, setProformaSource] = useState<string | null>(null)
+  const [proformaRef, setProformaRef] = useState<{
+    id: string
+    vendorDivisionId: string | null
+    canDelete: boolean
+  } | null>(null)
   const [currentProposalId, setCurrentProposalId] = useState<string | null>(null)
+  const [currentProposalDivisionId, setCurrentProposalDivisionId] = useState<
+    string | null
+  >(null)
+  const [pendingDelete, setPendingDelete] = useState<
+    { kind: "dataset" | "statement"; id: string; label: string } | null
+  >(null)
+  const canMutate = useCanMutate()
+  const deleteDataset = useDeletePayorVolumeDataset()
+  const deleteStatement = useDeleteProformaStatement()
   const [currentProposalName, setCurrentProposalName] = useState<string | null>(
     null,
   )
@@ -146,8 +169,16 @@ export function DividendImpactSection({
   const activeRateSet = rateSets.find((s) => s.id === rateSetId)
 
   const activeDataset =
-    facilityOptions.find((d) => d.facilityKey === facilityKeySel) ??
-    facilityOptions[0]
+    (datasetSel
+      ? (facilityOptions.find(
+          (d) =>
+            d.facilityKey === datasetSel.facilityKey &&
+            (d.vendorDivisionId ?? null) === datasetSel.vendorDivisionId,
+        ) ?? facilityOptions.find((d) => d.facilityKey === datasetSel.facilityKey))
+      : undefined) ?? facilityOptions[0]
+  const showDatasetDivisions = facilityOptions.some(
+    (d) => (d.vendorDivisionId ?? null) !== null,
+  )
   const payorGroups = useMemo<PayorProcedureGroup[]>(
     () => activeDataset?.groups ?? [],
     [activeDataset],
@@ -286,23 +317,35 @@ export function DividendImpactSection({
   }
 
   const applyProforma = (statement: {
+    id: string
+    vendorDivisionId: string | null
+    canDelete: boolean
     facilityKey: string
     lineItems: ProformaLineItems
     facilityLabel: string
   }) => {
     setLineItems(statement.lineItems)
     setProformaSource(statement.facilityLabel)
+    setProformaRef({
+      id: statement.id,
+      vendorDivisionId: statement.vendorDivisionId,
+      canDelete: statement.canDelete,
+    })
   }
 
-  const applyFacility = (key: string) => {
-    setFacilityKeySel(key)
+  const applyFacility = (key: string, vendorDivisionId: string | null) => {
+    setDatasetSel({ facilityKey: key, vendorDivisionId })
     clearPayorGroups()
-    const statement = proformaStatements.find((s) => s.facilityKey === key)
+    const statement =
+      proformaStatements.find(
+        (s) => s.facilityKey === key && s.vendorDivisionId === vendorDivisionId,
+      ) ?? proformaStatements.find((s) => s.facilityKey === key)
     if (statement) {
       applyProforma(statement)
     } else if (proformaSource !== null) {
       setLineItems(DEFAULT_PROFORMA_LINE_ITEMS)
       setProformaSource(null)
+      setProformaRef(null)
       toast.info(
         "No P&L on file for this facility — reset to the example statement. Upload the facility's P&L or enter it below.",
       )
@@ -311,7 +354,11 @@ export function DividendImpactSection({
 
   const loadProposal = (p: SavedDividendProposal) => {
     const dataset = p.facilityKey
-      ? facilityOptions.find((d) => d.facilityKey === p.facilityKey)
+      ? (facilityOptions.find(
+          (d) =>
+            d.facilityKey === p.facilityKey &&
+            (d.vendorDivisionId ?? null) === p.vendorDivisionId,
+        ) ?? facilityOptions.find((d) => d.facilityKey === p.facilityKey))
       : undefined
     if (!dataset && p.payload.payorGroupNames.length > 0) {
       toast.warning(
@@ -355,13 +402,19 @@ export function DividendImpactSection({
 
     setLineItems(p.payload.lineItems)
     setProformaSource(null)
+    setProformaRef(null)
     setPurchase(p.payload.purchase)
-    setFacilityKeySel(dataset?.facilityKey ?? "")
+    setDatasetSel(
+      dataset
+        ? { facilityKey: dataset.facilityKey, vendorDivisionId: dataset.vendorDivisionId ?? null }
+        : null,
+    )
     setPayorGroupNames(kept)
     setQuarterEdits(edits)
     setPercentOfMedicare(p.payload.percentOfMedicare)
     setMedicareRateOverride(p.payload.medicareRateOverride)
     setCurrentProposalId(p.id)
+    setCurrentProposalDivisionId(p.vendorDivisionId)
     setCurrentProposalName(p.name)
   }
 
@@ -391,7 +444,17 @@ export function DividendImpactSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openProposalId, readyToLoad])
 
+  const payorDatasetUsed = payorGroupNames.length > 0 ? activeDataset : undefined
   const snapshot: DividendProposalSnapshot = {
+    proformaStatementId: proformaRef?.id ?? null,
+    payorVolumeDatasetId: payorDatasetUsed?.id ?? null,
+    copiedFromProposalId: currentProposalId,
+    sourceDivisionId:
+      currentProposalDivisionId ??
+      proformaRef?.vendorDivisionId ??
+      payorDatasetUsed?.vendorDivisionId ??
+      null,
+    lockedDivisionId: currentProposalId ? currentProposalDivisionId : null,
     facilityKey: activeDataset?.facilityKey ?? null,
     facilityLabel: activeDataset?.facilityLabel ?? "Unspecified facility",
     payload: {
@@ -469,11 +532,13 @@ export function DividendImpactSection({
           onLoad={loadProposal}
           onSaved={(p) => {
             setCurrentProposalId(p.id)
+            setCurrentProposalDivisionId(p.vendorDivisionId)
             setCurrentProposalName(p.name)
           }}
           onDeleted={(id) => {
             if (id === currentProposalId) {
               setCurrentProposalId(null)
+              setCurrentProposalDivisionId(null)
               setCurrentProposalName(null)
             }
           }}
@@ -508,8 +573,13 @@ export function DividendImpactSection({
             </Label>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <Select
-                value={activeDataset?.facilityKey ?? ""}
-                onValueChange={applyFacility}
+                value={activeDataset?.id ?? ""}
+                onValueChange={(id) => {
+                  const dataset = facilityOptions.find((d) => d.id === id)
+                  if (dataset) {
+                    applyFacility(dataset.facilityKey, dataset.vendorDivisionId ?? null)
+                  }
+                }}
                 disabled={facilityOptions.length === 0}
               >
                 <SelectTrigger className="sm:max-w-md">
@@ -523,9 +593,10 @@ export function DividendImpactSection({
                 </SelectTrigger>
                 <SelectContent>
                   {facilityOptions.map((d) => (
-                    <SelectItem key={d.facilityKey} value={d.facilityKey}>
+                    <SelectItem key={d.id} value={d.id}>
                       {d.facilityLabel}
                       {d.connected ? " · connected" : " · unconnected"}
+                      {showDatasetDivisions && d.divisionLabel ? ` · ${d.divisionLabel}` : ""}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -541,6 +612,23 @@ export function DividendImpactSection({
                   Upload payor data
                 </Button>
               </ReadOnlyGuard>
+              {activeDataset && showArtifactDelete(canMutate, activeDataset) ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="gap-2 text-muted-foreground hover:text-red-600"
+                  onClick={() =>
+                    setPendingDelete({
+                      kind: "dataset",
+                      id: activeDataset.id,
+                      label: activeDataset.facilityLabel,
+                    })
+                  }
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Delete dataset
+                </Button>
+              ) : null}
             </div>
             <span className="text-[11px] text-muted-foreground">
               {activeDataset
@@ -1196,9 +1284,27 @@ export function DividendImpactSection({
               onClick={() => {
                 setLineItems(DEFAULT_PROFORMA_LINE_ITEMS)
                 setProformaSource(null)
+                setProformaRef(null)
               }}
             >
               Reset to example
+            </Button>
+          ) : null}
+          {proformaRef && showArtifactDelete(canMutate, proformaRef) ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="gap-2 text-muted-foreground hover:text-red-600"
+              onClick={() =>
+                setPendingDelete({
+                  kind: "statement",
+                  id: proformaRef.id,
+                  label: proformaSource ?? "this facility",
+                })
+              }
+            >
+              <Trash2 className="h-4 w-4" />
+              Delete P&amp;L
             </Button>
           ) : null}
           <ReadOnlyGuard title="Read-only access can't upload data">
@@ -1226,7 +1332,7 @@ export function DividendImpactSection({
         open={uploadOpen}
         onOpenChange={setUploadOpen}
         facilities={facilities}
-        onSaved={(key) => applyFacility(key)}
+        onSaved={(key, vendorDivisionId) => applyFacility(key, vendorDivisionId)}
       />
 
       <ProformaUploadDialog
@@ -1234,6 +1340,42 @@ export function DividendImpactSection({
         onOpenChange={setProformaUploadOpen}
         facilities={facilities}
         onImported={(r) => applyProforma(r)}
+      />
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null)
+        }}
+        title={
+          pendingDelete?.kind === "statement"
+            ? "Delete this P&L statement?"
+            : "Delete this payor volume dataset?"
+        }
+        description={`The uploaded ${
+          pendingDelete?.kind === "statement" ? "P&L statement" : "payor volume data"
+        } for ${pendingDelete?.label ?? ""} is removed for everyone who can see it. Saved proposals keep their own figures.`}
+        variant="destructive"
+        isLoading={deleteDataset.isPending || deleteStatement.isPending}
+        onConfirm={() => {
+          if (!pendingDelete) return
+          const target = pendingDelete
+          const done = {
+            onSuccess: () => {
+              if (target.kind === "statement") {
+                setLineItems(DEFAULT_PROFORMA_LINE_ITEMS)
+                setProformaSource(null)
+                setProformaRef(null)
+              } else {
+                setDatasetSel(null)
+                clearPayorGroups()
+              }
+              setPendingDelete(null)
+            },
+          }
+          if (target.kind === "statement") deleteStatement.mutate(target.id, done)
+          else deleteDataset.mutate(target.id, done)
+        }}
       />
 
       <MedicareRatesUploadDialog

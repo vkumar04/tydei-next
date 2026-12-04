@@ -46,7 +46,10 @@ beforeEach(() => {
   notificationCreateManyMock.mockResolvedValue({ count: 1 })
   vendorFindUniqueMock.mockResolvedValue({
     organization: {
-      members: [{ user: { id: "vendor-user-1", email: "vu@example.com" } }],
+      metadata: null,
+      members: [
+        { userId: "vendor-user-1", accessTier: "super", user: { email: "vu@example.com" } },
+      ],
     },
   })
 })
@@ -83,6 +86,7 @@ describe("notifyVendorOfPendingDecision — Iter3-B1", () => {
     pendingFindUniqueOrThrowMock.mockResolvedValue({
       vendorId: "vendor-real",
       facilityId: "fac-owner",
+      vendorDivisionId: null,
     })
 
     await notifyVendorOfPendingDecision({
@@ -107,6 +111,7 @@ describe("notifyVendorOfPendingDecision — Iter3-B1", () => {
     pendingFindUniqueOrThrowMock.mockResolvedValue({
       vendorId: "vendor-from-row",
       facilityId: "fac-owner",
+      vendorDivisionId: null,
     })
 
     await notifyVendorOfPendingDecision({

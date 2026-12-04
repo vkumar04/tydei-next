@@ -221,7 +221,7 @@ describe("setVendorDivisions keeps division ids stable", () => {
     m.vendorDivisions[1].contracts = 3
     await expect(
       setVendorDivisions([{ id: "d-recon", name: "Recon", code: "RECON" }]),
-    ).rejects.toThrow(/still has contracts assigned: "Instruments" \(3 contract\(s\)\)/)
+    ).rejects.toThrow(/still has contracts or prospective data assigned: "Instruments" \(3 contract\(s\)\)/)
     expect(m.txDeleteMany).not.toHaveBeenCalled()
   })
 
