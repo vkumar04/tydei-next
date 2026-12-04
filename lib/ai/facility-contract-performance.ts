@@ -13,6 +13,10 @@ import {
   openPeriodTermState,
 } from "@/lib/contracts/open-period-projection"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
+import {
+  noPayableStepReasonForShare,
+  opportunityStepKind,
+} from "@/lib/rebate-optimizer/what-if"
 
 export interface FacilityAiOpenPeriodTerm {
   termId: string
@@ -27,6 +31,7 @@ export interface FacilityAiOpenPeriodTerm {
   nextTierSpendMin: number | null
   spendToNextTier: number | null
   additionalRebateAtNextTier: number | null
+  noPayableStepReason: string | null
 }
 
 export interface FacilityAiContractPerformance {
@@ -86,6 +91,10 @@ export async function loadFacilityAiContractPerformance(
     const state = projection ? openPeriodTermState(projection, term.id) : null
     if (!state) continue
     const step = hasSpendDollarTierLadder(term) ? openPeriodStepForTerm(term, state) : null
+    const kind = step
+      ? opportunityStepKind({ spendGap: step.spendGap, projectedAdditionalRebate: step.additional })
+      : null
+    const next = kind === "payable_step" ? step : null
     openPeriods.push({
       termId: term.id,
       termName: term.termName,
@@ -95,10 +104,12 @@ export async function loadFacilityAiContractPerformance(
       tierSpend: state.tierSpend,
       currentTier: state.tierAchieved,
       projectedRebate: state.projected,
-      nextTierNumber: step?.nextTier?.tierNumber ?? null,
-      nextTierSpendMin: step?.nextTier ? Number(step.nextTier.spendMin) : null,
-      spendToNextTier: step?.nextTier ? step.spendGap : null,
-      additionalRebateAtNextTier: step?.nextTier ? step.additional : null,
+      nextTierNumber: next?.nextTier?.tierNumber ?? null,
+      nextTierSpendMin: next?.nextTier ? Number(next.nextTier.spendMin) : null,
+      spendToNextTier: next?.nextTier ? next.spendGap : null,
+      additionalRebateAtNextTier: next?.nextTier ? next.additional : null,
+      noPayableStepReason:
+        kind === "no_payable_step" ? noPayableStepReasonForShare(state.share) : null,
     })
   }
 

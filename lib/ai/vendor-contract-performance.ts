@@ -26,7 +26,7 @@ export interface VendorAiOpenPeriod {
   noPayableStepReason: string | null
   tierDipNote: string | null
   monthsToNextTier: number | null
-  reachableThisPeriod: boolean
+  reachableThisPeriod: boolean | null
   reachJudgeable: boolean
 }
 
@@ -118,8 +118,8 @@ export async function loadVendorAiContractPerformance(
             progress.dip && progress.nextTierNumber != null && progress.nextTierThreshold != null
               ? tierDipNote(progress.dip, progress.nextTierNumber, progress.nextTierThreshold)
               : null,
-          monthsToNextTier: hasNext ? progress.monthsToNextTier : null,
-          reachableThisPeriod: progress.reachableThisPeriod,
+          monthsToNextTier: hasNext && progress.reachJudgeable ? progress.monthsToNextTier : null,
+          reachableThisPeriod: hasNext && progress.reachJudgeable ? progress.reachableThisPeriod : null,
           reachJudgeable: progress.reachJudgeable,
         }
       : null,

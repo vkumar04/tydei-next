@@ -300,6 +300,60 @@ describe("buildVendorChatTools — cross-tenant scope", () => {
     expect(projectionMock).toHaveBeenCalledWith(expect.objectContaining({ id: "c-ladder" }), null, NOW)
   })
 
+  it("getRebateProjection: a period that opened on day 4 with $0 spend reports reach as not judgeable", async () => {
+    const day4 = new Date(Date.UTC(YEAR, 0, 4, 12))
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(day4)
+    pr.contract.findFirst.mockResolvedValue(ladderContract())
+    projectionMock.mockResolvedValue(ladderProjection(0))
+
+    const result = (await callTool(tools.getRebateProjection, {
+      contractId: "c-ladder",
+    })) as Record<string, unknown>
+
+    expect(result.spendToNextTier).toBe(1_000_000)
+    expect(result.nextTierNumber).toBe(1)
+    expect(result.reachJudgeable).toBe(false)
+    expect(result.reachableThisPeriod).toBeNull()
+    expect(result.monthsToNextTier).toBeNull()
+
+    const perf = (await callTool(tools.getContractPerformance, {
+      contractId: "c-ladder",
+    })) as { openPeriod: Record<string, unknown> }
+    expect(perf.openPeriod.reachJudgeable).toBe(false)
+    expect(perf.openPeriod.reachableThisPeriod).toBeNull()
+    expect(perf.openPeriod.monthsToNextTier).toBeNull()
+  })
+
+  it("a failing load returns a fixed error to the model and logs the tool, vendor and contract", async () => {
+    const err = new Error("connection to db.internal:5432 refused for vendor-medtronic")
+    pr.contract.findFirst.mockRejectedValue(err)
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+
+    for (const name of ["getRebateProjection", "getContractPerformance"] as const) {
+      const result = await callTool(tools[name], { contractId: "c-ladder" })
+      expect(result).toEqual({
+        error: `${name} could not load this data. Try again, or open the page in the app.`,
+      })
+      expect(JSON.stringify(result)).not.toContain("db.internal")
+      expect(errorSpy).toHaveBeenCalledWith(`[ai-tool:${name}]`, err, {
+        vendorId: "vendor-stryker",
+        contractId: "c-ladder",
+      })
+    }
+
+    pr.contract.count.mockRejectedValue(err)
+    const share = await callTool(tools.getMarketShareAnalysis, { facilityId: "lighthouse-id" })
+    expect(share).toEqual({
+      error: "getMarketShareAnalysis could not load this data. Try again, or open the page in the app.",
+    })
+    expect(errorSpy).toHaveBeenCalledWith("[ai-tool:getMarketShareAnalysis]", err, {
+      vendorId: "vendor-stryker",
+      contractId: null,
+    })
+    errorSpy.mockRestore()
+  })
+
   it("getRebateProjection: a step that adds no payable rebate reports no next tier", async () => {
     vi.useFakeTimers({ toFake: ["Date"] })
     vi.setSystemTime(NOW)
@@ -618,6 +672,76 @@ describe("buildFacilityChatTools — cross-tenant scope", () => {
       error: "startDate must be on or before endDate",
     })
     expect(pr.contract.findMany).not.toHaveBeenCalled()
+  })
+
+  it("getContractPerformance and getRebateProjection never present a step that pays nothing as a next tier", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(NOW)
+    pr.contract.findFirst.mockResolvedValue(ladderContract())
+    projectionMock.mockResolvedValue(ladderProjection(400_000, 0))
+
+    const perf = (await callTool(tools.getContractPerformance, { contractId: "c-ladder" })) as {
+      openPeriods: Record<string, unknown>[]
+    }
+    expect(perf.openPeriods).toHaveLength(1)
+    expect(perf.openPeriods[0]).toMatchObject({
+      nextTierNumber: null,
+      nextTierSpendMin: null,
+      spendToNextTier: null,
+      additionalRebateAtNextTier: null,
+    })
+    expect(typeof perf.openPeriods[0]!.noPayableStepReason).toBe("string")
+
+    const proj = (await callTool(tools.getRebateProjection, { contractId: "c-ladder" })) as Record<string, unknown>
+    expect(proj.nextTierNumber).toBeNull()
+    expect(proj.spendToNextTier).toBeNull()
+    expect(typeof proj.noPayableStepReason).toBe("string")
+  })
+
+  it("getContractPerformance still reports a next tier that adds payable rebate", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(NOW)
+    pr.contract.findFirst.mockResolvedValue(ladderContract())
+    projectionMock.mockResolvedValue(ladderProjection(400_000))
+
+    const perf = (await callTool(tools.getContractPerformance, { contractId: "c-ladder" })) as {
+      openPeriods: Record<string, unknown>[]
+    }
+    expect(perf.openPeriods[0]).toMatchObject({
+      nextTierNumber: 1,
+      spendToNextTier: 600_000,
+      noPayableStepReason: null,
+    })
+  })
+
+  it("a failing load returns a fixed error to the model and logs the tool and facility", async () => {
+    const err = new Error("relation \"cog_record\" does not exist at 10.0.0.4")
+    pr.contract.findMany.mockRejectedValue(err)
+    pr.contract.findFirst.mockRejectedValue(err)
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+
+    for (const [name, args] of [
+      ["getSpendAnalysis", { startDate: "2026-01-01", endDate: "2026-06-30" }],
+      ["getOptimizationSuggestions", {}],
+      ["getContractPerformance", { contractId: "c-ladder" }],
+      ["getRebateProjection", { contractId: "c-ladder" }],
+    ] as const) {
+      const result = await callTool(tools[name], args)
+      expect(result).toEqual({
+        error: `${name} could not load this data. Try again, or open the page in the app.`,
+      })
+      expect(JSON.stringify(result)).not.toContain("10.0.0.4")
+      expect(errorSpy).toHaveBeenCalledWith(
+        `[ai-tool:${name}]`,
+        err,
+        expect.objectContaining({ facilityId: "lighthouse-surgical" }),
+      )
+    }
+    expect(errorSpy).toHaveBeenCalledWith("[ai-tool:getRebateProjection]", err, {
+      facilityId: "lighthouse-surgical",
+      contractId: "c-ladder",
+    })
+    errorSpy.mockRestore()
   })
 
   it("getSurgeonPerformance: scopes by ctx.facilityId, not by any input facilityId", async () => {

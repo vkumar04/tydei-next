@@ -22,7 +22,33 @@ export type VendorChatToolContext = {
 }
 export type FacilityChatToolContext = { facilityId: string; userId: string }
 
+type ToolLogScope = { facilityId: string } | { vendorId: string }
+
+export function toolLoadFailure(name: string): { error: string } {
+  return { error: `${name} could not load this data. Try again, or open the page in the app.` }
+}
+
+function guardToolExecute<I, O>(
+  name: string,
+  scope: ToolLogScope,
+  run: (input: I) => Promise<O>,
+): (input: I) => Promise<O | { error: string }> {
+  return async (input) => {
+    try {
+      return await run(input)
+    } catch (err) {
+      const contractId =
+        input && typeof input === "object" && "contractId" in input && typeof input.contractId === "string"
+          ? input.contractId
+          : null
+      console.error(`[ai-tool:${name}]`, err, { ...scope, contractId })
+      return toolLoadFailure(name)
+    }
+  }
+}
+
 export function buildVendorChatTools(ctx: VendorChatToolContext) {
+  const vendorScope = { vendorId: ctx.vendorId }
   return {
     getContractPerformance: tool({
       description:
@@ -30,7 +56,7 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
       inputSchema: z.object({
         contractId: z.string().describe("The contract ID to analyze"),
       }),
-      execute: async ({ contractId }) => {
+      execute: guardToolExecute("getContractPerformance", vendorScope, async ({ contractId }) => {
         const performance = await loadVendorAiContractPerformance(
           contractId,
           ctx.vendorId,
@@ -38,18 +64,18 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
         )
         if (!performance) return { error: "Contract not found" }
         return performance
-      },
+      }),
     }),
 
     getMarketShareAnalysis: tool({
       description:
-        "Get your in-force contracts' matched spend year to date by category at a facility you have a relationship with. This is contract spend, not market share: market share on the vendor portal means share in your categories (your sales over all vendors' spend in the categories you sell, at the facilities you sell to), shown on the Market Share page.",
+        "Get the matched spend year to date, in dollars, on your in-force contracts anchored at a facility you have a relationship with, by contract and category. Each contract's spend is counted across every facility that participates in it, not only the one you name. This is contract spend, not market share: market share on the vendor portal means share in your categories (your sales over all vendors' spend in the categories you sell, at the facilities you sell to), shown on the Market Share page.",
       inputSchema: z.object({
         facilityId: z
           .string()
           .describe("The facility ID where you have an existing contract"),
       }),
-      execute: async ({ facilityId }) => {
+      execute: guardToolExecute("getMarketShareAnalysis", vendorScope, async ({ facilityId }) => {
         const hasRel = await prisma.contract.count({
           where: {
             AND: [contractsOwnedByVendor(ctx.vendorId, ctx.divisionIds), { facilityId }],
@@ -91,7 +117,7 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
           totalSpend: categories.reduce((sum, c) => sum + c.spend, 0),
           categories,
         }
-      },
+      }),
     }),
 
     getRebateProjection: tool({
@@ -100,7 +126,7 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
       inputSchema: z.object({
         contractId: z.string().describe("The contract ID"),
       }),
-      execute: async ({ contractId }) => {
+      execute: guardToolExecute("getRebateProjection", vendorScope, async ({ contractId }) => {
         const performance = await loadVendorAiContractPerformance(
           contractId,
           ctx.vendorId,
@@ -136,16 +162,17 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
           tierDipNote: open.tierDipNote,
           monthsToNextTier: open.monthsToNextTier,
           reachableThisPeriod: open.reachableThisPeriod,
+          reachJudgeable: open.reachJudgeable,
           rebateEarned: performance.rebateEarned,
         }
-      },
+      }),
     }),
 
     getAlertsSummary: tool({
       description:
         "Get a summary of active alerts for your vendor's contracts",
       inputSchema: z.object({}),
-      execute: async () => {
+      execute: guardToolExecute("getAlertsSummary", vendorScope, async () => {
         const alerts = await prisma.alert.findMany({
           where: {
             AND: [...vendorAlertScope(ctx.vendorId, ctx.divisionIds), { status: "new_alert" }],
@@ -179,7 +206,7 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
             createdAt: a.createdAt.toISOString(),
           })),
         }
-      },
+      }),
     }),
 
     calculateProspectiveRebate: prospectiveRebateTool(),
@@ -187,18 +214,19 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
 }
 
 export function buildFacilityChatTools(ctx: FacilityChatToolContext) {
+  const facilityScope = { facilityId: ctx.facilityId }
   return {
     getContractPerformance: tool({
       description:
-        "Get a contract's earned, collected and outstanding rebates (from the rebate ledger) and the projected rebate for its open evaluation period, for a contract at your facility",
+        "Get one contract's earned, collected and outstanding rebates from the rebate ledger, across the whole contract (every participating facility), and the projected rebate and next payable tier for its open evaluation period, for a contract at your facility",
       inputSchema: z.object({
         contractId: z.string().describe("The contract ID to analyze"),
       }),
-      execute: async ({ contractId }) => {
+      execute: guardToolExecute("getContractPerformance", facilityScope, async ({ contractId }) => {
         const performance = await loadFacilityAiContractPerformance(contractId, ctx.facilityId)
         if (!performance) return { error: "Contract not found" }
         return performance
-      },
+      }),
     }),
 
     getSpendAnalysis: tool({
@@ -208,24 +236,24 @@ export function buildFacilityChatTools(ctx: FacilityChatToolContext) {
         startDate: z.string().describe("Start date YYYY-MM-DD"),
         endDate: z.string().describe("End date YYYY-MM-DD"),
       }),
-      execute: async ({ startDate, endDate }) =>
-        loadFacilityAiSpendAnalysis(ctx.facilityId, startDate, endDate),
+      execute: guardToolExecute("getSpendAnalysis", facilityScope, async ({ startDate, endDate }) =>
+        loadFacilityAiSpendAnalysis(ctx.facilityId, startDate, endDate)),
     }),
 
     getRebateTotals: tool({
       description:
-        "Get your facility's total rebates across all contracts, year to date and lifetime: earned, collected on those earned rebates, outstanding and cash received, from the rebate ledger (the dashboard's figures), with the top contracts and their contract IDs",
+        "Get your facility's total rebates across all contracts, year to date and lifetime: earned, collected on those earned rebates, outstanding and cash received, from the rebate ledger (the dashboard's figures). Counts only rebates recorded for your facility, so a shared contract's figures here can be lower than getContractPerformance, which covers the whole contract. Includes the top contracts and their contract IDs",
       inputSchema: z.object({}),
-      execute: async () => loadFacilityAiRebateTotals(ctx.facilityId),
+      execute: guardToolExecute("getRebateTotals", facilityScope, async () => loadFacilityAiRebateTotals(ctx.facilityId)),
     }),
 
     getRebateProjection: tool({
       description:
-        "Get the projected rebate for a contract's open evaluation period, its current tier and the spend to the next tier (must be a contract at your facility)",
+        "Get the projected rebate for a contract's open evaluation period, its current tier and the spend to the next tier that adds payable rebate (must be a contract at your facility)",
       inputSchema: z.object({
         contractId: z.string().describe("The contract ID"),
       }),
-      execute: async ({ contractId }) => {
+      execute: guardToolExecute("getRebateProjection", facilityScope, async ({ contractId }) => {
         const performance = await loadFacilityAiContractPerformance(contractId, ctx.facilityId)
         if (!performance) return { error: "Contract not found" }
         const lead =
@@ -257,10 +285,11 @@ export function buildFacilityChatTools(ctx: FacilityChatToolContext) {
           nextTierSpendMin: lead.nextTierSpendMin,
           spendToNextTier: lead.spendToNextTier,
           additionalRebateAtNextTier: lead.additionalRebateAtNextTier,
+          noPayableStepReason: lead.noPayableStepReason,
           rebateEarned: performance.rebateEarned,
           terms: performance.openPeriods,
         }
-      },
+      }),
     }),
 
     getSurgeonPerformance: tool({
@@ -272,7 +301,7 @@ export function buildFacilityChatTools(ctx: FacilityChatToolContext) {
           .nullable()
           .describe("Optional surgeon name to scope to one surgeon"),
       }),
-      execute: async ({ surgeonName }) => {
+      execute: guardToolExecute("getSurgeonPerformance", facilityScope, async ({ surgeonName }) => {
         const rows = await prisma.surgeonUsage.findMany({
           where: {
             facilityId: ctx.facilityId,
@@ -314,14 +343,14 @@ export function buildFacilityChatTools(ctx: FacilityChatToolContext) {
             compliance: Number(r.complianceRate),
           })),
         }
-      },
+      }),
     }),
 
     getAlertsSummary: tool({
       description:
         "Get a summary of active alerts for your facility, including a breakdown by type and severity",
       inputSchema: z.object({}),
-      execute: async () => {
+      execute: guardToolExecute("getAlertsSummary", facilityScope, async () => {
         const alerts = await prisma.alert.findMany({
           where: {
             OR: [
@@ -360,14 +389,14 @@ export function buildFacilityChatTools(ctx: FacilityChatToolContext) {
             createdAt: a.createdAt.toISOString(),
           })),
         }
-      },
+      }),
     }),
 
     getOptimizationSuggestions: tool({
       description:
         "Get rebate optimization suggestions for your facility from the rebate optimizer: for each in-force contract term, the open period's matched spend so far, the spend to the next tier that adds payable rebate and the additional rebate it would add, with contract IDs",
       inputSchema: z.object({}),
-      execute: async () => loadFacilityAiOptimizationSuggestions(ctx.facilityId),
+      execute: guardToolExecute("getOptimizationSuggestions", facilityScope, async () => loadFacilityAiOptimizationSuggestions(ctx.facilityId)),
     }),
 
     calculateProspectiveRebate: prospectiveRebateTool(),
