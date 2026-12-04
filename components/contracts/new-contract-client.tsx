@@ -24,7 +24,7 @@ import {
   type CategoryOption,
 } from "@/lib/actions/categories"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
-import { computePricingVsCOG } from "@/lib/actions/cog-records"
+import { listPriceSumHint, sumListPrices } from "@/lib/contracts/list-price-sum"
 import { deriveContractTotalFromCOG } from "@/lib/actions/contracts/derive-from-cog"
 import { useAutoFillWhenPristine } from "@/hooks/use-auto-fill-when-pristine"
 import { queryKeys } from "@/lib/query-keys"
@@ -324,23 +324,6 @@ export function NewContractClient({
         const merged = Array.from(new Set([...existing, ...matchedIds]))
         form.setValue("categoryIds", merged)
         form.setValue("productCategoryId", merged[0])
-      }
-    }
-
-    const vendorId = form.getValues("vendorId")
-    if (vendorId && (!form.getValues("totalValue") || form.getValues("totalValue") === 0)) {
-      try {
-        const cogTotal = await computePricingVsCOG(vendorId, items)
-        if (cogTotal > 0) {
-          form.setValue("totalValue", roundToCents(cogTotal))
-          const eff = form.getValues("effectiveDate")
-          const exp = form.getValues("expirationDate")
-          if (eff && exp) {
-            const years = computeContractYears(eff, exp)
-            form.setValue("annualValue", roundToCents(cogTotal / years))
-          }
-        }
-      } catch {
       }
     }
 
@@ -984,6 +967,7 @@ export function NewContractClient({
           form={form}
           vendors={vendors}
           categories={liveCategories}
+          listPriceHint={listPriceSumHint(sumListPrices(pricingItems))}
           onCreateCategory={async (name) => {
             const res = await createCategory({ name })
             if (!res.ok) throw new Error(res.error)

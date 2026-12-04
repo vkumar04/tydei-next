@@ -4,6 +4,7 @@ import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
 import { formatCurrency, formatPercent } from "@/lib/formatting"
 import type { CaseComplianceWithNumber } from "@/lib/actions/case-costing/compliance"
+import { complianceBadgeVariant } from "@/lib/case-costing/compliance"
 
 export const complianceColumns: ColumnDef<CaseComplianceWithNumber>[] = [
   {
@@ -76,7 +77,7 @@ export const complianceColumns: ColumnDef<CaseComplianceWithNumber>[] = [
       return (
         <Badge
           variant={
-            pct >= 80 ? "default" : pct >= 50 ? "secondary" : "destructive"
+            complianceBadgeVariant(pct)
           }
         >
           {formatPercent(pct, 0)}

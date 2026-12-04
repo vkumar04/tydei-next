@@ -1,6 +1,5 @@
 import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
-import { computeRunningCapitalBalances } from "@/lib/reports/running-capital-balance"
 import {
   addFooter,
   addHeader,
@@ -18,11 +17,8 @@ interface ReportPerfPeriod {
   periodStart: string
   periodEnd: string
   totalSpend: number
-  totalVolume: number
   rebateEarned: number
   rebateCollected: number
-  paymentExpected: number
-  paymentActual: number
   tierAchieved: number | null
 }
 
@@ -39,7 +35,6 @@ interface ReportPerfContract {
   rebateEarnedCanonical: number
   rebateCollectedCanonical: number
   marginCanonical: number
-  capitalRemainingBalance?: number | null
   periods: ReportPerfPeriod[]
 }
 
@@ -63,40 +58,19 @@ function periodColumnsFor(
   type: ReportPerfType,
 ): { header: string; value: (p: ReportPerfPeriod) => string; align?: "right" }[] {
   const money = (n: number) => fmtCurrency(n)
-  switch (type) {
-    case "service":
-    case "capital":
-      return [
-        { header: "Payment Expected", value: (p) => money(p.paymentExpected), align: "right" },
-        { header: "Payment Actual", value: (p) => money(p.paymentActual), align: "right" },
-        {
-          header: "Variance",
-          value: (p) => money(p.paymentActual - p.paymentExpected),
-          align: "right",
-        },
-      ]
-    case "tie_in":
-      return [
-        { header: "Spend", value: (p) => money(p.totalSpend), align: "right" },
-        { header: "Volume", value: (p) => p.totalVolume.toLocaleString(), align: "right" },
-        { header: "Rebate Earned", value: (p) => money(p.rebateEarned), align: "right" },
-        { header: "Collected on Earned", value: (p) => money(p.rebateCollected), align: "right" },
-        { header: "Payment Actual", value: (p) => money(p.paymentActual), align: "right" },
-      ]
-    case "grouped":
-      return [
-        { header: "Spend", value: (p) => money(p.totalSpend), align: "right" },
-        { header: "Rebate Earned", value: (p) => money(p.rebateEarned), align: "right" },
-      ]
-    case "usage":
-    default:
-      return [
-        { header: "Spend", value: (p) => money(p.totalSpend), align: "right" },
-        { header: "Volume", value: (p) => p.totalVolume.toLocaleString(), align: "right" },
-        { header: "Rebate Earned", value: (p) => money(p.rebateEarned), align: "right" },
-        { header: "Collected on Earned", value: (p) => money(p.rebateCollected), align: "right" },
-      ]
+  const spend = { header: "Spend", value: (p: ReportPerfPeriod) => money(p.totalSpend), align: "right" as const }
+  const earned = {
+    header: "Rebate Earned",
+    value: (p: ReportPerfPeriod) => money(p.rebateEarned),
+    align: "right" as const,
   }
+  const collected = {
+    header: "Collected on Earned",
+    value: (p: ReportPerfPeriod) => money(p.rebateCollected),
+    align: "right" as const,
+  }
+  if (type === "grouped") return [spend, earned]
+  return [spend, earned, collected]
 }
 
 export function sumReportPeriods(periods: readonly ReportPerfPeriod[]) {
@@ -104,11 +78,8 @@ export function sumReportPeriods(periods: readonly ReportPerfPeriod[]) {
     periods.reduce((s, p) => s + pick(p), 0)
   return {
     totalSpend: sum((p) => p.totalSpend),
-    totalVolume: sum((p) => p.totalVolume),
     rebateEarned: sum((p) => p.rebateEarned),
     rebateCollected: sum((p) => p.rebateCollected),
-    paymentExpected: sum((p) => p.paymentExpected),
-    paymentActual: sum((p) => p.paymentActual),
   }
 }
 
@@ -118,12 +89,8 @@ function reportPeriodTotalsByHeader(
   const t = sumReportPeriods(periods)
   return {
     Spend: fmtCurrency(t.totalSpend),
-    Volume: t.totalVolume.toLocaleString(),
     "Rebate Earned": fmtCurrency(t.rebateEarned),
     "Collected on Earned": fmtCurrency(t.rebateCollected),
-    "Payment Expected": fmtCurrency(t.paymentExpected),
-    "Payment Actual": fmtCurrency(t.paymentActual),
-    Variance: fmtCurrency(t.paymentActual - t.paymentExpected),
   }
 }
 
@@ -188,34 +155,14 @@ export function generateReportPerformancePDF(
 
     y = getFinalY(doc, y) + 8
 
-    const isCapitalLike =
-      c.contractType === "tie_in" || c.contractType === "capital"
-    const balances =
-      isCapitalLike && c.capitalRemainingBalance != null
-        ? computeRunningCapitalBalances(c.periods, c.capitalRemainingBalance)
-        : null
-
-    const head = [
-      ["Period", ...cols.map((col) => col.header), ...(balances ? ["Balance"] : [])],
-    ]
-    const body = c.periods.map((p, i) => [
+    const head = [["Period", ...cols.map((col) => col.header)]]
+    const body = c.periods.map((p) => [
       `${fmtDate(p.periodStart)} - ${fmtDate(p.periodEnd)}`,
       ...cols.map((col) => col.value(p)),
-      ...(balances ? [fmtCurrency(balances[i])] : []),
     ])
 
     const totalsByHeader = reportPeriodTotalsByHeader(c.periods)
-    body.push([
-      "TOTAL",
-      ...cols.map((col) => totalsByHeader[col.header] ?? ""),
-      ...(balances
-        ? [
-            c.capitalRemainingBalance != null
-              ? fmtCurrency(c.capitalRemainingBalance)
-              : "",
-          ]
-        : []),
-    ])
+    body.push(["TOTAL", ...cols.map((col) => totalsByHeader[col.header] ?? "")])
 
     autoTable(doc, {
       startY: y,
@@ -227,7 +174,6 @@ export function generateReportPerformancePDF(
       columnStyles: cols.reduce<Record<number, { halign: "right" }>>(
         (acc, col, i) => {
           if (col.align === "right") acc[i + 1] = { halign: "right" }
-          if (balances) acc[cols.length + 1] = { halign: "right" }
           return acc
         },
         {},

@@ -19,6 +19,7 @@ export interface CaseCostingTabsProps {
   facilityId: string
   cases: {
     data: CaseRow[]
+    totalCount: number | null
     isLoading: boolean
     filters: GetCasesForFacilityFilters
     onFiltersChange: (next: GetCasesForFacilityFilters) => void

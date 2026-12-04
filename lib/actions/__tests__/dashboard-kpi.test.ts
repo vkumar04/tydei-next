@@ -128,6 +128,8 @@ describe("getDashboardKPISummary", () => {
     expect(result).toHaveProperty("totalRebatesEarnedYTD")
     expect(result).toHaveProperty("totalRebatesCollectedYTD")
     expect(result).toHaveProperty("rebateCollectionRateYTD")
+    expect(result).toHaveProperty("rebateCollectionRateLifetime")
+    expect(result).toHaveProperty("rebateYieldYTD")
     expect(result).toHaveProperty("totalRebatesEarnedLifetime")
     expect(result).toHaveProperty("totalRebatesCollectedLifetime")
     expect(result).toHaveProperty("activeContractsCount")

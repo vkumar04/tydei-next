@@ -13,11 +13,13 @@ import { Label } from "@/components/ui/label"
 export interface FinancialDetailsCardProps {
   contractTotal: string
   onContractTotalChange: (value: string) => void
+  listPriceHint?: string | null
 }
 
 export function FinancialDetailsCard({
   contractTotal,
   onContractTotalChange,
+  listPriceHint,
 }: FinancialDetailsCardProps) {
   return (
     <Card>
@@ -43,6 +45,11 @@ export function FinancialDetailsCard({
               placeholder="0.00"
             />
           </div>
+          {listPriceHint && (
+            <p className="text-xs text-muted-foreground" data-testid="list-price-sum-hint">
+              {listPriceHint}
+            </p>
+          )}
         </div>
       </CardContent>
     </Card>

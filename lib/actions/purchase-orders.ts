@@ -39,6 +39,7 @@ import {
   type POProductResult,
 } from "@/lib/purchase-orders/product-search"
 import { isRetiredVendorName } from "@/lib/vendors/retired-vendor"
+import { poTabCounts, purchaseOrderListWhere } from "@/lib/purchase-orders/list-where"
 
 const PRODUCT_SEARCH_LIMIT = 20
 
@@ -71,12 +72,7 @@ export async function getPurchaseOrders(input: POFilters) {
   const { facility } = await requireFacility()
   const filters = poFiltersSchema.parse(input)
 
-  const conditions: Prisma.PurchaseOrderWhereInput[] = [{ facilityId: facility.id }]
-
-  if (filters.vendorId) conditions.push({ vendorId: filters.vendorId })
-  if (filters.status) conditions.push({ status: filters.status })
-
-  const where: Prisma.PurchaseOrderWhereInput = { AND: conditions }
+  const where = purchaseOrderListWhere(facility.id, filters)
   const page = filters.page ?? 1
   const pageSize = filters.pageSize ?? 20
 
@@ -129,20 +125,17 @@ export async function getPOStats(_facilityId?: string) {
     cancelled: 0,
   }
   let allCount = 0
-  let listOnContractCount = 0
-  let listOffContractCount = 0
-  let onContractCount = 0
-  let offContractCount = 0
   for (const g of orderGroups) {
-    const count = g._count._all
-    statusCounts[g.status] += count
-    allCount += count
-    if (g.isOffContract) listOffContractCount += count
-    else listOnContractCount += count
-    if (g.status === "cancelled") continue
-    if (g.isOffContract) offContractCount += count
-    else onContractCount += count
+    statusCounts[g.status] += g._count._all
+    allCount += g._count._all
   }
+  const tabCounts = poTabCounts(
+    orderGroups.map((g) => ({
+      status: g.status,
+      isOffContract: g.isOffContract,
+      count: g._count._all,
+    })),
+  )
 
   let onContractSpend = 0
   let offContractSpend = 0
@@ -155,17 +148,16 @@ export async function getPOStats(_facilityId?: string) {
   }
 
   return serialize({
-    totalPOs: allCount - statusCounts.cancelled,
+    totalPOs: tabCounts.all,
     allCount,
     pendingApproval: statusCounts.pending,
     totalValue: onContractSpend + offContractSpend,
     totalItems,
     onContractSpend,
     offContractSpend,
-    onContractCount,
-    offContractCount,
-    listOnContractCount,
-    listOffContractCount,
+    onContractCount: tabCounts.onContract,
+    offContractCount: tabCounts.offContract,
+    tabCounts,
     statusCounts,
   })
 }

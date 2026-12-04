@@ -8,7 +8,10 @@ import {
   estimatedCoverageSuffix,
   formatPricedMarginPct,
   pricedCoverageLabel,
+  surgeonMarginShown,
+  surgeonMarginWithheldNote,
 } from "@/lib/case-costing/priced-margin"
+import { payorClassesSeenLabel } from "@/lib/case-costing/case-costing-labels"
 import {
   compactReimbursement,
   contractedMarginNote,
@@ -124,7 +127,12 @@ export const surgeonScorecardColumns: ColumnDef<Surgeon>[] = [
             {pricedCoverageLabel(s.pricedCaseCount, s.caseCount)}
             {estimatedCoverageSuffix(s.estimatedCaseCount)}
           </span>
-          {contractedMarginNote(s) && (
+          {surgeonMarginWithheldNote(s.pricedCaseCount) && (
+            <span className="text-xs text-muted-foreground">
+              {surgeonMarginWithheldNote(s.pricedCaseCount)}
+            </span>
+          )}
+          {surgeonMarginShown(s.pricedCaseCount) && contractedMarginNote(s) && (
             <span className="text-xs text-muted-foreground">{contractedMarginNote(s)}</span>
           )}
         </div>
@@ -139,7 +147,7 @@ export const surgeonScorecardColumns: ColumnDef<Surgeon>[] = [
       const s = row.original
       return s.totalPayors > 0 ? (
         <span className="text-xs text-muted-foreground">
-          {s.commercialOrPrivatePayors}/{s.totalPayors} commercial
+          {payorClassesSeenLabel(s.commercialOrPrivatePayors, s.totalPayors)}
         </span>
       ) : (
         <span className="text-xs text-muted-foreground">{UNKNOWN_PAYOR_LABEL} payor</span>

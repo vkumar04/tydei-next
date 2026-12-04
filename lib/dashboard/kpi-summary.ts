@@ -34,9 +34,12 @@ import {
   type RankedAlert,
 } from "@/lib/alerts/priority-ranker"
 import type { Prisma } from "@/lib/generated/prisma/client"
+import { loadFacilityRebateYield } from "@/lib/dashboard/rebate-yield"
+import type { EarnedRateBasis } from "@/lib/contracts/contract-matched-spend"
 
 export interface DashboardKPISummary extends DashboardKPIs {
   rebateSplit: DashboardRebateSplit
+  rebateYieldYTD: EarnedRateBasis
   spendProjection: SpendProjection
   alertSummary: AlertSummary
   topAlerts: RankedAlert[]
@@ -120,6 +123,7 @@ export async function loadDashboardKPISummary(
     rebateRows,
     alertRows,
     spendHistoryRows,
+    rebateYieldYTD,
   ] = await Promise.all([
     prisma.contract.findMany({
       where: facilityContractFilter,
@@ -185,6 +189,7 @@ export async function loadDashboardKPISummary(
       },
       select: { transactionDate: true, extendedPrice: true },
     }),
+    loadFacilityRebateYield(facilityId, ytdStart, referenceDate),
   ])
 
   const kpiContracts: KPIInputContract[] = contractRows.map((c) => ({
@@ -247,6 +252,7 @@ export async function loadDashboardKPISummary(
   return serialize({
     ...kpis,
     rebateSplit,
+    rebateYieldYTD,
     spendProjection,
     alertSummary,
     topAlerts,

@@ -43,10 +43,19 @@ export interface RenewalRiskVendorScope {
   divisionIds: string[] | undefined
 }
 
+export type RenewalRiskInputKey = keyof typeof RENEWAL_RISK_WEIGHTS
+
+export interface RenewalRiskInputWeight {
+  key: RenewalRiskInputKey
+  weight: number
+}
+
 export interface RenewalRiskResult {
   riskScore: number
   riskLevel: "low" | "medium" | "high"
+  inputs: RenewalRiskInputWeight[]
 }
+
 
 function clampPct(value: number): number {
   return Math.min(100, Math.max(0, value))
@@ -62,22 +71,35 @@ export function calculateRenewalRisk(input: RenewalRiskInput): RenewalRiskResult
         : input.daysRemaining < 90
           ? 50
           : 25
-  const weighted: Array<[number, number]> = [
-    [daysScore, w.daysToExpiration],
-    [Math.min(Math.abs(input.avgPriceVariancePct) * 10, 100), w.priceVariance],
-    [Math.min(input.openIssues * 10, 100), w.issues],
+  const weighted: Array<[RenewalRiskInputKey, number, number]> = [
+    ["daysToExpiration", daysScore, w.daysToExpiration],
   ]
   if (input.compliancePct !== undefined && Number.isFinite(input.compliancePct)) {
-    weighted.push([100 - clampPct(input.compliancePct), w.compliance])
+    weighted.push(["compliance", 100 - clampPct(input.compliancePct), w.compliance])
   }
+  weighted.push([
+    "priceVariance",
+    Math.min(Math.abs(input.avgPriceVariancePct) * 10, 100),
+    w.priceVariance,
+  ])
   if (input.rebateUtilizationPct !== undefined && Number.isFinite(input.rebateUtilizationPct)) {
-    weighted.push([100 - clampPct(input.rebateUtilizationPct), w.rebateUtilization])
+    weighted.push([
+      "rebateUtilization",
+      100 - clampPct(input.rebateUtilizationPct),
+      w.rebateUtilization,
+    ])
   }
-  const totalWeight = weighted.reduce((s, [, weight]) => s + weight, 0)
-  const riskScore = weighted.reduce((s, [score, weight]) => s + score * weight, 0) / totalWeight
+  weighted.push(["issues", Math.min(input.openIssues * 10, 100), w.issues])
+  const totalWeight = weighted.reduce((s, [, , weight]) => s + weight, 0)
+  const riskScore =
+    weighted.reduce((s, [, score, weight]) => s + score * weight, 0) / totalWeight
   const riskLevel: RenewalRiskResult["riskLevel"] =
     riskScore < RENEWAL_RISK_MEDIUM_AT ? "low" : riskScore < RENEWAL_RISK_HIGH_AT ? "medium" : "high"
-  return { riskScore, riskLevel }
+  return {
+    riskScore,
+    riskLevel,
+    inputs: weighted.map(([key, , weight]) => ({ key, weight: weight / totalWeight })),
+  }
 }
 
 export async function loadContractRenewalRisk(

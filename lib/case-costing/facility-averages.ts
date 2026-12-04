@@ -13,14 +13,12 @@ export interface FacilityAverages {
   estimatedReimbursement: number
   estimatedCaseCount: number
   contractedMarginPct: number | null
-  avgTimeInOrMinutes: number | null
 }
 
 export interface CaseForAverages {
   totalSpend: number
   totalReimbursement: number
   reimbursementBasis: ReimbursementBasis
-  timeInOrMinutes?: number | null
 }
 
 export function computeFacilityAverages(input: {
@@ -30,16 +28,7 @@ export function computeFacilityAverages(input: {
   const count = cases.length
 
   let totalSpend = 0
-  let timeSum = 0
-  let timeCount = 0
-
-  for (const c of cases) {
-    totalSpend += c.totalSpend
-    if (c.timeInOrMinutes !== null && c.timeInOrMinutes !== undefined) {
-      timeSum += c.timeInOrMinutes
-      timeCount += 1
-    }
-  }
+  for (const c of cases) totalSpend += c.totalSpend
 
   const priced = pricedCaseMargin(cases)
   const anyPriced = priced.pricedCaseCount > 0
@@ -58,6 +47,5 @@ export function computeFacilityAverages(input: {
     estimatedReimbursement: priced.split.estimatedReimbursement,
     estimatedCaseCount: priced.split.estimatedCaseCount,
     contractedMarginPct: priced.split.contractedMarginPct,
-    avgTimeInOrMinutes: timeCount > 0 ? timeSum / timeCount : null,
   }
 }

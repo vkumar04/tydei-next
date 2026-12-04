@@ -1,4 +1,13 @@
-const LOW_COMPLIANCE_THRESHOLD = 80
+export const LOW_COMPLIANCE_THRESHOLD = 80
+export const FAIR_COMPLIANCE_THRESHOLD = 50
+
+export type ComplianceBadgeVariant = "default" | "secondary" | "destructive"
+
+export function complianceBadgeVariant(percent: number): ComplianceBadgeVariant {
+  if (percent >= LOW_COMPLIANCE_THRESHOLD) return "default"
+  if (percent >= FAIR_COMPLIANCE_THRESHOLD) return "secondary"
+  return "destructive"
+}
 
 export interface CaseForCompliance {
   caseId: string

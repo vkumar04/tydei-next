@@ -18,6 +18,7 @@ export interface DashboardRebateSplit {
   collectedOfEarnedYTD: RebateCapitalSplit
   earnedLifetime: RebateCapitalSplit
   collectedLifetime: RebateCapitalSplit
+  collectedOfEarnedLifetime: RebateCapitalSplit
 }
 
 export type DashboardRebateRow = ContractTypedRebate & EarnedRebateLike & CollectedRebateLike
@@ -33,6 +34,7 @@ export function buildDashboardRebateSplit(
     collectedOfEarnedYTD: splitCollectedOnRebatesEarnedInWindow(rows, ytdStart, referenceDate),
     earnedLifetime: splitEarnedRebatesLifetime(rows, referenceDate),
     collectedLifetime: splitCollectedRebates(rows),
+    collectedOfEarnedLifetime: splitCollectedOnRebatesEarnedInWindow(rows, null, referenceDate),
   }
 }
 
@@ -45,5 +47,6 @@ export function dashboardRebateAggFromSplit(
     collectedOfEarnedYTD: split.collectedOfEarnedYTD.total,
     earnedLifetime: split.earnedLifetime.total,
     collectedLifetime: split.collectedLifetime.total,
+    collectedOfEarnedLifetime: split.collectedOfEarnedLifetime.total,
   }
 }

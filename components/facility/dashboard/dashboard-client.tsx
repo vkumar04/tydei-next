@@ -23,6 +23,7 @@ import { DashboardCategorySpendCard } from "./dashboard-category-spend-card"
 import { DashboardSpendProjection } from "./dashboard-spend-projection"
 import { formatCurrency } from "@/lib/formatting"
 import { offContractSpendYTD } from "@/lib/dashboard/off-contract-spend"
+import { REBATE_YIELD_BASIS_NOTE, formatRebateYield } from "@/lib/dashboard/rebate-yield-display"
 
 export interface DashboardInitialData {
   kpiSummary: DashboardKPISummary
@@ -116,6 +117,7 @@ export function DashboardClient({
         totalRebatesEarnedYTD={kpi.totalRebatesEarnedYTD}
         totalRebatesCollectedYTD={kpi.totalRebatesCollectedYTD}
         rebateCollectionRateYTD={kpi.rebateCollectionRateYTD}
+        rebateCollectionRateLifetime={kpi.rebateCollectionRateLifetime}
         totalRebatesEarnedLifetime={kpi.totalRebatesEarnedLifetime}
         rebateSplit={kpi.rebateSplit}
         pendingAlerts={kpi.pendingAlerts}
@@ -170,8 +172,6 @@ function DashboardSpendSummaryStrip({
   const onContract = kpi.onContractSpendYTD ?? 0
   const offContract = offContractSpendYTD(kpi)
   const onContractPct = total > 0 ? (onContract / total) * 100 : 0
-  const earned = kpi.totalRebatesEarnedYTD ?? 0
-  const rebateYield = onContract > 0 ? (earned / onContract) * 100 : 0
   const fmt = formatCurrency
   return (
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -196,10 +196,10 @@ function DashboardSpendSummaryStrip({
       <div className="rounded-lg border bg-card p-4">
         <p className="text-xs text-muted-foreground">Rebate yield</p>
         <p className="mt-1 text-xl font-semibold tabular-nums">
-          {rebateYield.toFixed(2)}%
+          {formatRebateYield(kpi.rebateYieldYTD)}
         </p>
         <p className="mt-1 text-[11px] text-muted-foreground">
-          Rebates earned YTD ÷ on-contract spend YTD
+          {REBATE_YIELD_BASIS_NOTE}
         </p>
       </div>
     </div>

@@ -77,17 +77,6 @@ interface ContractRow {
   periods: ContractPeriodRow[]
 }
 
-const TAB_TO_DETAIL_TYPE: Record<PerTypeTab, string> = {
-  usage: "usage",
-  capital: "capital",
-  service: "service",
-  tie_in: "tie_in",
-  grouped: "grouped",
-  pricing: "usage",
-}
-
-const DETAIL_METRIC = "totalSpend" as const
-
 interface ContractAggregate {
   id: string
   name: string
@@ -176,7 +165,6 @@ export function VendorReportsPerTypeTab({
   }
 
   if (drillDownContract) {
-    const detailType = TAB_TO_DETAIL_TYPE[tab]
     return (
       <div>
         <ReportContractHeader
@@ -198,19 +186,13 @@ export function VendorReportsPerTypeTab({
           <CardContent>
             <ReportPeriodTable
               periods={drillDownContract.periods}
-              reportType={detailType}
               canonicalTotals={{
                 rebateEarned: drillDownContract.rebateEarnedCanonical,
                 rebateCollected: drillDownContract.rebateCollectedCanonical,
               }}
-              capitalRemainingBalance={drillDownContract.capitalRemainingBalance}
             />
             <div className="mt-6">
-              <ReportTrendChart
-                data={drillDownContract.periods}
-                metric={DETAIL_METRIC}
-                reportType={detailType}
-              />
+              <ReportTrendChart data={drillDownContract.periods} />
             </div>
           </CardContent>
         </Card>

@@ -53,6 +53,7 @@ export function CaseCostingClient({
   const [caseFilters, setCaseFilters] = useState<GetCasesForFacilityFilters>({})
 
   const casesQuery = useQuery(caseCostingQueries.cases(facilityId, caseFilters))
+  const casesCountQuery = useQuery(caseCostingQueries.casesCount(facilityId, caseFilters))
 
   const scorecardsQuery = useQuery(caseCostingQueries.surgeonScorecards(facilityId))
 
@@ -188,6 +189,7 @@ export function CaseCostingClient({
         facilityId={facilityId}
         cases={{
           data: (casesQuery.data ?? []) as unknown as CaseRow[],
+          totalCount: casesCountQuery.data ?? null,
           isLoading: casesQuery.isLoading,
           filters: caseFilters,
           onFiltersChange: setCaseFilters,

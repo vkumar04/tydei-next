@@ -133,6 +133,24 @@ export function estimatedCoverageSuffix(estimatedCaseCount: number): string {
   return estimatedCaseCount > 0 ? ` · ${estimatedCaseCount} estimated` : ""
 }
 
+export const MIN_PRICED_CASES_FOR_SURGEON_MARGIN = 5
+
+export function surgeonMarginShown(pricedCaseCount: number): boolean {
+  return pricedCaseCount >= MIN_PRICED_CASES_FOR_SURGEON_MARGIN
+}
+
+export function surgeonMarginPct(
+  marginPct: number | null,
+  pricedCaseCount: number,
+): number | null {
+  return surgeonMarginShown(pricedCaseCount) ? marginPct : null
+}
+
+export function surgeonMarginWithheldNote(pricedCaseCount: number): string | null {
+  if (pricedCaseCount === 0 || surgeonMarginShown(pricedCaseCount)) return null
+  return `${pricedCaseCount} priced case${pricedCaseCount === 1 ? "" : "s"} · margin % shown from ${MIN_PRICED_CASES_FOR_SURGEON_MARGIN}`
+}
+
 export function formatPricedMarginPct(marginPct: number | null, decimals = 1): string {
   return marginPct === null ? "—" : `${marginPct.toFixed(decimals)}%`
 }

@@ -259,7 +259,6 @@ describe("getFacilityAveragesForFacility", () => {
       estimatedReimbursement: 0,
       estimatedCaseCount: 0,
       contractedMarginPct: null,
-      avgTimeInOrMinutes: null,
     })
   })
 
@@ -286,7 +285,7 @@ describe("getFacilityAveragesForFacility", () => {
     expect(result.avgCaseCost).toBe(2000)
     expect(result.avgReimbursementPerPricedCase).toBe(3000)
     expect(result.avgMarginPct).toBeCloseTo(33.3333, 3)
-    expect(result.avgTimeInOrMinutes).toBeNull()
+    expect(result).not.toHaveProperty("avgTimeInOrMinutes")
   })
 
   it("only includes cases for the active facility", async () => {

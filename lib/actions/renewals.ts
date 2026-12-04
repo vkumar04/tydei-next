@@ -13,6 +13,7 @@ import { EVERGREEN_DATE } from "@/lib/contracts/evergreen"
 import {
   daysUntilExpiration,
   effectiveContractStatus,
+  inForceContractWhere,
 } from "@/lib/contracts/lifecycle-status"
 import { addDays } from "date-fns"
 import type { Prisma } from "@/lib/generated/prisma/client"
@@ -108,6 +109,44 @@ async function trailing12moSpendByContract(
     if (periodSpend > 0) spend.set(g.contractId, periodSpend)
   }
   return spend
+}
+
+export interface NextExpiringContract {
+  id: string
+  name: string
+  vendorName: string
+  expirationDate: string
+}
+
+export async function getNextExpiringContract(input: {
+  windowDays: number
+}): Promise<NextExpiringContract | null> {
+  const { facility } = await requireFacility()
+  const now = new Date()
+  const windowEnd = addDays(now, input.windowDays)
+  const next = await prisma.contract.findFirst({
+    where: {
+      AND: [
+        contractsOwnedByFacility(facility.id),
+        inForceContractWhere(now),
+        { expirationDate: { gt: windowEnd, not: EVERGREEN_DATE } },
+      ],
+    },
+    select: {
+      id: true,
+      name: true,
+      expirationDate: true,
+      vendor: { select: { name: true } },
+    },
+    orderBy: [{ expirationDate: "asc" }, { id: "asc" }],
+  })
+  if (!next) return null
+  return {
+    id: next.id,
+    name: next.name,
+    vendorName: next.vendor.name,
+    expirationDate: next.expirationDate.toISOString(),
+  }
 }
 
 export async function getExpiringContracts(input: {

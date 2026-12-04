@@ -14,11 +14,15 @@ export interface ScoreInput {
 export interface SurgeonScoreResult {
   payorMixScore: number | null
   spendScore: number
-  bmiScore: number
-  ageScore: number
-  timeScore: number
+  bmiScore: number | null
+  ageScore: number | null
+  timeScore: number | null
   overallScore: number
   color: ScoreColor
+}
+
+function present(value: number | null | undefined): value is number {
+  return value !== null && value !== undefined && Number.isFinite(value)
 }
 
 export function calculateSurgeonScores(input: ScoreInput): SurgeonScoreResult {
@@ -26,15 +30,15 @@ export function calculateSurgeonScores(input: ScoreInput): SurgeonScoreResult {
     input.totalPayors > 0
       ? (input.commercialOrPrivatePayors / input.totalPayors) * 100
       : null
-  const bmiScore = clamp0100(input.bmiUnder40Pct ?? 80)
-  const ageScore = clamp0100(input.ageUnder65Pct ?? 70)
+  const bmiScore = present(input.bmiUnder40Pct) ? clamp0100(input.bmiUnder40Pct) : null
+  const ageScore = present(input.ageUnder65Pct) ? clamp0100(input.ageUnder65Pct) : null
   const spendScore = Math.max(0, 100 - input.avgSpendPerCase / 500)
-  const timeScore =
-    input.avgCaseTimeMinutes == null
-      ? 0
-      : Math.max(0, 100 - input.avgCaseTimeMinutes / 5)
-  const components = [bmiScore, ageScore, spendScore, timeScore]
-  if (payorMixScore !== null) components.push(payorMixScore)
+  const timeScore = present(input.avgCaseTimeMinutes)
+    ? Math.max(0, 100 - input.avgCaseTimeMinutes / 5)
+    : null
+  const components = [spendScore, payorMixScore, bmiScore, ageScore, timeScore].filter(
+    (v): v is number => v !== null,
+  )
   const overallScore = Math.round(
     components.reduce((sum, v) => sum + v, 0) / components.length,
   )
