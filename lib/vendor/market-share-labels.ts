@@ -2,13 +2,13 @@ import { formatCurrency } from "@/lib/formatting"
 
 export const VENDOR_CATEGORY_SHARE_LABEL = "Share in your categories"
 
-export const VENDOR_ALL_SALES_LABEL = "All sales"
+export const INDUSTRY_AVERAGE_SHARE_PCT = 25
 
 export function vendorDashboardSalesSublabel(
   lifetimeSales: number,
   categorySharePct: number,
 ): string {
-  return `${VENDOR_ALL_SALES_LABEL.toLowerCase()}, lifetime ${formatCurrency(lifetimeSales)} · ${categorySharePct.toFixed(1)}% ${VENDOR_CATEGORY_SHARE_LABEL.toLowerCase()} (all time)`
+  return `lifetime ${formatCurrency(lifetimeSales)} · ${categorySharePct.toFixed(1)}% ${VENDOR_CATEGORY_SHARE_LABEL.toLowerCase()} (all time)`
 }
 
 export type VendorSalesBasis = "purchases" | "contract_value"
@@ -35,7 +35,7 @@ export function vendorDashboardSalesStat(input: {
     }
   }
   return {
-    label: "All Sales (Trailing 12 Mo)",
+    label: "Sales (Trailing 12 Mo)",
     value: input.salesTrailing12Mo,
     sublabel: vendorDashboardSalesSublabel(input.lifetime, input.categorySharePct),
   }
