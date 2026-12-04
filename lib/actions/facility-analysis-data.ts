@@ -13,18 +13,15 @@ import {
   pricedCaseFields,
   resolveCaseReimbursement,
 } from "@/lib/case-costing/cpt-rate-map"
-import {
-  pricedCaseMargin,
-  reimbursementBasisSplit,
-} from "@/lib/case-costing/priced-margin"
+import { pricedCaseMargin } from "@/lib/case-costing/priced-margin"
 import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
-import { IMPLIED_SUPPLY_COST_PCT } from "@/lib/financial-analysis/prospective-impact-model"
 
 export interface AnalysisCategoryRow {
   category: string
   spendShare: number
   asp: number
   volumeShare: number
+  marginPct: number
 }
 
 export interface AnalysisVendorRow {
@@ -50,19 +47,18 @@ export interface FacilityAnalysisData {
   netRevenue: number
   revenueIsImplied: boolean
   measuredReimbursement: number
-  measuredContractedReimbursement: number
-  measuredEstimatedReimbursement: number
-  reimbursementCoverage: { withRate: number; estimated: number; totalCases: number }
+  reimbursementCoverage: { withRate: number; totalCases: number }
   avgCoveredCaseReimbursement: number
   annualCaseVolume: number
-  avgMarginPct: number | null
-  contractedMarginPct: number | null
+  avgMarginPct: number
   categories: AnalysisCategoryRow[]
   vendors: AnalysisVendorRow[]
   topVendorConcentrationPct: number
   hasData: boolean
 }
 
+const IMPLIED_SUPPLY_COST_PCT = 0.3
+const DEFAULT_MARGIN_PCT = 0.7
 
 const MS_PER_MONTH = (365.25 / 12) * 24 * 60 * 60 * 1000
 
@@ -190,26 +186,26 @@ export async function getFacilityAnalysisData(
   const avgMonthlySpend = totalSpend / windowMonths
   const annualizedVendorSpend = avgMonthlySpend * 12
   const annualizedUnfilteredSpend = (unfilteredWindowSpend / windowMonths) * 12
-  const pricedCases = cases.map((c) => ({
-    totalSpend: Number(c.totalSpend),
-    ...pricedCaseFields(
-      resolveCaseReimbursement(
-        {
-          storedReimbursement: Number(c.totalReimbursement),
-          payorClass: c.payorClass,
-          payorContractId: c.payorContractId,
-          primaryCptCode: c.primaryCptCode,
-          procedureCptCodes: c.procedures.map((p) => p.cptCode),
-        },
-        cptRateSchedule,
-        c.dateOfSurgery,
+  const margin = pricedCaseMargin(
+    cases.map((c) => ({
+      totalSpend: Number(c.totalSpend),
+      ...pricedCaseFields(
+        resolveCaseReimbursement(
+          {
+            storedReimbursement: Number(c.totalReimbursement),
+            payorClass: c.payorClass,
+            payorContractId: c.payorContractId,
+            primaryCptCode: c.primaryCptCode,
+            procedureCptCodes: c.procedures.map((p) => p.cptCode),
+          },
+          cptRateSchedule,
+          c.dateOfSurgery,
+        ),
       ),
-    ),
-  }))
-  const split = reimbursementBasisSplit(pricedCases)
-  const margin = pricedCaseMargin(pricedCases)
-  const sumReimbursement = split.pricedReimbursement
-  const casesWithRate = split.pricedCaseCount
+    })),
+  )
+  const sumReimbursement = margin.pricedReimbursement
+  const casesWithRate = margin.pricedCaseCount
 
   const annualizeFactor = 12 / windowMonths
   const annualizedReimbursement = sumReimbursement * annualizeFactor
@@ -219,9 +215,9 @@ export async function getFacilityAnalysisData(
     ? annualizedUnfilteredSpend / IMPLIED_SUPPLY_COST_PCT
     : annualizedReimbursement
 
-  const avgMarginPct = margin.marginPct === null ? null : margin.marginPct / 100
-  const contractedMarginPct =
-    split.contractedMarginPct === null ? null : split.contractedMarginPct / 100
+  const avgMarginPct = !revenueIsImplied
+    ? Math.max(0, (margin.marginPct ?? 0) / 100)
+    : DEFAULT_MARGIN_PCT
 
   const categories: AnalysisCategoryRow[] = [...categoryAgg.entries()]
     .map(([category, c]) => ({
@@ -229,6 +225,7 @@ export async function getFacilityAnalysisData(
       spendShare: c.spend / totalCategorizedSpend,
       asp: c.qty > 0 ? c.spend / c.qty : 0,
       volumeShare: c.qty / totalQty,
+      marginPct: avgMarginPct,
     }))
     .sort((a, b) => b.spendShare - a.spendShare)
 
@@ -253,11 +250,8 @@ export async function getFacilityAnalysisData(
     netRevenue,
     revenueIsImplied,
     measuredReimbursement: annualizedReimbursement,
-    measuredContractedReimbursement: split.contractedReimbursement * annualizeFactor,
-    measuredEstimatedReimbursement: split.estimatedReimbursement * annualizeFactor,
     reimbursementCoverage: {
       withRate: casesWithRate,
-      estimated: split.estimatedCaseCount,
       totalCases: cases.length,
     },
     avgCoveredCaseReimbursement:
@@ -267,7 +261,6 @@ export async function getFacilityAnalysisData(
         ? Math.max(1, Math.round(cases.length * annualizeFactor))
         : 0,
     avgMarginPct,
-    contractedMarginPct,
     categories,
     vendors,
     topVendorConcentrationPct,

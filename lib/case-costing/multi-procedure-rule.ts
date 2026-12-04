@@ -87,23 +87,6 @@ export function multiProcedureRuleFromExtraction(raw: unknown): MultiProcedureRu
   return ruleFrom(r.primaryPercent, r.secondaryPercent, r.additionalPercent)
 }
 
-export function multiProcedurePayable(
-  rates: readonly number[],
-  rule: MultiProcedureRule | null,
-): number {
-  const ranked = rates.filter((r) => Number.isFinite(r) && r > 0).sort((a, b) => b - a)
-  if (ranked.length === 0) return 0
-  if (!rule) return ranked[0]!
-  const additionalPercent = rule.additionalPercent ?? rule.secondaryPercent
-  let cents = 0
-  ranked.forEach((rate, i) => {
-    const pct =
-      i === 0 ? rule.primaryPercent : i === 1 ? rule.secondaryPercent : additionalPercent
-    cents += Math.round(rate * pct)
-  })
-  return cents / 100
-}
-
 export function formatMultiProcedureRule(rule: MultiProcedureRule | null): string {
   if (!rule) return "Not set"
   const parts = [rule.primaryPercent, rule.secondaryPercent]
@@ -117,8 +100,8 @@ export function multiProcedureRuleCaption(
   if (rule === undefined) return "Loading"
   if (rule === null) return "Each case is paid its single highest-rate procedure"
   return rule.additionalPercent === null
-    ? "Primary / Secondary procedure rates, ranked by rate"
-    : "Primary / Secondary / Additional procedure rates, ranked by rate"
+    ? "Primary / Secondary, recorded for reference; cases are paid their single highest-rate procedure"
+    : "Primary / Secondary / Additional, recorded for reference; cases are paid their single highest-rate procedure"
 }
 
 export function multiProcedureRuleToForm(

@@ -4,7 +4,6 @@ import type {
   AnalysisCategoryRow,
   AnalysisVendorRow,
 } from "@/lib/actions/facility-analysis-data"
-import { IMPLIED_SUPPLY_COST_PCT } from "./prospective-impact-model"
 
 export interface UploadedSpendLine {
   category?: string | null
@@ -14,6 +13,8 @@ export interface UploadedSpendLine {
   spend?: number | null
 }
 
+const IMPLIED_SUPPLY_COST_PCT = 0.3
+const DEFAULT_MARGIN_PCT = 0.7
 
 function lineSpend(l: UploadedSpendLine): number {
   if (l.spend != null && Number.isFinite(l.spend) && l.spend > 0) return l.spend
@@ -64,6 +65,7 @@ export function aggregateUploadedSpend(
       spendShare: c.spend / totalCategorizedSpend,
       asp: c.qty > 0 ? c.spend / c.qty : 0,
       volumeShare: c.qty / totalQty,
+      marginPct: DEFAULT_MARGIN_PCT,
     }))
     .sort((a, b) => b.spendShare - a.spendShare)
 
@@ -82,13 +84,10 @@ export function aggregateUploadedSpend(
     netRevenue: totalSpend / IMPLIED_SUPPLY_COST_PCT,
     revenueIsImplied: true,
     measuredReimbursement: 0,
-    measuredContractedReimbursement: 0,
-    measuredEstimatedReimbursement: 0,
-    reimbursementCoverage: { withRate: 0, estimated: 0, totalCases: 0 },
+    reimbursementCoverage: { withRate: 0, totalCases: 0 },
     avgCoveredCaseReimbursement: 0,
     annualCaseVolume: 0,
-    avgMarginPct: null,
-    contractedMarginPct: null,
+    avgMarginPct: DEFAULT_MARGIN_PCT,
     categories,
     vendors,
     topVendorConcentrationPct: vendors[0]?.spendShare ?? 0,

@@ -1,13 +1,9 @@
 import {
   classifyPayorClass,
-  hasCommercialPayorBrand,
-  isMedicaidManagedBrand,
-  isMedicareAdvantageShorthand,
   payorMixClassForContractType,
   type PayorType as CasePayorType,
 } from "./payor-mix"
 import {
-  canonicalizePayorWords,
   isPayorBrandToken,
   payorNamePhrase,
   payorNameTokens,
@@ -26,54 +22,8 @@ export interface PayorContractIdentity {
 
 export interface CasePayorProfile {
   payorClass: CasePayorType | null
-  medicareAdvantage: boolean
-  medicaidManaged: boolean
   identity: PayorIdentity
 }
-
-const MEDICARE_ADVANTAGE_MARKERS = [
-  /advantage/,
-  /\bmedicare adv\b/,
-  /\bpart c\b/,
-  /\bmedicare replacement\b/,
-  /\bmanaged medicare\b/,
-  /medicare ?complete/,
-  /\bmapd\b/,
-  /\bgold plus\b/,
-]
-
-const MEDICARE_ADVANTAGE_EXCLUSIONS =
-  /\b(supplement|supplemental|supp|medigap|secondary)\b/
-
-const MEDICARE_WORD = /\w*medicare\w*|\b(mcr|mcare)\b/
-
-const MEDICARE_PLAN_TOKEN = /\b(hmo|ppo|pffs|snp)\b/
-
-function planTokenFollowsMedicare(text: string): boolean {
-  const medicare = MEDICARE_WORD.exec(text)
-  if (!medicare) return false
-  const after = text.slice(medicare.index + medicare[0].length)
-  const plan = MEDICARE_PLAN_TOKEN.exec(after)
-  if (!plan) return false
-  return !hasCommercialPayorBrand(after.slice(0, plan.index))
-}
-
-function isMedicareAdvantageText(text: string): boolean {
-  if (MEDICARE_ADVANTAGE_EXCLUSIONS.test(text)) return false
-  return (
-    MEDICARE_ADVANTAGE_MARKERS.some((m) => m.test(text)) ||
-    planTokenFollowsMedicare(text) ||
-    isMedicareAdvantageShorthand(text)
-  )
-}
-
-const MEDICAID_MANAGED_MARKERS = [
-  /\bmanaged\b/,
-  /\bmco\b/,
-  /\bhmo\b/,
-  /medicaid(hmo|mco)\b/,
-  /\bhealth plan\b/,
-]
 
 const GENERIC_PAYOR_TOKENS = new Set([
   "medicare",
@@ -193,40 +143,17 @@ export function casePayorProfile(
   payorClass: string | null | undefined,
 ): CasePayorProfile {
   const cls = classifyPayorClass(payorClass)
-  const text = canonicalizePayorWords(payorClass)
   return {
     payorClass: cls,
-    medicareAdvantage:
-      cls === "medicare" && isMedicareAdvantageText(text),
-    medicaidManaged:
-      cls === "medicaid" &&
-      (MEDICAID_MANAGED_MARKERS.some((m) => m.test(text)) ||
-        isMedicaidManagedBrand(payorClass)),
     identity: cls === null ? EMPTY_IDENTITY : payorIdentity(payorClass),
   }
 }
 
-export type PayorContractSelectionBasis = "linked" | "name_matched" | "pooled" | "none"
+export type PayorContractSelectionBasis = "linked" | "name_matched" | "none"
 
 export interface PayorContractSelection<T> {
   basis: PayorContractSelectionBasis
   contracts: T[]
-}
-
-export function sameContractPayor(
-  a: PayorContractIdentity,
-  b: PayorContractIdentity,
-): boolean {
-  return a.payorType === b.payorType && payorNameMatches(a.payorName, b.payorName)
-}
-
-function areOnePayor(items: readonly PayorContractIdentity[]): boolean {
-  for (let i = 0; i < items.length; i++) {
-    for (let j = i + 1; j < items.length; j++) {
-      if (!sameContractPayor(items[i]!, items[j]!)) return false
-    }
-  }
-  return true
 }
 
 function nameMatchedOnly<T extends PayorContractIdentity>(
@@ -236,18 +163,8 @@ function nameMatchedOnly<T extends PayorContractIdentity>(
   const named = items.filter((i) =>
     identitiesMatch(profile.identity, payorIdentity(i.payorName)),
   )
-  if (named.length === 0) return { basis: "none", contracts: [] }
-  return { basis: areOnePayor(named) ? "name_matched" : "pooled", contracts: named }
-}
-
-function narrowWithinClass<T extends PayorContractIdentity>(
-  items: readonly T[],
-  profile: CasePayorProfile,
-): PayorContractSelection<T> {
-  const named = nameMatchedOnly(items, profile)
-  if (named.contracts.length > 0) return named
-  return items.length > 0
-    ? { basis: "pooled", contracts: [...items] }
+  return named.length > 0
+    ? { basis: "name_matched", contracts: named }
     : { basis: "none", contracts: [] }
 }
 
@@ -267,21 +184,13 @@ export function compatiblePayorContractSelection<T extends PayorContractIdentity
     case "private":
       return { basis: "none", contracts: [] }
     case "commercial":
-      return narrowWithinClass(ofType(items, "commercial"), profile)
+      return nameMatchedOnly(ofType(items, "commercial"), profile)
     case "workers_comp":
-      return narrowWithinClass(ofType(items, "workers_comp"), profile)
-    case "medicare": {
-      const ma = ofType(items, "medicare_advantage")
-      return profile.medicareAdvantage
-        ? narrowWithinClass(ma, profile)
-        : nameMatchedOnly(ma, profile)
-    }
-    case "medicaid": {
-      const managed = ofType(items, "medicaid_managed")
-      return profile.medicaidManaged
-        ? narrowWithinClass(managed, profile)
-        : nameMatchedOnly(managed, profile)
-    }
+      return nameMatchedOnly(ofType(items, "workers_comp"), profile)
+    case "medicare":
+      return nameMatchedOnly(ofType(items, "medicare_advantage"), profile)
+    case "medicaid":
+      return nameMatchedOnly(ofType(items, "medicaid_managed"), profile)
     case "other":
       return nameMatchedOnly(items, profile)
   }

@@ -12,11 +12,11 @@ const MULTI_YEAR = [
   { cpt: CPT, rate: 3000, effectiveDate: "2025-06-01" },
 ]
 
-function viaCanonical(asOf: Date, multiProcedureRule: unknown = {}) {
+function viaCanonical(asOf: Date) {
   return resolveCaseReimbursement(
     {
       storedReimbursement: 0,
-      payorClass: "Commercial",
+      payorClass: "Aetna PPO",
       payorContractId: null,
       primaryCptCode: CPT,
       procedureCptCodes: [],
@@ -27,7 +27,6 @@ function viaCanonical(asOf: Date, multiProcedureRule: unknown = {}) {
         payorName: "Aetna",
         payorType: "commercial",
         cptRates: MULTI_YEAR,
-        multiProcedureRule,
       },
     ]),
     asOf,
@@ -40,13 +39,9 @@ describe("payor rate date selection", () => {
     ["a 2024 case", "2024-09-15", 2000],
     ["a 2025 case", "2025-09-15", 3000],
   ])(
-    "%s resolves to its own contract year, with or without a multiple-procedure rule",
+    "%s resolves to its own contract year",
     (_label, iso, expected) => {
-      const asOf = new Date(iso)
-      expect(viaCanonical(asOf)).toBe(expected)
-      expect(
-        viaCanonical(asOf, { primaryPercent: 100, secondaryPercent: 50, additionalPercent: null }),
-      ).toBe(expected)
+      expect(viaCanonical(new Date(iso))).toBe(expected)
     },
   )
 

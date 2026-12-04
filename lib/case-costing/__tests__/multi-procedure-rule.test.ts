@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest"
 import {
   formatMultiProcedureRule,
-  multiProcedurePayable,
+  multiProcedureRuleCaption,
   multiProcedureRuleFromExtraction,
   multiProcedureRuleFromForm,
   multiProcedureRuleToForm,
@@ -114,7 +114,7 @@ describe("a rule that pays nothing for the primary procedure", () => {
     })
   })
 
-  it("is never priced when one is already stored", () => {
+  it("is never read when one is already stored", () => {
     expect(parseMultiProcedureRule(zero)).toBeNull()
     expect(parseMultiProcedureRule({ primary: 0, secondary: 50 })).toBeNull()
   })
@@ -160,54 +160,18 @@ describe("multiProcedureRuleFromExtraction", () => {
   })
 })
 
-describe("multiProcedurePayable", () => {
-  const r100_50 = { primaryPercent: 100, secondaryPercent: 50, additionalPercent: null }
-  const r100_50_25 = { primaryPercent: 100, secondaryPercent: 50, additionalPercent: 25 }
-
-  it("pays the highest rate alone when the contract has no rule", () => {
-    expect(multiProcedurePayable([4000, 10000, 2000], null)).toBe(10000)
-    expect(multiProcedurePayable([451], null)).toBe(451)
-    expect(multiProcedurePayable([], null)).toBe(0)
-  })
-
-  it("ranks by rate, not by the order the codes were listed", () => {
-    expect(multiProcedurePayable([4000, 10000], r100_50)).toBe(12000)
-    expect(multiProcedurePayable([10000, 4000], r100_50)).toBe(12000)
-  })
-
-  it("pays third and later procedures at the secondary percent when no additional percent is set", () => {
-    expect(multiProcedurePayable([10000, 4000, 2000, 1000], r100_50)).toBe(13500)
-  })
-
-  it("pays third and later procedures at the additional percent when set", () => {
-    expect(multiProcedurePayable([10000, 4000, 2000, 1000], r100_50_25)).toBe(12750)
-  })
-
-  it("an additional percent of zero pays nothing past the second procedure", () => {
+describe("multiProcedureRuleCaption", () => {
+  it("says a case is paid its single highest-rate procedure, rule or not", () => {
+    expect(multiProcedureRuleCaption(null)).toBe(
+      "Each case is paid its single highest-rate procedure",
+    )
     expect(
-      multiProcedurePayable([10000, 4000, 2000], { ...r100_50, additionalPercent: 0 }),
-    ).toBe(12000)
-  })
-
-  it("a single rated procedure is paid at the primary percent", () => {
-    expect(multiProcedurePayable([451], r100_50)).toBe(451)
+      multiProcedureRuleCaption({ primaryPercent: 100, secondaryPercent: 50, additionalPercent: null }),
+    ).toContain("recorded for reference; cases are paid their single highest-rate procedure")
     expect(
-      multiProcedurePayable([1000], { primaryPercent: 90, secondaryPercent: 50, additionalPercent: null }),
-    ).toBe(900)
-  })
-
-  it("rounds each line to the cent", () => {
-    expect(
-      multiProcedurePayable([100.1, 33.33], {
-        primaryPercent: 100,
-        secondaryPercent: 33.3,
-        additionalPercent: null,
-      }),
-    ).toBe(111.2)
-  })
-
-  it("ignores zero, negative and non-finite rates", () => {
-    expect(multiProcedurePayable([0, -5, Number.NaN, 300], r100_50)).toBe(300)
+      multiProcedureRuleCaption({ primaryPercent: 100, secondaryPercent: 50, additionalPercent: 25 }),
+    ).toContain("Primary / Secondary / Additional, recorded for reference")
+    expect(multiProcedureRuleCaption(undefined)).toBe("Loading")
   })
 })
 

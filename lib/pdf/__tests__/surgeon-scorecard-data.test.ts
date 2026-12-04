@@ -94,7 +94,7 @@ describe("surgeon scorecard PDF data", () => {
     expect(fantry!.caseCount).toBe(35)
     expect(fantry!.pricedCaseCount).toBe(3)
     expect(fantry!.totalSpend).toBeCloseTo(39_396.03, 2)
-    expect(fantry!.avgMarginPct).toBeNull()
+    expect(fantry!.avgMarginPct).toBeCloseTo(-482.9, 1)
     expect(report.margin.marginPct).toBeCloseTo(((1_353 - 7_886.62) / 1_353) * 100, 6)
     expect(report.margin.marginPct).toBeCloseTo(-482.9, 1)
     expect(report.surgeonName).toBe("Fantry, Amanda")
@@ -127,13 +127,13 @@ describe("surgeon scorecard PDF data", () => {
   })
 })
 
-describe("the scorecard PDF shows estimated rows and columns only when something is estimated", () => {
-  it("reads as before when every priced case is contracted", async () => {
+describe("the scorecard PDF has no contracted or estimated split", () => {
+  it("prints one reimbursement total and one margin % column", async () => {
     const { surgeonScorecardSummaryRows, surgeonScorecardTable } = await import(
       "@/lib/pdf/surgeon-scorecard"
     )
     const report = await loadSurgeonScorecardReportData("fac-1")
-    expect(report.margin.split.estimatedCaseCount).toBe(0)
+    expect(report.margin).not.toHaveProperty("split")
     expect(surgeonScorecardSummaryRows(report).map((r) => r[0])).toEqual([
       "Total Cases",
       "Total Spend",
@@ -149,37 +149,6 @@ describe("the scorecard PDF shows estimated rows and columns only when something
       ["Surgeon", "Cases", "Priced", "Spend", "Reimbursement", "Margin (priced)", "Margin %"],
     ])
     expect(table.body.every((row) => row.length === 7)).toBe(true)
-    expect(JSON.stringify(surgeonScorecardSummaryRows(report))).not.toMatch(/estimated/i)
-  })
-
-  it("adds the contracted and estimated rows and columns when a case is estimated", async () => {
-    const { surgeonScorecardSummaryRows, surgeonScorecardTable } = await import(
-      "@/lib/pdf/surgeon-scorecard"
-    )
-    const report = await loadSurgeonScorecardReportData("fac-1")
-    const split = {
-      ...report.margin.split,
-      contractedReimbursement: report.margin.split.contractedReimbursement - 676.5,
-      estimatedReimbursement: 676.5,
-      estimatedCaseCount: 1,
-    }
-    const estimated = { ...report, margin: { ...report.margin, split } }
-    const labels = surgeonScorecardSummaryRows(estimated).map((r) => r[0])
-    expect(labels).toContain("  Contracted")
-    expect(labels).toContain("  Estimated (other payors' rates)")
-    expect(labels).toContain("Margin % (contracted only)")
-    const table = surgeonScorecardTable(estimated)
-    expect(table.head[0]).toEqual([
-      "Surgeon",
-      "Cases",
-      "Priced",
-      "Est.",
-      "Spend",
-      "Reimbursement",
-      "Of which est.",
-      "Margin (priced)",
-      "Margin %",
-    ])
-    expect(table.body.every((row) => row.length === 9)).toBe(true)
+    expect(JSON.stringify(surgeonScorecardSummaryRows(report))).not.toMatch(/estimated|contracted/i)
   })
 })

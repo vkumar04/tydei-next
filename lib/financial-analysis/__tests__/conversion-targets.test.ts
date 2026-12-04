@@ -10,6 +10,7 @@ const CATEGORIES: ConversionCategoryInput[] = [
     category: "Sports Medicine",
     savingsOpportunity: 680_000,
     volumeSharePct: 0.35,
+    aboveBenchmarkAsp: true,
   },
   { category: "Total Joints", savingsOpportunity: 220_000, volumeSharePct: 0.4 },
   { category: "Trauma", savingsOpportunity: 100_000, volumeSharePct: 0.25 },
@@ -79,14 +80,6 @@ describe("computeConversionTargets — ranking + shares", () => {
   })
 })
 
-describe("computeConversionTargets — estimate only", () => {
-  const r = computeConversionTargets(CATEGORIES)
-
-  it("carries no benchmark-ASP flag", () => {
-    for (const t of r.targets) expect(t).not.toHaveProperty("aboveBenchmarkAsp")
-  })
-})
-
 describe("computeConversionTargets — the uncategorized bucket", () => {
   const r = computeConversionTargets([
     { category: UNCATEGORIZED_CATEGORY, savingsOpportunity: 810_000, volumeSharePct: 0.88 },
@@ -106,10 +99,6 @@ describe("computeConversionTargets — the uncategorized bucket", () => {
     expect(r.targets[1]!.cumulativeBenefitPct).toBeCloseTo(0.19, 6)
   })
 
-  it("headline names a real category", () => {
-    expect(r.headline).toMatch(/Sports Medicine|Joint/)
-  })
-
   it("no headline and no targets when every saving is uncategorized", () => {
     const only = computeConversionTargets([
       { category: UNCATEGORIZED_CATEGORY, savingsOpportunity: 500, volumeSharePct: 1 },
@@ -120,13 +109,10 @@ describe("computeConversionTargets — the uncategorized bucket", () => {
   })
 })
 
-describe("computeConversionTargets — no behaviour claim", () => {
-  const r = computeConversionTargets(CATEGORIES)
-
-  it("states the top category's spend-share saving and quantity share, nothing more", () => {
-    expect(r.headline).toBe(
-      "Sports Medicine carries 68% of the modeled saving by spend share and 35% of purchased quantity.",
+describe("computeConversionTargets — headline", () => {
+  it("states the knee category in the physician-behaviour sentence", () => {
+    expect(computeConversionTargets(CATEGORIES).headline).toBe(
+      "Converting 35% of Sports Medicine volume yields 68% of total financial benefit while requiring only 35% physician behavior change.",
     )
-    expect(r.headline).not.toMatch(/behavior|behaviour|physician|Converting/i)
   })
 })

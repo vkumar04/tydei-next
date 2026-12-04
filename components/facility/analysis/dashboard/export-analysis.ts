@@ -3,20 +3,7 @@ import { toCSV, buildReportFilename } from "@/lib/reports/csv-export"
 import { formatCurrency } from "@/lib/formatting"
 import type { FacilityModelAssumptions } from "@/lib/financial-analysis/prospective-impact-model"
 import type { AnalysisReportPayload } from "@/lib/pdf"
-import {
-  estimatedCoverageSuffix,
-  formatPricedMarginPct,
-  pricedCoverageLabel,
-} from "@/lib/case-costing/priced-margin"
-import { contractedMarginNote } from "@/lib/case-costing/reimbursement-display"
-import {
-  CONVERSION_TARGETS_LABEL,
-  EV_MODELED_LABEL,
-  OPPORTUNITY_SCORE_NEEDS_MEASURED_REVENUE,
-  ebitdaBasisLabel,
-  netRevenueBasisLabel,
-  type DashboardModel,
-} from "./model"
+import type { DashboardModel } from "./model"
 import { usdCompact } from "./format"
 
 function triggerDownload(blob: Blob, filename: string): void {
@@ -44,10 +31,9 @@ export function buildNarrative(
   const terminalGrowth = assumptions.terminalGrowthPct ?? 0.03
 
   const state =
-    `This facility runs ${usdCompact(current.netRevenue)} of net revenue ` +
-    `(${netRevenueBasisLabel(model.revenueBasis)}) against ` +
+    `This facility runs ${usdCompact(current.netRevenue)} of net revenue against ` +
     `${usdCompact(current.vendorSpend)} of annual supply spend (${pct0(supplyPct)} of revenue), ` +
-    `producing ${usdCompact(current.ebitda)} of EBITDA at an ${ebitdaBasisLabel(current.ebitdaMarginPct)}. ` +
+    `producing ${usdCompact(current.ebitda)} of EBITDA at a ${pct0(current.ebitdaMarginPct * 100)} margin. ` +
     `Discounting ${assumptions.dcfProjectionYears} years of distributable cash flow ` +
     `(${pct0(assumptions.dcfPctOfEbitda * 100)} of EBITDA) at ${pct0(assumptions.discountRatePct * 100)} ` +
     `with ${pct1(terminalGrowth * 100)} terminal growth yields an enterprise value (DCF) of ` +
@@ -80,14 +66,8 @@ export function buildAnalysisCsv(
     ],
     rows: [
       { metric: "Current Vendor Spend", value: current.vendorSpend },
-      {
-        metric: `Net Revenue (${netRevenueBasisLabel(model.revenueBasis)})`,
-        value: current.netRevenue,
-      },
-      {
-        metric: `EBITDA (${ebitdaBasisLabel(current.ebitdaMarginPct)})`,
-        value: current.ebitda,
-      },
+      { metric: "Net Revenue", value: current.netRevenue },
+      { metric: "EBITDA", value: current.ebitda },
       { metric: "DCF (enterprise value)", value: current.dcf },
       { metric: "DCF — explicit window", value: current.dcfExplicit },
       { metric: "DCF — terminal value", value: current.dcfTerminalValue },
@@ -113,29 +93,30 @@ export function buildAnalysisCsv(
     columns: [
       { key: "vendor", label: "Vendor" },
       { key: "spend", label: "Spend" },
-      { key: "share", label: "Share of Facility Spend", format: (v) => pct1((v as number) * 100) },
+      { key: "share", label: "Share", format: (v) => pct1((v as number) * 100) },
     ],
     rows: model.vendorShare as unknown as Record<string, unknown>[],
   })
 
-  const supplySpend = toCSV({
+  const contribution = toCSV({
     columns: [
-      { key: "category", label: "Category" },
-      { key: "spend", label: "Supply Spend" },
-      { key: "share", label: "Share of Spend", format: (v) => pct1((v as number) * 100) },
+      { key: "procedure", label: "Procedure" },
+      { key: "cases", label: "Cases" },
+      { key: "supplyPerCase", label: "Supply / Case" },
+      { key: "contributionMargin", label: "Contribution Margin" },
+      { key: "marginPct", label: "Margin %", format: (v) => pct1((v as number) * 100) },
     ],
-    rows: model.supplySpend as unknown as Record<string, unknown>[],
+    rows: model.contributionMargin as unknown as Record<string, unknown>[],
   })
 
   const individualImpact = toCSV({
     columns: [
       { key: "category", label: "Category" },
+      { key: "cases", label: "Cases" },
       { key: "annualImpact", label: "Annual Impact" },
-      {
-        key: "marginLiftPoints",
-        label: "Margin Lift (pts of facility revenue)",
-        format: (v) => (v as number).toFixed(2),
-      },
+      { key: "impactPerCase", label: "Impact / Case" },
+      { key: "marginPct", label: "Margin %", format: (v) => pct1((v as number) * 100) },
+      { key: "newMarginPct", label: "New Margin %", format: (v) => pct1((v as number) * 100) },
     ],
     rows: model.categoryImpact as unknown as Record<string, unknown>[],
   })
@@ -153,7 +134,6 @@ export function buildAnalysisCsv(
       { assumption: "Cash flow growth", value: pct1(assumptions.cashFlowGrowthPct * 100) },
       { assumption: "Terminal growth", value: pct1((assumptions.terminalGrowthPct ?? 0.03) * 100) },
       { assumption: "DCF projection years", value: assumptions.dcfProjectionYears },
-      ...marginRows(model),
     ],
   })
 
@@ -164,54 +144,59 @@ export function buildAnalysisCsv(
 
   const ev = toCSV({
     columns: [
-      { key: "basis", label: "Basis" },
+      { key: "scenario", label: "EV Scenario" },
       { key: "multiple", label: "Multiple" },
       { key: "currentEv", label: "Current EV" },
       { key: "futureEv", label: "Future EV" },
       { key: "incrementalEv", label: "Incremental EV" },
     ],
+    rows: impact.enterpriseValue as unknown as Record<string, unknown>[],
+  })
+
+  const opportunityScore = toCSV({
+    columns: [
+      { key: "component", label: "Component" },
+      { key: "weight", label: "Weight" },
+      { key: "score", label: "Score (0-100)" },
+      { key: "weightedContribution", label: "Weighted Points" },
+    ],
     rows: [
+      ...model.opportunityScore.components.map((c) => ({
+        component: c.label,
+        weight: c.weight,
+        score: c.score,
+        weightedContribution: c.weightedContribution,
+      })),
       {
-        basis: EV_MODELED_LABEL,
-        multiple: model.enterpriseValue.multiple,
-        currentEv: model.enterpriseValue.currentEv,
-        futureEv: model.enterpriseValue.futureEv,
-        incrementalEv: model.enterpriseValue.incrementalEv,
+        component: "Overall",
+        weight: 100,
+        score: model.opportunityScore.overall,
+        weightedContribution: model.opportunityScore.overall,
       },
     ],
   })
 
-  const score = model.opportunityScore
-  const opportunityScore = score
-    ? toCSV({
-        columns: [
-          { key: "component", label: "Component" },
-          { key: "target", label: "Stated Target" },
-          { key: "weight", label: "Weight" },
-          { key: "score", label: "Score (0-100)" },
-          { key: "weightedContribution", label: "Weighted Points" },
-        ],
-        rows: [
-          ...score.components.map((c) => ({
-            component: c.label,
-            target: c.target ?? "",
-            weight: Math.round(c.weight * 10) / 10,
-            score: c.score,
-            weightedContribution: c.weightedContribution,
-          })),
-          {
-            component: "Overall (Modeled score)",
-            target: "",
-            weight: 100,
-            score: score.overall,
-            weightedContribution: score.overall,
-          },
-        ],
-      })
-    : toCSV({
-        columns: [{ key: "note", label: "Note" }],
-        rows: [{ note: OPPORTUNITY_SCORE_NEEDS_MEASURED_REVENUE }],
-      })
+  const waterfall = toCSV({
+    columns: [
+      { key: "label", label: "Step" },
+      { key: "value", label: "Value" },
+      { key: "cumulative", label: "Cumulative EBITDA" },
+    ],
+    rows: model.waterfall.steps as unknown as Record<string, unknown>[],
+  })
+
+  const waterfallEv = toCSV({
+    columns: [
+      { key: "metric", label: "Metric" },
+      { key: "value", label: "Value" },
+    ],
+    rows: [
+      { metric: "EV multiple", value: `${model.waterfall.ev.multiple}x` },
+      { metric: "Current EV", value: model.waterfall.ev.currentEv },
+      { metric: "Future EV", value: model.waterfall.ev.futureEv },
+      { metric: "Incremental EV", value: model.waterfall.ev.incrementalEv },
+    ],
+  })
 
   const conversionTargets = toCSV({
     columns: [
@@ -219,7 +204,8 @@ export function buildAnalysisCsv(
       { key: "savingsOpportunity", label: "Savings" },
       { key: "pctOfTotalBenefit", label: "% of Benefit", format: (v) => pct1((v as number) * 100) },
       { key: "cumulativeBenefitPct", label: "Cumulative Benefit", format: (v) => pct1((v as number) * 100) },
-      { key: "volumeSharePct", label: "Quantity Share", format: (v) => pct1((v as number) * 100) },
+      { key: "volumeSharePct", label: "Behavior Change", format: (v) => pct1((v as number) * 100) },
+      { key: "aboveBenchmarkAsp", label: "Above Benchmark ASP", format: (v) => (v ? "Yes" : "No") },
     ],
     rows: model.conversionTargets.targets as unknown as Record<string, unknown>[],
   })
@@ -231,19 +217,38 @@ export function buildAnalysisCsv(
       : [],
   })
 
-  const unallocated =
-    model.conversionTargets.unallocatedBenefit > 0
-      ? [
-          toCSV({
-            columns: [{ key: "note", label: "Not recommended" }],
-            rows: [
-              {
-                note: `${formatCurrency(model.conversionTargets.unallocatedBenefit)} of the modeled saving falls on uncategorized spend`,
-              },
-            ],
-          }),
-        ]
-      : []
+  const managedCare = toCSV({
+    columns: [
+      { key: "metric", label: "Metric" },
+      { key: "value", label: "Value" },
+    ],
+    rows: [
+      { metric: "Reimbursement low", value: `${model.managedCare.lowPct}% of Medicare` },
+      { metric: "Reimbursement high", value: `${model.managedCare.highPct}% of Medicare` },
+      { metric: "Midpoint", value: `${model.managedCare.midpointPct}% of Medicare` },
+      { metric: "Insight", value: model.managedCare.insight },
+    ],
+  })
+
+  const payback = toCSV({
+    columns: [
+      { key: "scenario", label: "Scenario" },
+      { key: "annualBenefit", label: "Annual Benefit" },
+      { key: "paybackYears", label: "Payback (yrs)", format: (v) => (v == null ? "—" : String(v)) },
+    ],
+    rows: [
+      {
+        scenario: `Investment: ${formatCurrency(model.payback.investmentCost)}`,
+        annualBenefit: "",
+        paybackYears: null,
+      },
+      ...model.payback.scenarios.map((s) => ({
+        scenario: s.scenario,
+        annualBenefit: s.annualBenefit,
+        paybackYears: s.paybackYears,
+      })),
+    ],
+  })
 
   return [
     "Current State Analysis",
@@ -258,11 +263,11 @@ export function buildAnalysisCsv(
     "Category Spend & ASP",
     categories,
     "",
-    "Vendor share of facility spend",
+    "Vendor Market Share",
     vendors,
     "",
-    "Supply spend by category",
-    supplySpend,
+    "Contribution Margin by Procedure",
+    contribution,
     "",
     "Individual Impact by Category",
     individualImpact,
@@ -272,34 +277,23 @@ export function buildAnalysisCsv(
     "",
     "AI Prospective Impact Engine",
     "",
-    "Opportunity Score",
+    "Contract Opportunity Score",
     opportunityScore,
     "",
-    `Conversion Targets: ${CONVERSION_TARGETS_LABEL}`,
+    "EBITDA to EV Waterfall",
+    waterfall,
+    waterfallEv,
+    "",
+    "Conversion Targets",
     ...(model.conversionTargets.headline ? [conversionHeadline] : []),
     conversionTargets,
-    ...unallocated,
+    "",
+    "Managed Care Reimbursement",
+    managedCare,
+    "",
+    "Payback Analysis",
+    payback,
   ].join("\n")
-}
-
-function marginRows(model: DashboardModel): { assumption: string; value: string }[] {
-  const m = model.margin
-  if (m.caseCount === 0) {
-    return [{ assumption: "Facility case margin", value: "— (no case data)" }]
-  }
-  const measured = formatPricedMarginPct(m.measuredPct === null ? null : m.measuredPct * 100)
-  const note = contractedMarginNote({
-    contractedMarginPct: m.contractedPct === null ? null : m.contractedPct * 100,
-    estimatedCaseCount: m.estimatedCaseCount,
-  })
-  return [
-    {
-      assumption: "Facility case margin",
-      value: `${measured} (${pricedCoverageLabel(m.pricedCaseCount, m.caseCount)}${estimatedCoverageSuffix(
-        m.estimatedCaseCount,
-      )}${note ? ` · ${note}` : ""})`,
-    },
-  ]
 }
 
 export function downloadAnalysisCsv(
@@ -360,46 +354,44 @@ export function buildAnalysisPdfPayload(
       spend: v.spend,
       share: v.share,
     })),
-    supplySpend: model.supplySpend.map((c) => ({
-      category: c.category,
-      spend: c.spend,
-      share: c.share,
+    contributionMargin: model.contributionMargin.map((c) => ({
+      procedure: c.procedure,
+      cases: c.cases,
+      supplyPerCase: c.supplyPerCase,
+      contributionMargin: c.contributionMargin,
+      marginPct: c.marginPct,
     })),
     categoryImpact: model.categoryImpact.map((c) => ({
       category: c.category,
+      cases: c.cases,
       annualImpact: c.annualImpact,
-      marginLiftPoints: c.marginLiftPoints,
+      impactPerCase: c.impactPerCase,
+      marginPct: c.marginPct,
+      newMarginPct: c.newMarginPct,
     })),
-    margin: {
-      measuredPct: model.margin.measuredPct,
-      contractedPct: model.margin.contractedPct,
-      pricedCaseCount: model.margin.pricedCaseCount,
-      estimatedCaseCount: model.margin.estimatedCaseCount,
-      caseCount: model.margin.caseCount,
-    },
-    netRevenueBasis: netRevenueBasisLabel(model.revenueBasis),
-    ebitdaBasis: ebitdaBasisLabel(current.ebitdaMarginPct),
-    enterpriseValue: {
-      scenario: model.enterpriseValue.scenario,
-      multiple: model.enterpriseValue.multiple,
-      currentEv: model.enterpriseValue.currentEv,
-      futureEv: model.enterpriseValue.futureEv,
-      incrementalEv: model.enterpriseValue.incrementalEv,
-    },
+    enterpriseValue: impact.enterpriseValue.map((ev) => ({
+      scenario: ev.scenario,
+      multiple: ev.multiple,
+      currentEv: ev.currentEv,
+      futureEv: ev.futureEv,
+      incrementalEv: ev.incrementalEv,
+    })),
     ai: {
-      opportunityOverall: model.opportunityScore?.overall ?? null,
-      opportunityNote: model.opportunityScore
-        ? null
-        : OPPORTUNITY_SCORE_NEEDS_MEASURED_REVENUE,
+      opportunityOverall: model.opportunityScore.overall,
+      waterfallFutureEbitda: model.waterfall.futureEbitda,
+      waterfallIncrementalEv: model.waterfall.ev.incrementalEv,
+      managedCareLowPct: model.managedCare.lowPct,
+      managedCareHighPct: model.managedCare.highPct,
+      paybackYears: model.payback.scenarios.map((s) => s.paybackYears),
     },
     conversionTargets: {
       headline: model.conversionTargets.headline || null,
-      unallocatedBenefit: model.conversionTargets.unallocatedBenefit,
       targets: model.conversionTargets.targets.map((t) => ({
         category: t.category,
         savingsOpportunity: t.savingsOpportunity,
         pctOfTotalBenefit: t.pctOfTotalBenefit,
         volumeSharePct: t.volumeSharePct,
+        aboveBenchmarkAsp: t.aboveBenchmarkAsp,
       })),
     },
   }

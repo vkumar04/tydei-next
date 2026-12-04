@@ -191,9 +191,10 @@ describe("rate selection honors the payor contract term", () => {
     const contracts = [commercialExpired, maInTerm]
     const caseDate = new Date("2025-06-01")
     expect(price(contracts, caseDate, 0, TODAY, "Aetna PPO")).toBe(0)
-    expect(price(contracts, caseDate, 0, TODAY, "Medicare Advantage")).toBe(800)
+    expect(price(contracts, caseDate, 0, TODAY, "Aetna Medicare Advantage")).toBe(800)
+    expect(price(contracts, caseDate, 0, TODAY, "Medicare Advantage")).toBe(0)
     expect(price(contracts, new Date("2024-06-01"), 0, TODAY, "Aetna PPO")).toBe(1000)
-    expect(price(contracts, new Date("2024-06-01"), 0, TODAY, "Medicare Advantage")).toBe(0)
+    expect(price(contracts, new Date("2024-06-01"), 0, TODAY, "Aetna Medicare Advantage")).toBe(0)
   })
 })
 

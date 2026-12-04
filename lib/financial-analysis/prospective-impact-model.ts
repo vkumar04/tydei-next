@@ -14,8 +14,6 @@ export interface FacilityModelAssumptions {
 
 export const DEFAULT_TERMINAL_GROWTH_PCT = 0.03
 
-export const IMPLIED_SUPPLY_COST_PCT = 0.3
-
 export const EV_MULTIPLES = {
   conservative: 10,
   expected: 12,

@@ -267,7 +267,7 @@ describe("getTrueMarginReport — Revenue backfill", () => {
         surgeonName: "Dr. A",
         primaryCptCode: "27447",
         totalSpend: 1000,
-        payorClass: "Commercial",
+        payorClass: "Aetna PPO",
         totalReimbursement: 0,
         dateOfSurgery: new Date("2026-02-01"),
         supplies: [

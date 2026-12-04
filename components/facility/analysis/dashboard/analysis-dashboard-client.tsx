@@ -14,27 +14,27 @@ import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { toast } from "sonner"
 import type { FacilityInsightSnapshot } from "@/lib/ai/analysis-insight-schemas"
 import { useFacilityAnalysisInsights } from "@/hooks/use-analysis-insights"
+import { buildDashboardModel, DEFAULT_AI_INPUTS, type DashboardModel } from "./model"
 import {
-  buildDashboardModel,
-  ebitdaBasisLabel,
-  netRevenueBasisLabel,
-  resolveRevenueBasis,
-  type DashboardModel,
-} from "./model"
-import {
-  avgReimbursementSliderMax,
   CurrentStateCards,
   FinancialAssumptionsCard,
   type RevenueMode,
 } from "./current-state-and-assumptions"
 import {
   CategoryAspTable,
-  VendorSpendShareTable,
-  SupplySpendTable,
+  VendorMarketShareTable,
+  ContributionMarginTable,
   IndividualImpactTable,
 } from "./analysis-tables"
 import { ProspectiveImpactSection } from "./prospective-impact-section"
-import { OpportunityScoreCard, ConversionTargetsCard } from "./ai-layer"
+import {
+  OpportunityScoreCard,
+  EbitdaEvWaterfallCard,
+  EvImpactPredictorCard,
+  ConversionTargetsCard,
+  PaybackAnalysisCard,
+  ManagedCareCard,
+} from "./ai-layer"
 import { GrowthSimulatorCard } from "./growth-simulator-card"
 import { AiInsightsPanel } from "./ai-insights-panel"
 import { UploadedDataControl } from "./uploaded-data-control"
@@ -76,7 +76,6 @@ export function seedRevenue(
 ): {
   mode: RevenueMode
   avgReimbursementPerCase: number
-  implied: boolean
 } {
   const cases = sample
     ? DEFAULT_FACILITY_ASSUMPTIONS.annualCaseVolume
@@ -87,11 +86,13 @@ export function seedRevenue(
       ? data.measuredReimbursement / data.reimbursementCoverage.withRate
       : 0)
   const fallbackPerCase = cases > 0 ? data.netRevenue / cases : 0
-  const implied = data.revenueIsImplied || coveredAvg <= 0
   return {
     mode: data.revenueIsImplied ? "manual" : "actuals",
-    avgReimbursementPerCase: implied ? fallbackPerCase : coveredAvg,
-    implied,
+    avgReimbursementPerCase: data.revenueIsImplied
+      ? fallbackPerCase
+      : coveredAvg > 0
+        ? coveredAvg
+        : fallbackPerCase,
   }
 }
 
@@ -110,21 +111,19 @@ function buildSnapshot(
     impactToEbitda: impact.impactToEbitda,
     impactToMarginPoints: impact.impactToMarginPoints,
     impactToDistributableCashFlow: impact.impactToDistributableCashFlow,
-    opportunityScoreOverall: model.opportunityScore?.overall ?? null,
-    opportunityComponents: (model.opportunityScore?.components ?? []).map((c) => ({
+    opportunityScoreOverall: model.opportunityScore.overall,
+    opportunityComponents: model.opportunityScore.components.map((c) => ({
       label: c.label,
       weight: c.weight,
       score: c.score,
     })),
-    evScenarios: [
-      {
-        scenario: model.enterpriseValue.scenario,
-        multiple: model.enterpriseValue.multiple,
-        currentEv: model.enterpriseValue.currentEv,
-        futureEv: model.enterpriseValue.futureEv,
-        incrementalEv: model.enterpriseValue.incrementalEv,
-      },
-    ],
+    evScenarios: impact.enterpriseValue.map((ev) => ({
+      scenario: ev.scenario,
+      multiple: ev.multiple,
+      currentEv: ev.currentEv,
+      futureEv: ev.futureEv,
+      incrementalEv: ev.incrementalEv,
+    })),
     topCategories: model.categoryAsp.slice(0, 6).map((c, i) => ({
       category: c.category,
       spend: c.spend,
@@ -324,29 +323,22 @@ export function AnalysisDashboardClient({
         spendShare: 0,
         asp: 0,
         volumeShare: 0,
+        marginPct: base.avgMarginPct,
       }))
     if (extras.length === 0) return base
     return { ...base, categories: [...base.categories, ...extras] }
   }, [effectiveData, customCategories, scopeIsEmpty])
 
-  const revenueSeed = seedRevenue(effectiveData, sampleMode)
-  const revenueIsImpliedSeed =
-    revenueMode === "manual" &&
-    revenueSeed.implied &&
-    avgReimbursementPerCase === revenueSeed.avgReimbursementPerCase
-  const revenueBasis = resolveRevenueBasis({
-    mode: revenueMode,
-    avgReimbursementPerCase,
-    seed: {
-      avgReimbursementPerCase: revenueSeed.avgReimbursementPerCase,
-      implied: revenueSeed.implied,
-    },
-    revenueIsImplied: effectiveData.revenueIsImplied,
-  })
-
-  const model = buildDashboardModel(effectiveAssumptions, savings, dataForModel, {
-    revenueBasis,
-  })
+  const model = useMemo(
+    () =>
+      buildDashboardModel(
+        effectiveAssumptions,
+        savings,
+        DEFAULT_AI_INPUTS,
+        dataForModel,
+      ),
+    [effectiveAssumptions, savings, dataForModel],
+  )
 
   const usingDefaultScope = scopeData === null || override !== null
   const windowIsAnnual = Math.abs(effectiveData.windowMonths - 12) < 0.2
@@ -496,8 +488,6 @@ export function AnalysisDashboardClient({
           <CurrentStateCards
             current={model.prospective.current}
             {...(spendSublabel ? { spendSublabel } : {})}
-            netRevenueSublabel={netRevenueBasisLabel(model.revenueBasis)}
-            ebitdaSublabel={ebitdaBasisLabel(model.prospective.current.ebitdaMarginPct)}
           />
 
       <FinancialAssumptionsCard
@@ -509,33 +499,21 @@ export function AnalysisDashboardClient({
           avgReimbursementPerCase,
           onAvgReimbursementChange: setAvgReimbursementPerCase,
           measuredReimbursement: effectiveData.measuredReimbursement,
-          estimate: {
-            contractedReimbursement: effectiveData.measuredContractedReimbursement,
-            estimatedReimbursement: effectiveData.measuredEstimatedReimbursement,
-            estimatedCases: effectiveData.reimbursementCoverage.estimated,
-          },
           coverage: effectiveData.reimbursementCoverage,
           annualCaseVolume: assumptions.annualCaseVolume,
           netRevenue: effectiveNetRevenue,
-          implied: revenueIsImpliedSeed,
-          sliderMax: avgReimbursementSliderMax(
-            revenueSeed.avgReimbursementPerCase,
-            avgReimbursementPerCase,
-          ),
         }}
-        margin={model.margin}
       />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <CategoryAspTable rows={model.categoryAsp} />
-        <VendorSpendShareTable rows={model.vendorShare} />
+        <VendorMarketShareTable rows={model.vendorShare} />
       </div>
 
-      <SupplySpendTable rows={model.supplySpend} />
+      <ContributionMarginTable rows={model.contributionMargin} />
 
       <ProspectiveImpactSection
         impact={model.prospective.impact}
-        enterpriseValue={model.enterpriseValue}
         currentVendorSpend={assumptions.currentVendorSpend}
         onSavingsChange={setSavings}
       />
@@ -545,9 +523,8 @@ export function AnalysisDashboardClient({
       <div>
         <h2 className="text-xl font-bold">AI Prospective Impact Engine</h2>
         <p className="text-muted-foreground">
-          A modeled score from your facility data, savings allocated by spend
-          share, and an on-demand AI read of the opportunity and enterprise
-          value.
+          Deterministic scoring with an on-demand AI read of the opportunity,
+          conversion targets, managed-care reimbursement, and enterprise value.
         </p>
       </div>
 
@@ -557,7 +534,7 @@ export function AnalysisDashboardClient({
         error={insights.error}
         onGenerate={() =>
           insights.mutate({
-            snapshot: buildSnapshot(model, model.revenueBasis === "implied"),
+            snapshot: buildSnapshot(model, effectiveData.revenueIsImplied),
             scope: appliedScopeRef.current.input,
           })
         }
@@ -565,9 +542,19 @@ export function AnalysisDashboardClient({
 
       <OpportunityScoreCard score={model.opportunityScore} />
 
+      <div className="grid gap-6 lg:grid-cols-2">
+        <EbitdaEvWaterfallCard waterfall={model.waterfall} />
+        <EvImpactPredictorCard waterfall={model.waterfall} />
+      </div>
+
       <ConversionTargetsCard result={model.conversionTargets} />
 
-          <GrowthSimulatorCard assumptions={effectiveAssumptions} />
+      <div className="grid gap-6 lg:grid-cols-2">
+        <PaybackAnalysisCard result={model.payback} />
+        <ManagedCareCard prediction={model.managedCare} />
+      </div>
+
+          <GrowthSimulatorCard assumptions={assumptions} />
         </>
       )}
     </div>

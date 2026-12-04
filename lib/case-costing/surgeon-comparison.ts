@@ -1,7 +1,6 @@
 import {
   avgMarginPerPricedCase,
   pricedCaseMargin,
-  surgeonMarginPct,
   type PricedMarginCase,
 } from "./priced-margin"
 import { supplyCompliancePercent, type CaseSupplyCompliance } from "./compliance"
@@ -17,11 +16,9 @@ export interface SurgeonComparisonRow {
   surgeonName: string
   totalCases: number
   pricedCases: number
-  estimatedCases: number
   avgSpendPerCase: number
   avgMarginPerPricedCase: number | null
   marginPercent: number | null
-  contractedMarginPercent: number | null
   contractComplianceRate: number | null
 }
 
@@ -48,14 +45,9 @@ export function aggregateSurgeonComparison(
       surgeonName: name,
       totalCases: list.length,
       pricedCases: priced.pricedCaseCount,
-      estimatedCases: priced.split.estimatedCaseCount,
       avgSpendPerCase: totalSpend / list.length,
       avgMarginPerPricedCase: avgMarginPerPricedCase(priced),
-      marginPercent: surgeonMarginPct(priced.marginPct, priced.pricedCaseCount),
-      contractedMarginPercent: surgeonMarginPct(
-        priced.split.contractedMarginPct,
-        priced.pricedCaseCount,
-      ),
+      marginPercent: priced.marginPct,
       contractComplianceRate: supplyCompliancePercent(
         list.map((c) => c.supplyCompliance),
       ),

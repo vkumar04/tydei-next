@@ -49,10 +49,9 @@ export function MultiProcedureRuleFields({
         ))}
       </div>
       <p className="text-xs text-muted-foreground">
-        Leave all three blank when the contract has no rule: a case is then paid its single
-        highest-rate procedure. With a rule, a case&apos;s rated procedures are ranked by rate:
-        the highest is paid at the primary percent, the next at the secondary percent, and the
-        rest at the additional percent.
+        The rule is recorded with the contract for reference. Case pricing does not apply it:
+        a case is paid its single highest-rate procedure. Leave all three blank when the
+        contract has no rule.
       </p>
     </fieldset>
   )

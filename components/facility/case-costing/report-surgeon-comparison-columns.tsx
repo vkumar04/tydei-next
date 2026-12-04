@@ -4,7 +4,6 @@ import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
 import { complianceBadgeVariant, formatCompliancePercent } from "@/lib/case-costing/compliance"
 import {
-  estimatedCoverageSuffix,
   pricedCoverageLabel,
 } from "@/lib/case-costing/priced-margin"
 
@@ -12,7 +11,6 @@ export interface SurgeonComparisonRow {
   name: string
   cases: number
   pricedCases: number
-  estimatedCases: number
   totalSpend: number
   avgMarginPerPricedCase: number | null
   complianceRate: number | null
@@ -73,7 +71,6 @@ export const surgeonComparisonColumns: ColumnDef<SurgeonComparisonRow>[] = [
           )}
           <div className="text-xs text-muted-foreground">
             {pricedCoverageLabel(row.original.pricedCases, row.original.cases)}
-            {estimatedCoverageSuffix(row.original.estimatedCases)}
           </div>
         </div>
       )

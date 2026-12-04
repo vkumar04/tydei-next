@@ -12,46 +12,32 @@ export interface ScoreInput {
 }
 
 export interface SurgeonScoreResult {
-  payorMixScore: number | null
+  payorMixScore: number
   spendScore: number
-  bmiScore: number | null
-  ageScore: number | null
-  timeScore: number | null
+  bmiScore: number
+  ageScore: number
+  timeScore: number
   overallScore: number
   color: ScoreColor
 }
 
-export const SURGEON_SCORE_PAYOR_MIX_MEANING =
-  "payor mix is the share of the payor classes seen on the surgeon's cases that are commercial or private, not a share of cases or dollars"
-
-export function surgeonScoreInputsNote(hasPayorMix: boolean): string {
-  const used = hasPayorMix
-    ? "the average of spend per case (100 − average spend ÷ $500) and payor mix"
-    : "spend per case only (100 − average spend ÷ $500); no payor data"
-  const meaning = hasPayorMix ? `; ${SURGEON_SCORE_PAYOR_MIX_MEANING}` : ""
-  return `Score is ${used}${meaning}. BMI, age and OR time are left out: there is no data for them.`
-}
-
-function present(value: number | null | undefined): value is number {
-  return value !== null && value !== undefined && Number.isFinite(value)
-}
+export const DEFAULT_BMI_UNDER_40_PCT = 80
+export const DEFAULT_AGE_UNDER_65_PCT = 70
 
 export function calculateSurgeonScores(input: ScoreInput): SurgeonScoreResult {
   const payorMixScore =
     input.totalPayors > 0
       ? (input.commercialOrPrivatePayors / input.totalPayors) * 100
-      : null
-  const bmiScore = present(input.bmiUnder40Pct) ? clamp0100(input.bmiUnder40Pct) : null
-  const ageScore = present(input.ageUnder65Pct) ? clamp0100(input.ageUnder65Pct) : null
+      : 0
+  const bmiScore = clamp0100(input.bmiUnder40Pct ?? DEFAULT_BMI_UNDER_40_PCT)
+  const ageScore = clamp0100(input.ageUnder65Pct ?? DEFAULT_AGE_UNDER_65_PCT)
   const spendScore = Math.max(0, 100 - input.avgSpendPerCase / 500)
-  const timeScore = present(input.avgCaseTimeMinutes)
-    ? Math.max(0, 100 - input.avgCaseTimeMinutes / 5)
-    : null
-  const components = [spendScore, payorMixScore, bmiScore, ageScore, timeScore].filter(
-    (v): v is number => v !== null,
-  )
+  const timeScore =
+    input.avgCaseTimeMinutes == null
+      ? 0
+      : Math.max(0, 100 - input.avgCaseTimeMinutes / 5)
   const overallScore = Math.round(
-    components.reduce((sum, v) => sum + v, 0) / components.length,
+    (payorMixScore + bmiScore + ageScore + spendScore + timeScore) / 5,
   )
   let color: ScoreColor
   if (overallScore >= 75) color = "green"

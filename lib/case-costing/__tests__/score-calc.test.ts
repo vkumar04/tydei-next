@@ -1,7 +1,12 @@
 import { describe, it, expect } from "vitest"
-import { calculateSurgeonScores, calculateMargin } from "../score-calc"
+import {
+  calculateSurgeonScores,
+  calculateMargin,
+  DEFAULT_AGE_UNDER_65_PCT,
+  DEFAULT_BMI_UNDER_40_PCT,
+} from "../score-calc"
 
-describe("calculateSurgeonScores (s3-surgeon-score)", () => {
+describe("calculateSurgeonScores (s3-surgeon-score, v0 5-part)", () => {
   it("payorMixScore = (commercial / total) × 100", () => {
     const r = calculateSurgeonScores({
       commercialOrPrivatePayors: 7,
@@ -11,13 +16,13 @@ describe("calculateSurgeonScores (s3-surgeon-score)", () => {
     expect(r.payorMixScore).toBe(70)
   })
 
-  it("returns a null payor mix score when there is no payor data", () => {
+  it("scores payor mix 0 when there is no payor data", () => {
     const r = calculateSurgeonScores({
       commercialOrPrivatePayors: 0,
       totalPayors: 0,
       avgSpendPerCase: 1000,
     })
-    expect(r.payorMixScore).toBeNull()
+    expect(r.payorMixScore).toBe(0)
   })
 
   it("spendScore = clamp(100 - avg/500, 0, 100)", () => {
@@ -27,20 +32,19 @@ describe("calculateSurgeonScores (s3-surgeon-score)", () => {
     expect(calculateSurgeonScores({ ...base, avgSpendPerCase: 0 }).spendScore).toBe(100)
   })
 
-  it("leaves BMI, age and OR time out of the score when they have no data", () => {
+  it("defaults BMI to 80 and age to 70, and scores missing OR time 0", () => {
     const r = calculateSurgeonScores({
       commercialOrPrivatePayors: 7,
       totalPayors: 10,
       avgSpendPerCase: 20_000,
     })
-    expect(r.bmiScore).toBeNull()
-    expect(r.ageScore).toBeNull()
-    expect(r.timeScore).toBeNull()
-    expect(r.overallScore).toBe(Math.round((70 + 60) / 2))
-  })
-
-  it("a missing input never scores 0 and never takes a default", () => {
-    const withNulls = calculateSurgeonScores({
+    expect(DEFAULT_BMI_UNDER_40_PCT).toBe(80)
+    expect(DEFAULT_AGE_UNDER_65_PCT).toBe(70)
+    expect(r.bmiScore).toBe(80)
+    expect(r.ageScore).toBe(70)
+    expect(r.timeScore).toBe(0)
+    expect(r.overallScore).toBe(Math.round((70 + 80 + 70 + 60 + 0) / 5))
+    const rNull = calculateSurgeonScores({
       commercialOrPrivatePayors: 7,
       totalPayors: 10,
       avgSpendPerCase: 20_000,
@@ -48,26 +52,20 @@ describe("calculateSurgeonScores (s3-surgeon-score)", () => {
       ageUnder65Pct: null,
       avgCaseTimeMinutes: null,
     })
-    const without = calculateSurgeonScores({
+    expect(rNull.overallScore).toBe(r.overallScore)
+  })
+
+  it("overallScore = mean of the five parts", () => {
+    const r = calculateSurgeonScores({
       commercialOrPrivatePayors: 7,
       totalPayors: 10,
       avgSpendPerCase: 20_000,
+      avgCaseTimeMinutes: 0,
     })
-    expect(withNulls.overallScore).toBe(without.overallScore)
-    expect(withNulls.timeScore).toBeNull()
-    expect(withNulls.overallScore).toBe(65)
+    expect(r.overallScore).toBe(76)
   })
 
-  it("re-weights over the spend score alone when payor data is missing too", () => {
-    const r = calculateSurgeonScores({
-      commercialOrPrivatePayors: 0,
-      totalPayors: 0,
-      avgSpendPerCase: 20_000,
-    })
-    expect(r.overallScore).toBe(60)
-  })
-
-  it("includes BMI, age and OR time once real data is supplied", () => {
+  it("uses real BMI, age and OR time when supplied", () => {
     const r = calculateSurgeonScores({
       commercialOrPrivatePayors: 7,
       totalPayors: 10,
@@ -79,14 +77,25 @@ describe("calculateSurgeonScores (s3-surgeon-score)", () => {
     expect(r.overallScore).toBe(Math.round((70 + 60 + 90 + 50 + 80) / 5))
   })
 
+  it("tops out at 70 when BMI, age and OR time are missing, so green is unreachable", () => {
+    const r = calculateSurgeonScores({
+      commercialOrPrivatePayors: 10,
+      totalPayors: 10,
+      avgSpendPerCase: 0,
+    })
+    expect(r.overallScore).toBe(70)
+    expect(r.color).toBe("amber")
+  })
+
   it("color ≥75 → green", () => {
     const r = calculateSurgeonScores({
       commercialOrPrivatePayors: 9,
       totalPayors: 10,
       avgSpendPerCase: 10_000,
+      avgCaseTimeMinutes: 50,
     })
-    expect(r.overallScore).toBe(85)
     expect(r.color).toBe("green")
+    expect(r.overallScore).toBeGreaterThanOrEqual(75)
   })
 
   it("color ≥50 and <75 → amber", () => {
@@ -111,7 +120,10 @@ describe("calculateSurgeonScores (s3-surgeon-score)", () => {
     const r = calculateSurgeonScores({
       commercialOrPrivatePayors: 10,
       totalPayors: 10,
-      avgSpendPerCase: 25_000,
+      avgSpendPerCase: 0,
+      bmiUnder40Pct: 75,
+      ageUnder65Pct: 50,
+      avgCaseTimeMinutes: 250,
     })
     expect(r.overallScore).toBe(75)
     expect(r.color).toBe("green")
@@ -155,35 +167,5 @@ describe("calculateMargin", () => {
     expect(r.grossMargin).toBe(-1_000)
     expect(r.marginPct).toBe(-25)
     expect(r.trend).toBe("DOWN")
-  })
-})
-
-describe("the score names the inputs it used (s3-surgeon-score)", () => {
-  it("names spend per case and payor mix, and says what payor mix means", async () => {
-    const { surgeonScoreInputsNote } = await import("@/lib/case-costing/score-calc")
-    const both = surgeonScoreInputsNote(true)
-    expect(both).toContain("spend per case")
-    expect(both).toContain("payor mix")
-    expect(both).toContain("share of the payor classes seen")
-    expect(both).toContain("not a share of cases or dollars")
-    expect(both).toContain("BMI, age and OR time are left out")
-    const spendOnly = surgeonScoreInputsNote(false)
-    expect(spendOnly).toContain("spend per case only")
-    expect(spendOnly).toContain("no payor data")
-  })
-
-  it("the scorecard prints the note above the table and on each score", async () => {
-    const { readFileSync } = await import("node:fs")
-    const { join } = await import("node:path")
-    const tab = readFileSync(
-      join(process.cwd(), "components/facility/case-costing/surgeons-tab.tsx"),
-      "utf8",
-    )
-    expect(tab).toContain("surgeonScoreInputsNote(true)")
-    const cols = readFileSync(
-      join(process.cwd(), "components/facility/case-costing/surgeon-scorecard-columns.tsx"),
-      "utf8",
-    )
-    expect(cols).toContain("surgeonScoreInputsNote(s.payorMixScore !== null)")
   })
 })

@@ -7,7 +7,6 @@ import {
   savingsOverCasesLabel,
 } from "@/lib/case-costing/case-costing-labels"
 import {
-  caseSupplyCompliance,
   complianceBand,
   complianceBadgeVariant,
   LOW_COMPLIANCE_THRESHOLD,
@@ -57,19 +56,19 @@ describe("case-costing labels say what the number is (x-case-costing-labels)", (
     )
   })
 
-  it("weights the per-case compliance badge by spend, like the Compliance tab", () => {
-    const pct = caseSupplyCompliance([
-      { vendorItemNo: "A", isOnContract: true, extendedCost: 900 },
-      { vendorItemNo: "B", isOnContract: false, extendedCost: 50 },
-      { vendorItemNo: "C", isOnContract: false, extendedCost: 50 },
-    ]).compliancePercent
-    expect(pct).toBe(90)
-    expect(src("components/facility/case-costing/cases-list-tab.tsx")).toContain(
-      "caseSupplyCompliance(",
-    )
+  it("measures the Cases list per-case compliance by supply count, unweighted", () => {
+    const text = src("components/facility/case-costing/cases-list-tab.tsx")
+    expect(text).not.toContain("caseSupplyCompliance(")
+    expect(text).toContain("(onContractCount / supplyCount) * 100")
   })
 
-  it("colours compliance with one threshold everywhere, Compare included", () => {
+  it("colours Compare compliance with its own 90% band", () => {
+    const text = src("app/dashboard/case-costing/compare/compare-client.tsx")
+    expect(text).toContain("surgeon.contractComplianceRate >= 90")
+    expect(text).not.toContain("complianceBadgeVariant(")
+  })
+
+  it("colours compliance with one 80/50 threshold everywhere else", () => {
     expect(LOW_COMPLIANCE_THRESHOLD).toBe(80)
     expect(complianceBadgeVariant(85)).toBe("default")
     expect(complianceBadgeVariant(80)).toBe("default")
@@ -80,7 +79,6 @@ describe("case-costing labels say what the number is (x-case-costing-labels)", (
     expect(complianceBand(50)).toBe("fair")
     expect(complianceBand(49.9)).toBe("poor")
     for (const file of [
-      "app/dashboard/case-costing/compare/compare-client.tsx",
       "components/facility/case-costing/case-list-columns.tsx",
       "components/facility/case-costing/compliance-columns.tsx",
       "components/facility/case-costing/report-surgeon-comparison-columns.tsx",

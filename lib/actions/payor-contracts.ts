@@ -212,10 +212,6 @@ export async function calculatePayorMargins(input: {
     totalEstimatedReimbursement: margin.pricedReimbursement,
     totalMargin: margin.pricedMargin,
     avgMarginPercent: margin.marginPct,
-    contractedReimbursement: margin.split.contractedReimbursement,
-    estimatedReimbursement: margin.split.estimatedReimbursement,
-    estimatedCases: margin.split.estimatedCaseCount,
-    contractedMarginPercent: margin.split.contractedMarginPct,
     basisCounts,
     caseMargins: filtered.slice(0, limit),
   })

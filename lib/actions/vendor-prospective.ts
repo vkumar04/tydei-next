@@ -21,7 +21,7 @@ import {
   pricedCaseFields,
   resolveCaseReimbursement,
 } from "@/lib/case-costing/cpt-rate-map"
-import { reimbursementBasisSplit } from "@/lib/case-costing/priced-margin"
+import { pricedCaseMargin } from "@/lib/case-costing/priced-margin"
 import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
 import { vendorRelatedFacilityWhere } from "@/lib/vendors/related-facilities"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
@@ -193,7 +193,7 @@ export async function getFacilityCurrentStateForVendor(
     if (t < minSurgeryMs) minSurgeryMs = t
     if (t > maxSurgeryMs) maxSurgeryMs = t
   }
-  const split = reimbursementBasisSplit(
+  const split = pricedCaseMargin(
     cases.map((c) => ({
       totalSpend: 0,
       ...pricedCaseFields(

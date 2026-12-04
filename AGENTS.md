@@ -326,12 +326,15 @@ never the test.
     `lib/case-costing/payor-compatibility.ts` (`casePayorProfile`,
     `compatiblePayorContracts`, `casesCompatibleWithPayorContract`). A case
     with no stored reimbursement is priced only from contracts its
-    `payorClass` is compatible with: blank/unknown and self-pay get none;
-    commercial and workers' comp use their own class (name-matched
-    contracts first, else the class pool); Medicare needs a Medicare
-    Advantage marker or a name match to an MA contract; Medicaid needs a
-    managed marker or a name match to a managed-Medicaid contract; anything
-    else prices only by name match. `resolveCaseReimbursement` and the
+    `payorClass` is compatible with, and only by name: blank/unknown and
+    self-pay get none; a commercial case prices only from commercial
+    contracts whose payor name matches its payor, workers' comp only from
+    matching workers' comp contracts, Medicare only from matching Medicare
+    Advantage contracts, Medicaid only from matching managed-Medicaid
+    contracts, and anything else from a matching contract of any type. A
+    case whose payor matches no contract of its own is unpriced; there is
+    no class pool and no "estimated" pricing from another payor's contract
+    (reverted to the pre-Dec-1 rule on 2026-12-04). `resolveCaseReimbursement` and the
     single-contract margin surfaces both go through it, and every
     `resolveCaseReimbursement` call passes `payorClass` and `payorContractId`
     (`payor-rate-loader-scanner.test.ts`).
@@ -345,8 +348,8 @@ never the test.
       1. a stored reimbursement above zero wins over everything;
       2. a link to a contract in the facility's rate-eligible list prices the
          case from that contract only — no rate for the CPT, or a surgery
-         date outside the contract's term, is $0, never a fall back to the
-         pool — and the case counts toward that contract alone on the
+         date outside the contract's term, is $0, never a fall back to a
+         name match — and the case counts toward that contract alone on the
          single-contract surfaces, whatever its `payorClass` says (and only
          while its surgery date is inside the term, like every case there);
       3. a link that is not in that list (another facility's contract, a
@@ -410,8 +413,8 @@ never the test.
       date is inside the contract's term (`payorContractTermContains`), and
       price every remaining case with `resolveCaseReimbursement` on the
       single-contract schedule from `loadPayorContractRateSchedule`: stored
-      reimbursement first, then the contract's in-term rates for the primary
-      and procedure CPTs under its multiple-procedure rule (below). A case
+      reimbursement first, then the contract's in-term rate for the highest
+      single CPT among the primary and procedure CPTs (below). A case
       outside the term is on neither surface,
       whether or not it has a stored reimbursement: the contract did not
       cover it. A case is "priced" when that amount is above zero
@@ -419,102 +422,41 @@ never the test.
       rate), and the margin and margin % are `pricedCaseMargin` over the
       same list, so one contract shows the same priced count, total and
       margin on both, and each case is priced the same on every surface.
-      Per-contract totals do not sum to the facility total: a pooled case
-      counts on every compatible contract, and a case outside every
+      Per-contract totals do not sum to the facility total: a case whose
+      name matches two contracts counts on both, and a case outside every
       compatible contract's term counts on none. Never call `rateAsOf` from
       an action.
-    - **Multiple-procedure pricing.** `PayorContract.multiProcedureRule` is
-      one shape, `{ primaryPercent, secondaryPercent, additionalPercent |
-      null }`, each 0–100 (`multiProcedureRuleSchema`,
-      `lib/validators/payor-contracts.ts`); `{}` means the contract has no
-      rule. Read it only through `parseMultiProcedureRule`
-      (`lib/case-costing/multi-procedure-rule.ts`), which returns `null` for
-      `{}` or anything unreadable and still reads the two legacy shapes
-      (`{ primary, secondary }`, `{ reductionPercent, appliesTo:
-      "secondary" }`); write it with `multiProcedureRuleToJson`. The facility
-      and admin create/update actions accept `multiProcedureRule` (`null`
-      clears it), and the extraction's `multiProcedureRules` pre-fills the
-      facility form. `resolveCaseReimbursement` prices each allowed contract
-      on its own: `rateAsOf` for every distinct CPT on the case (primary and
-      procedures together) against that contract's rates, ranked highest
-      first, then `multiProcedurePayable` — with a rule, first × primary %,
-      second × secondary %, the rest × additional % (secondary % when null),
-      each line rounded to the cent; with no rule, the highest rate alone.
-      Two contracts' rates are never mixed. Which contract's amount the
-      case gets depends on whether the allowed contracts are the same payor:
-      - Contracts of the same payor (`sameContractPayor`: same `payorType`
-        and `payorNameMatches` on their names; on the schedule,
-        `CptRateSchedule.samePayor(idA, idB)`) are a duplicate or a renewal.
-        The more current one for the case replaces the other, even when it
-        pays less — a renewal with lower rates replaces the old contract,
-        and a dated schedule beats an undated copy. Only when dating cannot
-        decide (nothing dates either one, the same dates, no surgery date)
-        does the higher amount win. A contract with no rate for the case
-        never wins.
-        - **Term start decides first; rate dates only break a tie**
-          (`isMoreCurrent`). The contract with the later term start
-          (`effectiveDate`) is the more current one, whichever CPTs the
-          case carries, so an evergreen contract amended in place never
-          outranks its renewal for some codes and not others. Rate dates
-          are compared only when the term starts are equal. A contract
-          with no term start is placed by its rate date instead.
-        - **A rate's date** is its `effectiveDate`, or its contract's term
-          start when the rate has none, and never earlier than the term
-          start. A rate that is not yet in effect on the surgery date (the
-          fallback to the contract's earliest rate) counts from the term
-          start too, so a renewal whose first rate starts a few weeks into
-          its term is not left undated. A rate with no date on a contract
-          with no term start stays undated.
-        - **A contract's rate date for a case** is the oldest of the dates
-          of the rates it prices that case with (undated rates are left
-          out). One code amended later does not make a contract current
-          for a case that also uses its older rates.
-        - **Same-payor matching is pairwise, and a drop is final.** A
-          generic name ("Blue Cross Blue Shield") matches each state plan,
-          while two state plans do not match each other. A contract is
-          dropped when any same-payor contract priced for the case is more
-          current — including one that is itself dropped by a third
-          (`standingContracts`). The result does not depend on the order
-          of the contracts, and adding a newer contract can only drop
-          more, never bring a dropped one back. The highest amount among
-          the contracts left wins. Do not bring back a union-find grouping
-          or a "dropped only by a survivor" rule.
-      - Across different payors pooled by class, the highest amount wins.
-      - A rule set on only one of two same-payor contracts therefore applies
-        exactly when that contract is the one in effect for the surgery
-        date. When dating cannot decide, the ruled contract wins only if it
-        pays more. Set the rule on both contracts of a renewal pair, or
-        expire the old one.
-      - The single-contract cards each price a pooled case from their own
-        contract, so their totals overlap on pooled cases and do not sum to
-        the facility total; the facility-wide surfaces price each case once.
-
-      The rule lives on `CptRateSchedule.multiProcedureRules`, filled from
-      `payorRateContractSelect`, so every surface gets it from the schedule
-      and none reads the column itself. `primaryPercent` must be above 0 —
-      the schema and the form refuse it and the parser ignores a stored
-      one, so a 0/0 rule can never price a contract's cases at $0. The
-      facility upload form takes the extracted rule through
-      `multiProcedureRuleFromExtraction`: percents as given, a rule returned
-      as fractions (primary ≤ 1) converted, anything else dropped; a
-      re-extract with no rule clears the inputs. Decisions:
-      - Rank is by rate, not by `primaryCptCode`. The imported primary is
-        often not the main procedure (C9290 is the "primary" on every case
-        that carries it).
-      - A CPT counts once per case however often it is listed. The data has
-        no units or modifier (-50, -51, -59), and the primary is repeated in
-        the procedure list on every case, so a repeat cannot be told from a
-        bilateral procedure. Bilateral cases are under-priced until a units
-        or modifier field exists.
-      - Add-on and drug codes are not exempt from the reduction and are
-        ranked like any other rated code. Nothing identifies them: case
-        procedures and rate rows carry a bare code, the AMA add-on list is
-        not range-shaped, and the HCPCS letter prefix that would catch
-        C9290 (a drug) also catches S2118 and G0260, which are whole
-        procedures here. For the same reason a case whose only rated code is
-        an add-on or drug code still counts as priced at that rate; no
-        add-on-only rule exists. Do not add a prefix or range heuristic —
-        an explicit per-rate flag is the way to do it.
+    - **Rate selection (pre-Dec-1 rule, restored 2026-12-04).**
+      `resolveCaseReimbursement` pools the rates of every allowed contract
+      (the linked one, or the name-matched ones) per CPT, keeps only the
+      rates of contracts whose term contains the surgery date (today when
+      the case has no date; `payorContractTermContains`), and takes the
+      rate effective on the surgery date: when no rate for the CPT is dated
+      the highest wins; otherwise the latest dated rate on or before the
+      surgery date, or the earliest dated rate when the surgery date is
+      before all of them (and the earliest when the case has no date).
+      Dated rates beat undated ones. Rates that start on the same day are
+      ordered by rate, so the higher wins. The case is paid its highest
+      single CPT rate across the primary and procedure CPTs; there is no
+      multiple-procedure reduction and no same-payor tie-break, so a
+      renewal and its predecessor compete through their rate dates like
+      any other pair. `payorContractId` on the result is the contract of
+      the winning rate.
+    - **The multiple-procedure rule is recorded, not priced.**
+      `PayorContract.multiProcedureRule` is one shape, `{ primaryPercent,
+      secondaryPercent, additionalPercent | null }`, each 0–100
+      (`multiProcedureRuleSchema`, `lib/validators/payor-contracts.ts`);
+      `{}` means the contract has no rule. Read it only through
+      `parseMultiProcedureRule` (`lib/case-costing/multi-procedure-rule.ts`),
+      which returns `null` for `{}` or anything unreadable and still reads
+      the two legacy shapes (`{ primary, secondary }`, `{ reductionPercent,
+      appliesTo: "secondary" }`); write it with `multiProcedureRuleToJson`.
+      The facility and admin create/update actions accept
+      `multiProcedureRule` (`null` clears it), the extraction's
+      `multiProcedureRules` pre-fills the facility form through
+      `multiProcedureRuleFromExtraction`, and the dialogs show it ("Not set"
+      for an empty rule, never an invented 100/50). Case pricing does not
+      read it, and the form says so; the rate schedule does not load it.
     - **No surface shows the stored reimbursement alone.**
       `Case.totalReimbursement` is only the resolver's first input and
       `Case.margin` is never displayed. Every reader — the case list and
@@ -549,18 +491,10 @@ never the test.
       (`CaseReimbursement`), never a bare number. `basis`
       (`ReimbursementBasis`, `lib/case-costing/reimbursement-basis.ts`) is
       `stored` (the case's own stored reimbursement), `linked` (a valid
-      `payorContractId`), `name_matched` (a contract matched to the case's
-      payor by name), `pooled` (the class-pool fallback: no link and no
-      name-matched contract, so another payor's contract prices the case)
-      or `none` (unpriced; the amount is 0 and the contract id is null).
-      A payor name that matches contracts of two different payors (a case
-      marked "Blue Cross Blue Shield" with a Texas and an Ohio plan on
-      file, which are not `sameContractPayor`) cannot say which plan is
-      the case's own, so that selection is `pooled` too, not
-      `name_matched`; a name that matches one payor's contracts, however
-      many, is `name_matched`.
-      `payorContractId` is the contract whose amount won, null for `stored`
-      and `none`.
+      `payorContractId`), `name_matched` (contracts matched to the case's
+      payor by name, one payor or several) or `none` (unpriced; the amount
+      is 0 and the contract id is null). `payorContractId` is the contract
+      whose rate won, null for `stored` and `none`.
       - The basis is the selection itself, not a second guess:
         `payorContractSelectionForCase` (`payor-compatibility.ts`) returns
         the allowed contracts together with how they were chosen,
@@ -569,52 +503,19 @@ never the test.
         id set). Never derive a basis from `payorClass` or a name
         comparison outside that function, and never write a basis literal
         in an action or component.
-      - **Contracted** is `stored`, `linked` and `name_matched`;
-        **estimated** is `pooled`; **unpriced** is an amount of 0
-        (`reimbursementBasisKind`).
-      - **One reducer:** `reimbursementBasisSplit`
-        (`lib/case-costing/priced-margin.ts`) sums contracted, estimated and
-        unpriced amounts, spend and counts, and the contracted-only margin
-        %. `pricedCaseMargin` is built on it and carries it as `split`, so
-        `PricedMarginCase` requires `reimbursementBasis` and a surface
-        cannot total reimbursement without it. `reimbursementBasisCounts`
-        counts priced cases per basis for the single-contract surfaces.
+      - **One reducer:** `pricedCaseMargin`
+        (`lib/case-costing/priced-margin.ts`) sums priced and unpriced
+        amounts, spend and counts. `PricedMarginCase` carries
+        `reimbursementBasis`; `reimbursementBasisCounts` counts priced cases
+        per basis for the single-contract surfaces (`basisCountsLabel`), and
+        a per-case row carries `ReimbursementBasisBadge` (Actual / Linked /
+        Name-matched; `components/facility/case-costing/reimbursement-basis.tsx`).
         Pass the resolver's result on with `pricedCaseFields(...)`; a call
         that keeps `.amount` and drops the basis fails the scanner.
-      - **Display rule.** Wherever a reimbursement total or a margin is
-        shown and any case in it is estimated, the surface shows the split:
-        the headline is `reimbursementHeadline` ("$1.31M — $494K contracted
-        · $813K estimated"), a secondary line is `reimbursementSplitNote`,
-        a coverage label adds `estimatedCoverageSuffix` ("90 of 674 cases
-        priced · 57 estimated"), and a per-case row carries
-        `ReimbursementBasisBadge` ("estimated from <contract name>";
-        `components/facility/case-costing/reimbursement-basis.tsx`). Margin
-        % stays measured on all priced cases; `contractedMarginNote` prints
-        the contracted-only margin % beside it. With nothing estimated the
-        surface reads exactly as it did before the split existed: the
-        helpers return nothing, the "Reimbursement …" lines, the scorecard
-        table's Reimbursement column (`surgeonScorecardColumnsFor`) and the
-        PDF's contracted / estimated rows and columns
-        (`surgeonScorecardSummaryRows`, `surgeonScorecardTable`) are not
-        rendered. Gate a new line on the estimated count, not on the
-        priced count. Format
-        through `lib/case-costing/reimbursement-display.ts`; do not rebuild
-        the strings or add contracted and estimated by hand.
-      - The single-contract card and calculator report `basisCounts`,
-        `contractedReimbursement`, `estimatedReimbursement` and the
-        contracted-only margin: a pooled case there is another payor's case
-        priced from this contract. Payor mix reports the estimate per
-        class (`estimatedReimbursementByPayor`).
-      - **The split is facility-internal.** How much of a facility's
-        revenue comes from payors it has no contract with never reaches a
-        vendor: `getFacilityCurrentStateForVendor` returns the total and
-        the priced count only, and the vendor screen passes no `estimate`
-        to the shared revenue field. Do not add basis, contracted or
-        estimated fields to a vendor action.
+      - Every priced amount is contracted, so no surface splits
+        reimbursement into contracted and estimated parts.
       - Pinned by `case-reimbursement-payor-parity.test.ts` (every surface
-        returns the same contracted and estimated totals and counts) and
-        `case-costing-priced-margin.test.ts` (every UI surface prints the
-        split through the helpers).
+        returns the same totals and counts).
     - **Payor mix follows the link.** `casePayorMixClass(facilityContracts,
       { payorClass, payorContractId })` returns the linked contract's type
       mapped by `payorMixClassForContractType` (commercial → commercial,
@@ -642,21 +543,13 @@ never the test.
       (Blue Cross/Shield, BCBS*), Anthem, Tufts or Harvard Pilgrim, or with a
       managed-Medicaid brand, so "BCBS of MA HMO" and "Anthem MA" stay
       commercial (`isMedicareAdvantageShorthand`). MAPD is always Medicare.
-    - A plan token marks a Medicare case as Medicare Advantage only when it
-      follows the Medicare word with no commercial brand in between, and
-      never when the text says supplement, supp, medigap or secondary — so
-      "Medicare Supplement PPO", "Medicare/Aetna PPO" and "PPO - Medicare"
-      do not pool MA contracts.
     - Managed-Medicaid brands (Aetna Better Health, UnitedHealthcare/UHC
       Community Plan, UHCCP, Molina, Amerigroup, CareSource, HealthKeepers,
-      Healthy Blue) classify `medicaid` with the managed flag
-      (`isMedicaidManagedBrand`). Like a commercial brand, a managed brand or
-      a newly recognised commercial name with no name-matched contract pools
-      across the facility's contracts of its own type; that pooling is
-      deliberate.
+      Healthy Blue) classify `medicaid`, so they price only from a
+      name-matched managed-Medicaid contract.
     - Changing a classification moves the surgeon scorecard's payor-mix
-      share (`computePayorMix`) and the payor-mix card as well as case
-      pricing: these brands leave the commercial share for Medicaid, and
+      share (`computePayorMix`) and the payor-mix card as well as which
+      contract types a case can name-match: these brands leave the commercial share for Medicaid, and
       MCR/MA spellings leave it for Medicare. Pin any new spelling in
       `classify-payor-class.test.ts`.
     - `payorNameMatches` needs a token-subset match; a lone token must be a
@@ -1171,10 +1064,18 @@ never the test.
   (`avgMarginPerPricedCase`): the Reports page's "Avg Margin / Priced Case"
   card (`getCaseCostingReportData`), its Surgeon Comparison column and its
   monthly "Margin · priced cases" column, and the single-contract payor
-  margin card and calculator, all print coverage beside it. Coverage also
-  says how many of the priced cases are estimated, and the contracted-only
-  margin % sits beside the priced one — see "Every reimbursement figure
-  says how it was priced" above.
+  margin card and calculator, all print coverage beside it. A surgeon's
+  margin % is shown from one priced case, with the coverage label beside
+  it. The facility analysis dashboard (`/dashboard/analysis/prospective`)
+  is assumption-driven: when its revenue is implied from supply spend
+  (`IMPLIED_SUPPLY_COST_PCT`) it uses the flat `DEFAULT_MARGIN_PCT` (70%)
+  instead of a measured margin, and otherwise the priced-case margin.
+- **Surgeon score is the v0 five-part score.** `calculateSurgeonScores`
+  (`lib/case-costing/score-calc.ts`) averages payor mix (0 with no payor
+  data), BMI under 40 (80 when missing, `DEFAULT_BMI_UNDER_40_PCT`), age
+  under 65 (70 when missing, `DEFAULT_AGE_UNDER_65_PCT`), spend (100 −
+  average spend ÷ $500) and OR time (0 when missing); green from 75, amber
+  from 50. With every default the score cannot pass 70.
 - **A SKU on several contracts resolves by one rule.** `resolveSkuContract`
   (`lib/contracts/resolve-sku-contract.ts`) takes the contracts in scope that
   were in force on the order or invoice date and price the item through a
