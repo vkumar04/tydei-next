@@ -115,8 +115,9 @@ export function buildBandCoverageNotice(input: {
     `These bands cover ${formatNumber(input.bandedLines)} of ` +
     `${formatNumber(input.totalLines)} discrepancy lines facility-wide. ` +
     `The other ${formatNumber(input.unbandedLines)} are off-contract ` +
-    `purchases with no contract price to compare, so they carry no ` +
-    `variance % and fall in no severity band.`
+    `purchases with no contract price to compare, or lines held for review ` +
+    `as a unit mismatch or a difference larger than the line's spend, so ` +
+    `they carry no variance % and fall in no severity band.`
   )
 }
 

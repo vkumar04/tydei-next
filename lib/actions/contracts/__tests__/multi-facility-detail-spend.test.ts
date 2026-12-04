@@ -42,6 +42,7 @@ const h = vi.hoisted(() => {
     contractPeriod: {
       findFirst: async () => null,
       aggregate: async () => ({ _sum: { totalSpend: null } }),
+      groupBy: async () => [],
     },
     cOGRecord: {
       findMany: async ({ where }: { where: Row }) => state.cog.filter((r) => match(r, where)),
@@ -59,6 +60,13 @@ const h = vi.hoisted(() => {
           return items.map((vendorItemNo) => ({
             vendorItemNo,
             _sum: { extendedPrice: sum(rows.filter((r) => r.vendorItemNo === vendorItemNo)) },
+          }))
+        }
+        if (by.length === 1 && by[0] === "contractId") {
+          const ids = [...new Set(rows.map((r) => r.contractId))]
+          return ids.map((contractId) => ({
+            contractId,
+            _sum: { extendedPrice: sum(rows.filter((r) => r.contractId === contractId)) },
           }))
         }
         return []

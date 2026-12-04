@@ -127,6 +127,7 @@ export const poFiltersSchema = z.object({
   facilityId: z.string().min(1),
   vendorId: z.string().optional(),
   status: POStatusSchema.optional(),
+  contractScope: z.enum(["on", "off"]).optional(),
   ...createPaginationSchema(100),
 })
 

@@ -57,7 +57,6 @@ describe("parity: cross-surface category-filter wiring catalog", () => {
       "lib/contracts/accrual-timeline/build-timeline.ts",
       "lib/contracts/accrual-timeline/overlay-only-path.ts",
       "lib/contracts/accrual-timeline/volume-series.ts",
-      "lib/actions/contracts/list.ts",
       "lib/actions/contracts/get-contract.ts",
     ] as const
 

@@ -2,8 +2,7 @@
 
 import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
-import { formatCompliancePercent } from "@/lib/case-costing/compliance"
-import { TrendingUp, TrendingDown, Minus } from "lucide-react"
+import { complianceBadgeVariant, formatCompliancePercent } from "@/lib/case-costing/compliance"
 import {
   estimatedCoverageSuffix,
   pricedCoverageLabel,
@@ -99,25 +98,10 @@ export const surgeonComparisonColumns: ColumnDef<SurgeonComparisonRow>[] = [
       }
       return (
         <Badge
-          variant={rate >= 80 ? "default" : rate >= 50 ? "secondary" : "destructive"}
+          variant={complianceBadgeVariant(rate)}
         >
           {formatCompliancePercent(rate)}
         </Badge>
-      )
-    },
-  },
-  {
-    id: "trend",
-    header: "Trend",
-    enableSorting: false,
-    meta: { filterVariant: "none" },
-    cell: ({ row }) => {
-      const value = row.original.avgMarginPerPricedCase
-      if (value === null) return <Minus className="size-4 text-muted-foreground" />
-      return value >= 0 ? (
-        <TrendingUp className="size-4 text-green-600 dark:text-green-400" />
-      ) : (
-        <TrendingDown className="size-4 text-red-600 dark:text-red-400" />
       )
     },
   },

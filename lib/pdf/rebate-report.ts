@@ -5,24 +5,33 @@ import {
 import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
 import { prisma } from "@/lib/db"
-import { sumCollectedRebates } from "@/lib/contracts/rebate-collected-filter"
-import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
+import { sumCollectedOnRebatesEarnedInWindow } from "@/lib/contracts/rebate-collected-filter"
+import {
+  isRebateEarnedInWindow,
+  sumEarnedRebatesInWindow,
+} from "@/lib/contracts/rebate-earned-filter"
+import { reportEarnedWindow } from "@/lib/reports/report-data-core"
 import { addFooter, addHeader, fmtCurrency, fmtDate, getFinalY } from "./shared"
 
 export async function generateRebateReport(
   facilityId: string,
-  dateRange: { from: string; to: string }
+  dateRange: { from: string; to: string },
+  now: Date = new Date(),
 ): Promise<Uint8Array> {
+  const { rangeStart, asOf } = reportEarnedWindow(
+    new Date(dateRange.from),
+    new Date(dateRange.to),
+    now,
+  )
   const facility = await prisma.facility.findUniqueOrThrow({
     where: { id: facilityId },
     select: { name: true },
   })
 
-  const rebates = await prisma.rebate.findMany({
+  const loaded = await prisma.rebate.findMany({
     where: {
       facilityId,
-      payPeriodStart: { gte: new Date(dateRange.from) },
-      payPeriodEnd: { lte: new Date(dateRange.to) },
+      payPeriodEnd: { gte: rangeStart, lte: asOf },
     },
     include: {
       contract: {
@@ -31,6 +40,7 @@ export async function generateRebateReport(
     },
     orderBy: { payPeriodStart: "asc" },
   })
+  const rebates = loaded.filter((r) => isRebateEarnedInWindow(r, rangeStart, asOf))
 
   const doc = new jsPDF()
   addHeader(
@@ -40,10 +50,10 @@ export async function generateRebateReport(
   )
 
   let y = 56
-  const totalEarned = sumEarnedRebatesLifetime(rebates)
-  const totalCollected = sumCollectedRebates(rebates)
+  const totalEarned = sumEarnedRebatesInWindow(rebates, rangeStart, asOf)
+  const totalCollected = sumCollectedOnRebatesEarnedInWindow(rebates, rangeStart, asOf)
   const totalUnearned = rebates.reduce((s, r) => s + Number(r.rebateUnearned), 0)
-  const outstanding = presentOutstanding(sumOutstandingRebates(rebates))
+  const outstanding = presentOutstanding(sumOutstandingRebates(rebates, asOf))
 
   doc.setFont("helvetica", "bold")
   doc.setFontSize(12)
@@ -54,10 +64,10 @@ export async function generateRebateReport(
   autoTable(doc, {
     startY: y,
     body: [
-      ["Total Rebate Earned", fmtCurrency(totalEarned)],
-      ["Total Rebate Collected", fmtCurrency(totalCollected)],
+      ["Rebates Earned in Range", fmtCurrency(totalEarned)],
+      ["Collected on Earned", fmtCurrency(totalCollected)],
       [
-        outstanding.kind === "credit" ? outstanding.label : "Outstanding (ended periods)",
+        outstanding.kind === "credit" ? outstanding.label : "Outstanding",
         fmtCurrency(outstanding.magnitude),
       ],
       ["Unearned Rebate", fmtCurrency(totalUnearned)],

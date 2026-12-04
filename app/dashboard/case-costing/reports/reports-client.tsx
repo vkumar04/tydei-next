@@ -23,7 +23,6 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Label } from "@/components/ui/label"
-import { CostDistributionChart } from "@/components/facility/case-costing/cost-distribution-chart"
 import { SurgeonVendorSpendReport } from "@/components/facility/case-costing/surgeon-vendor-spend-report"
 import { DataTable } from "@/components/shared/tables/data-table"
 import { surgeonComparisonColumns } from "@/components/facility/case-costing/report-surgeon-comparison-columns"
@@ -533,8 +532,6 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
           </CardContent>
         </Card>
       </div>
-
-      <CostDistributionChart cases={filteredCases} />
 
       <Tabs
         value={activeTab}

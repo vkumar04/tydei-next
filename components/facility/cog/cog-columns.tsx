@@ -84,6 +84,17 @@ const varianceClass = (variance: number | null): string => {
   return "text-red-600 dark:text-red-400"
 }
 
+export function cogVarianceSortValue(row: {
+  variancePercent: unknown
+  savingsAmount: unknown
+  savingsSuppressedReason: string | null | undefined
+  uomMismatch: boolean | null | undefined
+}): number | undefined {
+  if (cogRowPriceDiscrepancyReason(row)) return undefined
+  if (row.variancePercent === null || row.variancePercent === undefined) return undefined
+  return Number(row.variancePercent)
+}
+
 interface COGColumnOptions {
   onDelete: (record: COGRecordWithVendor) => void
   onEdit: (record: COGRecordWithVendor) => void
@@ -279,12 +290,21 @@ export function getCOGColumns({
     {
       id: "variance",
       header: "Variance",
-      accessorFn: (row) =>
-        row.variancePercent === null || row.variancePercent === undefined
-          ? 0
-          : Number(row.variancePercent),
+      accessorFn: cogVarianceSortValue,
+      sortUndefined: "last",
       meta: { filterVariant: "range", filterLabel: "Variance" },
       cell: ({ row }) => {
+        const reason = cogRowPriceDiscrepancyReason(row.original)
+        if (reason) {
+          return (
+            <span
+              className="text-xs font-medium text-muted-foreground"
+              title={SAVINGS_SUPPRESSED_DETAIL[reason]}
+            >
+              {SAVINGS_SUPPRESSED_SHORT[reason]}
+            </span>
+          )
+        }
         const raw = row.original.variancePercent
         if (raw === null || raw === undefined) {
           return <span className="text-muted-foreground">—</span>

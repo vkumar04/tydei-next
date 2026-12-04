@@ -18,6 +18,7 @@ vi.mock("@/lib/actions/auth", () => ({
 
 import { getReportsOverview } from "@/lib/actions/reports/overview"
 import { reportVendorFilterScope } from "@/lib/reports/vendor-filter-scope"
+import { reportContractWhere } from "@/lib/reports/report-contract-scope"
 
 const groupedContract = {
   id: "c-flex",
@@ -73,10 +74,11 @@ describe("getReportsOverview vendor filter", () => {
     ])
 
     const rebateWhere = rebateFindMany.mock.calls[0]?.[0]?.where
-    expect(rebateWhere).toMatchObject({
-      facilityId: "fac-1",
+    expect(rebateWhere).toEqual({
+      contract: reportContractWhere("fac-1"),
       contractId: { in: ["c-flex"] },
     })
+    expect(rebateWhere.facilityId).toBeUndefined()
   })
 
   it("applies no vendor scope for All", async () => {

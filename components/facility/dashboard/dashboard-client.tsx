@@ -23,6 +23,11 @@ import { DashboardCategorySpendCard } from "./dashboard-category-spend-card"
 import { DashboardSpendProjection } from "./dashboard-spend-projection"
 import { formatCurrency } from "@/lib/formatting"
 import { offContractSpendYTD } from "@/lib/dashboard/off-contract-spend"
+import {
+  REBATE_YIELD_BASIS_NOTE,
+  formatRebateYield,
+  rebateYieldCoverage,
+} from "@/lib/dashboard/rebate-yield-display"
 
 export interface DashboardInitialData {
   kpiSummary: DashboardKPISummary
@@ -116,6 +121,7 @@ export function DashboardClient({
         totalRebatesEarnedYTD={kpi.totalRebatesEarnedYTD}
         totalRebatesCollectedYTD={kpi.totalRebatesCollectedYTD}
         rebateCollectionRateYTD={kpi.rebateCollectionRateYTD}
+        rebateCollectionRateLifetime={kpi.rebateCollectionRateLifetime}
         totalRebatesEarnedLifetime={kpi.totalRebatesEarnedLifetime}
         rebateSplit={kpi.rebateSplit}
         pendingAlerts={kpi.pendingAlerts}
@@ -131,7 +137,7 @@ export function DashboardClient({
         <TabsContent value="overview" className="mt-4 space-y-6">
           <div className="grid gap-6 lg:grid-cols-3">
             <div className="lg:col-span-2">
-              <DashboardSpendTrendChart data={charts.monthlyTrend} />
+              <DashboardSpendTrendChart data={charts.monthlyTrend} trend={charts.spendTrend} />
             </div>
             <DashboardLifecyclePie lifecycle={charts.lifecycle} />
           </div>
@@ -140,7 +146,7 @@ export function DashboardClient({
         <TabsContent value="spend" className="mt-4 space-y-6">
           <div className="grid gap-6 lg:grid-cols-3">
             <div className="lg:col-span-2">
-              <DashboardSpendTrendChart data={charts.monthlyTrend} />
+              <DashboardSpendTrendChart data={charts.monthlyTrend} trend={charts.spendTrend} />
             </div>
             <DashboardSpendProjection projection={kpi.spendProjection} />
           </div>
@@ -170,8 +176,6 @@ function DashboardSpendSummaryStrip({
   const onContract = kpi.onContractSpendYTD ?? 0
   const offContract = offContractSpendYTD(kpi)
   const onContractPct = total > 0 ? (onContract / total) * 100 : 0
-  const earned = kpi.totalRebatesEarnedYTD ?? 0
-  const rebateYield = onContract > 0 ? (earned / onContract) * 100 : 0
   const fmt = formatCurrency
   return (
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -196,10 +200,13 @@ function DashboardSpendSummaryStrip({
       <div className="rounded-lg border bg-card p-4">
         <p className="text-xs text-muted-foreground">Rebate yield</p>
         <p className="mt-1 text-xl font-semibold tabular-nums">
-          {rebateYield.toFixed(2)}%
+          {formatRebateYield(kpi.rebateYieldYTD)}
         </p>
         <p className="mt-1 text-[11px] text-muted-foreground">
-          Rebates earned YTD ÷ on-contract spend YTD
+          {REBATE_YIELD_BASIS_NOTE}
+          {rebateYieldCoverage(kpi.rebateYieldYTD)
+            ? ` · ${rebateYieldCoverage(kpi.rebateYieldYTD)}`
+            : ""}
         </p>
       </div>
     </div>

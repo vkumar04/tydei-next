@@ -142,6 +142,7 @@ interface ContractFormProps {
   categories: CategoryOption[]
   onCreateCategory?: (name: string) => Promise<{ id: string; name: string }>
   contractId?: string
+  listPriceHint?: string | null
 }
 
 export function ContractFormBasicInfo({
@@ -150,6 +151,7 @@ export function ContractFormBasicInfo({
   categories,
   onCreateCategory,
   contractId,
+  listPriceHint,
 }: ContractFormProps) {
   const { setValue, control } = form
   const multiFacilitySwitchId = useId()
@@ -555,6 +557,14 @@ export function ContractFormBasicInfo({
               {cogAutoFilled && (
                 <p className="text-xs text-muted-foreground mt-1">
                   Based on COG spend data
+                </p>
+              )}
+              {listPriceHint && (
+                <p
+                  className="text-xs text-muted-foreground mt-1"
+                  data-testid="list-price-sum-hint"
+                >
+                  {listPriceHint}
                 </p>
               )}
             </Field>

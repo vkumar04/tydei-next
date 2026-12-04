@@ -19,12 +19,14 @@ const agg = (
   earnedLifetime = earnedYTD,
   collectedLifetime = collectedYTD,
   collectedOfEarnedYTD = collectedYTD,
+  collectedOfEarnedLifetime = collectedLifetime,
 ): KPIInput["rebateAgg"] => ({
   earnedYTD,
   collectedYTD,
   collectedOfEarnedYTD,
   earnedLifetime,
   collectedLifetime,
+  collectedOfEarnedLifetime,
 })
 
 const baseInput = (overrides: Partial<KPIInput> = {}): KPIInput => ({
@@ -38,6 +40,15 @@ const baseInput = (overrides: Partial<KPIInput> = {}): KPIInput => ({
 })
 
 describe("computeDashboardKPIs", () => {
+  it("measures the lifetime collection rate as collected on ended rebates ÷ lifetime earned", () => {
+    const k = computeDashboardKPIs(
+      baseInput({ rebateAgg: agg(513_379.92, 14_501.53, 1_776_321.66, 900_000, 14_501.53, 866_268.67) }),
+    )
+    expect(k.rebateCollectionRateLifetime).toBeCloseTo(866_268.67 / 1_776_321.66, 10)
+    expect(k.rebateCollectionRateYTD).toBeCloseTo(14_501.53 / 513_379.92, 10)
+  })
+
+
   it("returns zeroed KPIs for empty input", () => {
     const k = computeDashboardKPIs(baseInput())
     expect(k).toEqual({
@@ -48,6 +59,7 @@ describe("computeDashboardKPIs", () => {
       totalRebatesEarnedYTD: 0,
       totalRebatesCollectedYTD: 0,
       rebateCollectionRateYTD: 0,
+      rebateCollectionRateLifetime: 0,
       totalRebatesEarnedLifetime: 0,
       totalRebatesCollectedLifetime: 0,
       activeContractsCount: 0,

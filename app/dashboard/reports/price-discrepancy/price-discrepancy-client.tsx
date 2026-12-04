@@ -1,11 +1,8 @@
 "use client"
 
 import { useQuery } from "@tanstack/react-query"
-import {
-  PriceDiscrepancyTable,
-  V0_BAND_LABEL,
-} from "@/components/facility/reports/price-discrepancy-table"
-import type { CogVarianceBand } from "@/lib/contracts/cog-variance-band"
+import { PriceDiscrepancyTable } from "@/components/facility/reports/price-discrepancy-table"
+import { priceDiscrepancyCsv } from "@/components/facility/reports/price-discrepancy-csv"
 import { PriceVarianceDashboard } from "@/components/facility/reports/price-variance-dashboard"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Button } from "@/components/ui/button"
@@ -14,11 +11,7 @@ import Link from "next/link"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { queryKeys } from "@/lib/query-keys"
 import { getPriceDiscrepancies } from "@/lib/actions/reports"
-import { toCSV, buildReportFilename } from "@/lib/reports/csv-export"
-import {
-  formatExportDollars,
-  formatExportPercent,
-} from "@/lib/reports/export-formatters"
+import { buildReportFilename } from "@/lib/reports/csv-export"
 import { toast } from "sonner"
 
 export function PriceDiscrepancyClient() {
@@ -33,53 +26,7 @@ export function PriceDiscrepancyClient() {
       toast.info("No price discrepancies to export.")
       return
     }
-    const csv = toCSV({
-      columns: [
-        { key: "invoiceNumber", label: "Invoice #" },
-        { key: "vendorName", label: "Vendor" },
-        { key: "itemDescription", label: "Item" },
-        { key: "vendorItemNo", label: "Vendor Item #" },
-        {
-          key: "invoicePrice",
-          label: "Invoice Price",
-          format: (v) => formatExportDollars(v as number),
-        },
-        {
-          key: "contractPrice",
-          label: "Contract Price",
-          format: (v) =>
-            v == null ? "" : formatExportDollars(v as number),
-        },
-        {
-          key: "variancePercent",
-          label: "Variance %",
-          format: (v) =>
-            v == null ? "" : formatExportPercent(v as number),
-        },
-        {
-          key: "quantity",
-          label: "Quantity",
-          format: (v) => String(v ?? ""),
-        },
-        {
-          key: "totalLineCost",
-          label: "Total Line Cost",
-          format: (v) => formatExportDollars(v as number),
-        },
-        {
-          key: "varianceBand",
-          label: "Severity",
-          format: (v) =>
-            v == null ? "" : V0_BAND_LABEL[v as CogVarianceBand],
-        },
-        {
-          key: "uomMismatch",
-          label: "Unit of Measure Mismatch",
-          format: (v) => (v ? "Yes" : "No"),
-        },
-      ],
-      rows,
-    })
+    const csv = priceDiscrepancyCsv(rows)
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" })
     const url = URL.createObjectURL(blob)
     const a = document.createElement("a")

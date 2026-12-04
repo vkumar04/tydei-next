@@ -1,0 +1,16 @@
+import type { RenewalRiskInputKey, RenewalRiskInputWeight } from "@/lib/contracts/renewal-risk"
+
+export const RENEWAL_RISK_INPUT_LABELS: Record<RenewalRiskInputKey, string> = {
+  daysToExpiration: "days to expiration",
+  compliance: "compliance",
+  priceVariance: "price variance",
+  rebateUtilization: "rebate utilization",
+  issues: "open issues",
+}
+
+export function renewalRiskWeightsNote(inputs: readonly RenewalRiskInputWeight[]): string {
+  const parts = inputs.map(
+    (i) => `${RENEWAL_RISK_INPUT_LABELS[i.key]} ${Math.round(i.weight * 1000) / 10}%`,
+  )
+  return `Weighted composite of the inputs available — ${parts.join(" · ")}.`
+}

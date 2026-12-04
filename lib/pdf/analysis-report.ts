@@ -2,6 +2,12 @@ import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
 import { formatCompactCurrency } from "@/lib/formatting"
 import { fmtCurrency, getFinalY, toBytes } from "./shared"
+import {
+  estimatedCoverageSuffix,
+  formatPricedMarginPct,
+  pricedCoverageLabel,
+} from "@/lib/case-costing/priced-margin"
+import { contractedMarginNote } from "@/lib/case-costing/reimbursement-display"
 
 export interface AnalysisReportAssumptions {
   netRevenue: number
@@ -36,48 +42,47 @@ export interface AnalysisReportPayload {
   assumptions: AnalysisReportAssumptions
   categoryAsp: { category: string; spend: number; asp: number; share: number }[]
   vendorShare: { vendor: string; spend: number; share: number }[]
-  contributionMargin: {
-    procedure: string
-    cases: number
-    supplyPerCase: number
-    contributionMargin: number
-    marginPct: number
-  }[]
+  supplySpend: { category: string; spend: number; share: number }[]
   categoryImpact: {
     category: string
-    cases: number
     annualImpact: number
-    impactPerCase: number
-    marginPct: number
-    newMarginPct: number
+    marginLiftPoints: number
   }[]
+  netRevenueBasis: string
+  ebitdaBasis: string
+  margin: {
+    measuredPct: number | null
+    contractedPct: number | null
+    pricedCaseCount: number
+    estimatedCaseCount: number
+    caseCount: number
+  }
   enterpriseValue: {
     scenario: string
     multiple: number
     currentEv: number
     futureEv: number
     incrementalEv: number
-  }[]
+  }
   ai: {
-    opportunityOverall: number
-    opportunityTopPercentile: number
-    waterfallFutureEbitda: number
-    waterfallIncrementalEv: number
-    managedCareLowPct: number
-    managedCareHighPct: number
-    paybackYears: (number | null)[]
+    opportunityOverall: number | null
+    opportunityNote: string | null
   }
   conversionTargets: {
     headline: string | null
+    unallocatedBenefit: number
     targets: {
       category: string
       savingsOpportunity: number
       pctOfTotalBenefit: number
       volumeSharePct: number
-      aboveBenchmarkAsp: boolean
     }[]
   }
 }
+
+const EV_MODELED_LABEL =
+  "Modeled estimate at 12x EBITDA, from the assumptions above"
+const CONVERSION_TARGETS_LABEL = "Savings allocated by spend share (estimate)"
 
 const usdCompact = (n: number) => formatCompactCurrency(n, { kDecimals: 1 })
 const pct1 = (n: number) => `${n.toFixed(1)}%`
@@ -122,6 +127,7 @@ export function generateAnalysisReportPDF(
         usdCompact(current.ebitda),
         usdCompact(current.dcf),
       ],
+      ["", payload.netRevenueBasis, payload.ebitdaBasis, ""],
     ],
     theme: "grid",
     headStyles: { fillColor: [30, 41, 59] },
@@ -156,15 +162,16 @@ export function generateAnalysisReportPDF(
     "Financial Assumptions",
     [["Assumption", "Value"]],
     [
-      ["Net revenue", usdCompact(assumptions.netRevenue)],
+      [`Net revenue (${payload.netRevenueBasis})`, usdCompact(assumptions.netRevenue)],
       ["Current vendor spend", usdCompact(assumptions.currentVendorSpend)],
       ["Annual case volume", assumptions.annualCaseVolume.toLocaleString("en-US")],
-      ["EBITDA margin", pct1(assumptions.ebitdaMarginPct * 100)],
+      ["EBITDA margin (assumed)", pct1(assumptions.ebitdaMarginPct * 100)],
       ["Distributable cash flow % of EBITDA", pct1(assumptions.dcfPctOfEbitda * 100)],
       ["Discount rate", pct1(assumptions.discountRatePct * 100)],
       ["Cash flow growth", pct1(assumptions.cashFlowGrowthPct * 100)],
       ["Terminal growth", pct1(assumptions.terminalGrowthPct * 100)],
       ["DCF projection years", String(assumptions.dcfProjectionYears)],
+      ...marginRows(payload.margin),
     ],
   )
 
@@ -180,8 +187,8 @@ export function generateAnalysisReportPDF(
   )
 
   section(
-    "Vendor Market Share",
-    [["Vendor", "Spend", "Share"]],
+    "Vendor share of facility spend",
+    [["Vendor", "Spend", "Share of Facility Spend"]],
     payload.vendorShare.map((v) => [
       v.vendor,
       usdCompact(v.spend),
@@ -190,27 +197,22 @@ export function generateAnalysisReportPDF(
   )
 
   section(
-    "Contribution Margin by Procedure",
-    [["Procedure", "Cases", "Supply / Case", "Contribution Margin", "Margin %"]],
-    payload.contributionMargin.map((c) => [
-      c.procedure,
-      c.cases.toLocaleString("en-US"),
-      fmtCurrency(c.supplyPerCase),
-      usdCompact(c.contributionMargin),
-      pct1(c.marginPct * 100),
+    "Supply spend by category",
+    [["Category", "Supply Spend", "Share of Spend"]],
+    payload.supplySpend.map((c) => [
+      c.category,
+      usdCompact(c.spend),
+      pctFromFraction(c.share),
     ]),
   )
 
   section(
     "Individual Impact by Category",
-    [["Category", "Cases", "Annual Impact", "Impact / Case", "Margin %", "New Margin %"]],
+    [["Category", "Annual Impact", "Margin Lift (pts of facility revenue)"]],
     payload.categoryImpact.map((c) => [
       c.category,
-      c.cases.toLocaleString("en-US"),
       usdCompact(c.annualImpact),
-      fmtCurrency(c.impactPerCase),
-      pct1(c.marginPct * 100),
-      pct1(c.newMarginPct * 100),
+      `+${c.marginLiftPoints.toFixed(2)} pts`,
     ]),
   )
 
@@ -226,16 +228,19 @@ export function generateAnalysisReportPDF(
     ],
   )
 
+  const ev = payload.enterpriseValue
   section(
     "Enterprise Value Impact",
-    [["Scenario", "Multiple", "Current EV", "Future EV", "Incremental EV"]],
-    payload.enterpriseValue.map((ev) => [
-      ev.scenario,
-      `${ev.multiple}x`,
-      usdCompact(ev.currentEv),
-      usdCompact(ev.futureEv),
-      usdCompact(ev.incrementalEv),
-    ]),
+    [["Basis", "Multiple", "Current EV", "Future EV", "Incremental EV"]],
+    [
+      [
+        EV_MODELED_LABEL,
+        `${ev.multiple}x`,
+        usdCompact(ev.currentEv),
+        usdCompact(ev.futureEv),
+        usdCompact(ev.incrementalEv),
+      ],
+    ],
   )
 
   section(
@@ -243,35 +248,35 @@ export function generateAnalysisReportPDF(
     [["Surface", "Result"]],
     [
       [
-        "Contract Opportunity Score",
-        `${payload.ai.opportunityOverall} / 100 (top ${payload.ai.opportunityTopPercentile}%)`,
-      ],
-      ["Future EBITDA (waterfall)", usdCompact(payload.ai.waterfallFutureEbitda)],
-      ["Incremental EV", usdCompact(payload.ai.waterfallIncrementalEv)],
-      [
-        "Managed care reimbursement",
-        `${payload.ai.managedCareLowPct}%–${payload.ai.managedCareHighPct}% of Medicare`,
-      ],
-      [
-        "Payback (Conservative / Expected / Aggressive)",
-        payload.ai.paybackYears
-          .map((years) => (years != null ? `${years} yrs` : "—"))
-          .join(" / "),
+        "Opportunity Score",
+        payload.ai.opportunityOverall === null
+          ? (payload.ai.opportunityNote ?? "—")
+          : `${payload.ai.opportunityOverall} / 100 (Modeled score)`,
       ],
     ],
   )
 
   section(
-    "Recommended Conversion Targets",
-    [["Category", "Savings", "% of Benefit", "Behavior Change", "Above Benchmark ASP"]],
+    `Conversion Targets: ${CONVERSION_TARGETS_LABEL}`,
+    [["Category", "Savings", "% of Benefit", "Quantity Share"]],
     payload.conversionTargets.targets.map((t) => [
       t.category,
       usdCompact(t.savingsOpportunity),
       pct1(t.pctOfTotalBenefit * 100),
       pct1(t.volumeSharePct * 100),
-      t.aboveBenchmarkAsp ? "Yes" : "No",
     ]),
   )
+  if (payload.conversionTargets.unallocatedBenefit > 0) {
+    doc.setFontSize(9)
+    doc.setTextColor(120)
+    doc.text(
+      `Not recommended: ${usdCompact(payload.conversionTargets.unallocatedBenefit)} of the modeled saving falls on uncategorized spend.`,
+      margin,
+      y + 4,
+    )
+    doc.setTextColor(0)
+    y += 16
+  }
   if (payload.conversionTargets.headline) {
     doc.setFontSize(9)
     doc.setTextColor(120)
@@ -285,4 +290,19 @@ export function generateAnalysisReportPDF(
   }
 
   return toBytes(doc)
+}
+
+function marginRows(m: AnalysisReportPayload["margin"]): string[][] {
+  if (m.caseCount === 0) return [["Facility case margin", "— (no case data)"]]
+  const measured = formatPricedMarginPct(
+    m.measuredPct === null ? null : m.measuredPct * 100,
+  )
+  const note = contractedMarginNote({
+    contractedMarginPct: m.contractedPct === null ? null : m.contractedPct * 100,
+    estimatedCaseCount: m.estimatedCaseCount,
+  })
+  const coverage = `${pricedCoverageLabel(m.pricedCaseCount, m.caseCount)}${estimatedCoverageSuffix(
+    m.estimatedCaseCount,
+  )}${note ? ` · ${note}` : ""}`
+  return [["Facility case margin", `${measured} (${coverage})`]]
 }
