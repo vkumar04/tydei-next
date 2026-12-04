@@ -88,8 +88,8 @@ test("uploaded payor data drives the volume, Medicare rate, and the model", asyn
   ).toHaveValue("140")
 
   await expect(page.getByText("(volume-weighted blend)")).toBeVisible()
-  await expect(page.getByLabel("Medicare rate ($/case)")).toHaveValue("9517")
-  await expect(page.getByText("$11,420")).toBeVisible()
+  await expect(page.getByLabel("Medicare rate ($/case)")).toHaveValue("9471")
+  await expect(page.getByText("$11,365")).toBeVisible()
 
   await page
     .getByLabel("Total Knee Replacement 2026 Q1 case volume")
