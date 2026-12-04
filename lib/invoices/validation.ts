@@ -44,6 +44,7 @@ export const CONTRACT_SOURCE_LABEL: Record<ContractSource, string> = {
   po_line: "PO line's contract",
   po: "PO's contract",
   only_contract: "Only contract with this item",
+  first_match: "First contract with this item",
 }
 
 export interface ValidationLineInput {
@@ -238,7 +239,7 @@ export function validateInvoiceLines(input: ValidateInvoiceLinesInput): LineVali
         )
         varianceAmount = roundToCents((line.invoicePrice - contractPrice) * line.invoiceQuantity) + 0
         severity = severityFor(Math.abs(variancePercent))
-        if (severity !== "acceptable") flags.push("price_variance")
+        if (severity === "critical") flags.push("price_variance")
       }
     }
 

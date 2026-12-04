@@ -168,7 +168,7 @@ describe("createPurchaseOrder — contract linking", () => {
     })
   })
 
-  it("refuses an item priced on two contracts until the line names one, and never picks by price", async () => {
+  it("links an item priced on two contracts to the first match unless the line names one", async () => {
     const both = [
       { id: "p-flex-insert", contractId: "c-flex", vendorItemNo: "5536-B-500", description: "insert", category: null, unitPrice: 3999, listPrice: null, uom: "EA" },
       { id: "p-mako-insert", contractId: "c-mako", vendorItemNo: "5536-B-500", description: "insert", category: null, unitPrice: 4249.5, listPrice: null, uom: "EA" },
@@ -177,22 +177,23 @@ describe("createPurchaseOrder — contract linking", () => {
     m.queryRaw.mockResolvedValue(both.map((p) => ({ id: p.id })))
     m.pricingFindMany.mockResolvedValue(both)
 
-    await expect(
-      createPurchaseOrder({
-        ...base,
-        lineItems: [{ inventoryDescription: "insert", vendorItemNo: "5536-B-500", quantity: 1, unitPrice: 4249.5 }],
-      }),
-    ).rejects.toThrow(/Choose the contract for 5536-b-500/)
-    expect(m.poCreate).not.toHaveBeenCalled()
+    await createPurchaseOrder({
+      ...base,
+      lineItems: [{ inventoryDescription: "insert", vendorItemNo: "5536-B-500", quantity: 1, unitPrice: 4249.5 }],
+    })
+    expect(m.poCreate.mock.calls[0][0].data.lineItems.create[0]).toMatchObject({
+      contractId: "c-flex",
+      isOffContract: false,
+    })
 
     await createPurchaseOrder({
       ...base,
       lineItems: [
-        { inventoryDescription: "insert", vendorItemNo: "5536-B-500", quantity: 1, unitPrice: 4249.5, contractId: "c-flex" },
+        { inventoryDescription: "insert", vendorItemNo: "5536-B-500", quantity: 1, unitPrice: 4249.5, contractId: "c-mako" },
       ],
     })
-    expect(m.poCreate.mock.calls[0][0].data.lineItems.create[0]).toMatchObject({
-      contractId: "c-flex",
+    expect(m.poCreate.mock.calls[1][0].data.lineItems.create[0]).toMatchObject({
+      contractId: "c-mako",
       isOffContract: false,
     })
   })
@@ -256,7 +257,7 @@ describe("createPurchaseOrder — contract linking", () => {
 })
 
 describe("getPOStats", () => {
-  it("leaves cancelled orders out of the totals and drafts and pending out of spend", async () => {
+  it("leaves cancelled orders out of the totals and counts every other order's lines as spend", async () => {
     m.poGroupBy.mockResolvedValue([
       { status: "sent", isOffContract: false, _count: { _all: 3 } },
       { status: "completed", isOffContract: true, _count: { _all: 1 } },
@@ -271,7 +272,10 @@ describe("getPOStats", () => {
     const stats = await getPOStats()
 
     expect(m.lineGroupBy.mock.calls[0][0].where).toEqual({
-      purchaseOrder: { facilityId: "fac-1", status: { in: ["approved", "sent", "completed"] } },
+      purchaseOrder: {
+        facilityId: "fac-1",
+        status: { in: ["draft", "pending", "approved", "sent", "completed"] },
+      },
     })
     expect(stats).toMatchObject({
       totalPOs: 7,

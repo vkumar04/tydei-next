@@ -10,7 +10,7 @@ import {
   recomputeAccrualsAfterCogChange,
 } from "@/lib/contracts/recompute/after-cog-change"
 import { logAudit } from "@/lib/audit"
-import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
+import { cogMatchContractWhere } from "@/lib/contracts/lifecycle-status"
 
 export interface BackfillResult {
   vendorsProcessed: number
@@ -35,7 +35,7 @@ export async function backfillCOGEnrichment(): Promise<BackfillResult> {
   const contracts = await prisma.contract.findMany({
     where: {
       ...contractsOwnedByFacility(facility.id),
-      ...engineEligibleContractWhere(),
+      ...cogMatchContractWhere(),
     },
     select: { id: true, vendorId: true, additionalVendorIds: true },
   })

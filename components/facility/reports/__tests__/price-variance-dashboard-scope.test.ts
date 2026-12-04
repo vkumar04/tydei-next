@@ -176,7 +176,7 @@ describe("buildMajorLineEmptyMessage", () => {
 
   it("says the band really is empty when it really is", () => {
     expect(buildMajorLineEmptyMessage({ majorLines: 0 })).toBe(
-      "No lines over 5% in either direction. Good news!",
+      "No major-severity lines detected. Good news!",
     )
   })
 })

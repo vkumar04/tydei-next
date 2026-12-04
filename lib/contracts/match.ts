@@ -1,10 +1,9 @@
 
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
-import { isEngineEligibleStatus } from "@/lib/contracts/lifecycle-status"
-import { PRICE_VARIANCE_REVIEW_PCT } from "@/lib/contracts/price-variance"
+import { isCogMatchStatus } from "@/lib/contracts/lifecycle-status"
 
-export const PRICE_VARIANCE_THRESHOLD = PRICE_VARIANCE_REVIEW_PCT
+export const PRICE_VARIANCE_THRESHOLD = 2
 
 export type CogRecordForMatch = {
   facilityId: string
@@ -51,6 +50,7 @@ export type MatchResult =
       status: "on_contract"
       contractId: string
       contractPrice: number
+      listPrice?: number | null
       matchedCategory?: string | null
     }
   | {
@@ -126,6 +126,7 @@ function priceResultFor(
     status: "on_contract",
     contractId: contract.id,
     contractPrice: item.unitPrice,
+    listPrice: item.listPrice,
     matchedCategory: item.category ?? null,
   }
 }
@@ -143,7 +144,7 @@ export function matchCOGRecordToContract(
     (c) =>
       (c.vendorId === recordVendorId ||
         (c.additionalVendorIds ?? []).includes(recordVendorId)) &&
-      isEngineEligibleStatus(c.status),
+      isCogMatchStatus(c.status),
   )
   if (activeContracts.length === 0) {
     return { status: "off_contract_item", reason: "no active contract for vendor" }

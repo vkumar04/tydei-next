@@ -5,6 +5,9 @@ import {
   type ContractForMatch,
 } from "../match"
 import {
+  COG_MATCH_STATUSES,
+  cogMatchContractWhere,
+  isCogMatchStatus,
   ENGINE_ELIGIBLE_STATUSES,
   engineEligibleContractOnDateWhere,
   engineEligibleContractWhere,
@@ -57,11 +60,15 @@ const cogSet: CogRecordForMatch[] = [
 const matchAll = (status: ContractForMatch["status"]) =>
   cogSet.map((r) => matchCOGRecordToContract(r, [contract(status)]))
 
-describe("engine-eligible contract statuses", () => {
-  it("matches the same COG set identically whether the contract is stored active or expired", () => {
+describe("contract statuses the engines read", () => {
+  it("the COG matcher reads stored active and expiring contracts only; a stored expired contract matches nothing", () => {
     const active = matchAll("active")
-    expect(matchAll("expired")).toEqual(active)
     expect(matchAll("expiring")).toEqual(active)
+    expect(matchAll("expired").map((m) => m.status)).toEqual([
+      ...Array(10).fill("off_contract_item"),
+      "off_contract_item",
+      "unknown_vendor",
+    ])
     expect(active.map((m) => m.status)).toEqual([
       "on_contract",
       "price_variance",
@@ -85,6 +92,18 @@ describe("engine-eligible contract statuses", () => {
         expect(m.status).not.toBe("price_variance")
       }
     }
+  })
+
+  it("exposes the COG matcher's set as a where clause and a predicate", () => {
+    expect(COG_MATCH_STATUSES).toEqual(["active", "expiring"])
+    expect(cogMatchContractWhere()).toEqual({ status: { in: ["active", "expiring"] } })
+    expect(["active", "expiring", "expired", "draft", "pending"].map(isCogMatchStatus)).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+    ])
   })
 
   it("exposes the eligible set as a where clause and a predicate", () => {

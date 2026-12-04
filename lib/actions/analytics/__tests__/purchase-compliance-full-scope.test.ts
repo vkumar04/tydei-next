@@ -205,16 +205,22 @@ describe("evaluatePurchaseCompliance — matching-engine statuses", () => {
   function engineRow(
     id: string,
     matchStatus: string,
-    extra: Partial<{ variancePercent: number; uomMismatch: boolean; vendorId: string }> = {},
+    extra: Partial<{
+      variancePercent: number
+      uomMismatch: boolean
+      vendorId: string
+      vendorItemNo: string
+      transactionDate: Date
+    }> = {},
   ) {
     return {
       id,
       vendorId: extra.vendorId ?? "v-1",
       vendorName: "Arthrex",
-      vendorItemNo: "SKU-X",
+      vendorItemNo: extra.vendorItemNo ?? "SKU-ON",
       unitCost: 100,
       quantity: 1,
-      transactionDate: new Date("2026-06-03"),
+      transactionDate: extra.transactionDate ?? new Date("2026-06-03"),
       matchStatus,
       variancePercent: extra.variancePercent ?? null,
       uomMismatch: extra.uomMismatch ?? false,
@@ -241,6 +247,21 @@ describe("evaluatePurchaseCompliance — matching-engine statuses", () => {
       PRICE_VARIANCE: 1,
       OFF_CONTRACT_VENDOR: 1,
     })
+  })
+
+  it("judges rows the matcher's fallbacks matched, and out-of-scope rows, against the contracts themselves", async () => {
+    cogRows = [
+      engineRow("fallback-on", "on_contract", { vendorItemNo: "SKU-PRICING-FILE" }),
+      engineRow("fallback-pv", "price_variance", { vendorItemNo: "SKU-PRICING-FILE", variancePercent: 3 }),
+      engineRow("category-miss", "out_of_scope"),
+      engineRow("out-of-term", "out_of_scope", { transactionDate: new Date("2025-06-03") }),
+    ] as unknown as CogRow[]
+
+    const report = await okReport({ fromDate: "2025-01-01", toDate: "2026-12-31" })
+
+    expect(report.totalPurchases).toBe(4)
+    expect(report.compliantPurchases).toBe(1)
+    expect(report.byType).toEqual({ UNAPPROVED_ITEM: 2, OUT_OF_PERIOD: 1 })
   })
 
   it("matches pending rows against contract pricing through normalizeSku", async () => {

@@ -68,14 +68,11 @@ describe("pickLineContract", () => {
     expect(pickLineContract([mako], { contractId: "c-foreign" })).toEqual({ kind: "contract", candidate: mako })
   })
 
-  it("never picks by price or id when two contracts price the item and nothing links one", () => {
-    expect(pickLineContract([flex, mako], {})).toEqual({
-      kind: "ambiguous",
-      contractIds: ["c-flex", "c-mako"],
-    })
+  it("takes the first candidate when two contracts price the item and nothing links one", () => {
+    expect(pickLineContract([flex, mako], {})).toEqual({ kind: "contract", candidate: flex })
     expect(pickLineContract([mako, flex], { contractId: "c-foreign" })).toEqual({
-      kind: "ambiguous",
-      contractIds: ["c-flex", "c-mako"],
+      kind: "contract",
+      candidate: mako,
     })
   })
 })
@@ -235,19 +232,19 @@ describe("compliance line attribution", () => {
     expect(poLineBelongsToContract(skuOnly, "c-mako", candidates)).toBe(false)
   })
 
-  it("leaves an unlinked item priced on two contracts ambiguous: it counts toward neither contract's compliance nor rebate", () => {
+  it("counts an unlinked item priced on two contracts toward the first match, in compliance and rebate", () => {
     const atMako = line({ vendorItemNo: "BOTH-1", unitPrice: 4249.5 })
     expect(poLineAttribution(atMako, candidates)).toEqual({
-      kind: "ambiguous",
-      contractIds: ["c-flex", "c-mako"],
+      kind: "contract",
+      contractId: "c-mako",
     })
     expect(
       poLinesForContract({ contractId: "c-mako", candidatesBySku: candidates, lines: [atMako] }),
-    ).toEqual([])
+    ).toEqual([atMako])
     expect(
       poLinesForContract({ contractId: "c-flex", candidatesBySku: candidates, lines: [atMako] }),
     ).toEqual([])
-    expect(poLineCountsForRebate(poLineAttribution(atMako, candidates), "c-mako")).toBe(false)
+    expect(poLineCountsForRebate(poLineAttribution(atMako, candidates), "c-mako")).toBe(true)
     expect(poLineCountsForRebate(poLineAttribution(atMako, candidates), "c-flex")).toBe(false)
   })
 

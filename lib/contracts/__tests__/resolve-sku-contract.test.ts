@@ -28,11 +28,12 @@ describe("resolveSkuContract", () => {
     })
   })
 
-  it("calls two or more contracts with no explicit link ambiguous instead of choosing one", () => {
-    expect(resolveSkuContract([a, b], { poLineContractId: null, poContractId: null })).toEqual({
-      kind: "ambiguous",
-      contractCount: 2,
-      contractIds: ["a", "b"],
+  it("takes the first candidate when two or more contracts carry the SKU and nothing links one", () => {
+    expect(resolveSkuContract([b, a], { poLineContractId: null, poContractId: null })).toEqual({
+      kind: "resolved",
+      candidate: b,
+      source: "first_match",
+      otherContractCount: 1,
     })
   })
 

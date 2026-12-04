@@ -28,10 +28,16 @@ vendor-division rules for invoices. The actions live in
 - **Which contract prices a line.** `resolveSkuContract` over the candidates
   from `loadPricingBySku` (`facilityPOContractWhere` +
   `loadContractPricesBySku` on the invoice date, the same loader as PO
-  lines). Links are the PO line's `contractId`, then the PO's. An ambiguous
-  line is `ambiguous_contract`: no contract price is assumed and it is a
-  finding. The line stores and shows the contract used, how it was chosen
-  (`CONTRACT_SOURCE_LABEL`) and how many other contracts carry the SKU.
+  lines). Links are the PO line's `contractId`, then the PO's, else the
+  first match (`first_match`), as before Dec 1. The line stores and shows the
+  contract used, how it was chosen (`CONTRACT_SOURCE_LABEL`) and how many
+  other contracts carry the SKU. `ambiguous_contract` is no longer produced;
+  it stays readable for findings stored before the revert.
+- **Price variance.** A line's severity is ≤2% acceptable, ≤5% warning, >5%
+  critical (`severityFor`), and only a critical line (over 5%) carries the
+  `price_variance` finding. That finding is shown, not blocking: it never
+  needs an acknowledgement to approve or pay (`FINDINGS_SHOWN_ONLY`,
+  `findingsNeedingAcknowledgement`, `lib/invoices/findings.ts`).
 - **Units.** When the line and the contract (or PO line) both state a unit
   and it is the same (case- and space-insensitive, `normalizeUom`), any price
   difference is a price variance. Only when one side is missing or the units
@@ -60,8 +66,9 @@ vendor-division rules for invoices. The actions live in
 - **Status** (`status.ts`): `pending` and `submitted` await review
   (`AWAITING_REVIEW_STATUSES`); `verified`, `validated` and `approved` are
   approved (`APPROVED_STATUSES`); then `paid`; `void` is terminal. Approval is
-  refused while the invoice is disputed, has flagged lines or has never been
-  validated. Approve and mark-paid with open findings require an
+  refused while the invoice is disputed or has never been validated. Line
+  flags are set by hand (`flagInvoiceLineItem`) and do not block approval.
+  Approve and mark-paid with open findings other than price variance require an
   acknowledgement with a reason, recorded on the audit row
   (`acknowledgedFindings`, `acknowledgementReason`).
 - **Errors.** The writing actions return `SafeResult` (root "User-facing
