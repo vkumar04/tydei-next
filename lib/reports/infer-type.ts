@@ -69,6 +69,7 @@ export function bucketRebatesByType(
   termTypeById: Map<string, string>,
   sumCollected: (rows: RebateRowForBucket[]) => number,
   asOf: Date = new Date(),
+  earnedBasis: "ended_periods" | "every_row" = "ended_periods",
 ): RebateTypeBucket[] {
   const buckets = new Map<
     string,
@@ -89,7 +90,7 @@ export function bucketRebatesByType(
       contracts: new Set<string>(),
       inferred: false,
     }
-    if (isRebateEarnedInWindow(r, null, asOf)) {
+    if (earnedBasis === "every_row" || isRebateEarnedInWindow(r, null, asOf)) {
       bucket.earned += Number(r.rebateEarned ?? 0)
     }
     bucket.collected += sumCollected([r])

@@ -130,16 +130,18 @@ describe("getRenewalAlertSettings", () => {
     expect(lastCreate).toBeNull()
   })
 
-  it("creates a default row for first-time users", async () => {
+  it("returns the defaults for first-time users without writing a row", async () => {
     const result = await getRenewalAlertSettings()
 
-    expect(lastCreate?.userId).toBe("user-1")
-    expect(lastCreate?.renewalReminderDaysBefore).toEqual([180, 90, 30])
-    expect(lastCreate?.expirationAlertDays).toBe(60)
-    expect(lastCreate?.includeUnderperformingContracts).toBe(true)
-    expect(lastCreate?.includeOverperformingContracts).toBe(false)
-    expect(lastCreate?.notifyChannels).toEqual(["email"])
-    expect(result.id).toBe("s-new")
+    expect(lastCreate).toBeNull()
+    expect(result.id).toBe("")
+    expect(result.userId).toBe("user-1")
+    expect(result.renewalReminderDaysBefore).toEqual([180, 90, 30])
+    expect(result.expirationAlertDays).toBe(60)
+    expect(result.includeUnderperformingContracts).toBe(true)
+    expect(result.includeOverperformingContracts).toBe(false)
+    expect(result.notifyChannels).toEqual(["email"])
+    expect(byUserId["user-1"]).toBeUndefined()
   })
 })
 
@@ -224,7 +226,7 @@ describe("saveRenewalAlertSettings", () => {
     }
 
     await saveRenewalAlertSettings({
-      renewalReminderDaysBefore: [180, 60],
+      renewalReminderDaysBefore: [180, 30],
       expirationAlertDays: 45,
       includeUnderperformingContracts: true,
       includeOverperformingContracts: true,
@@ -232,7 +234,7 @@ describe("saveRenewalAlertSettings", () => {
     })
 
     expect(byUserId["user-1"]?.id).toBe("s-1")
-    expect(byUserId["user-1"]?.renewalReminderDaysBefore).toEqual([180, 60])
+    expect(byUserId["user-1"]?.renewalReminderDaysBefore).toEqual([180, 30])
     expect(byUserId["user-1"]?.notifyChannels).toEqual(["in_app"])
   })
 })

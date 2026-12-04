@@ -326,9 +326,12 @@ never the test.
     `COMPARE_EXPIRING_SOON_WINDOW_DAYS`); the facility `expiring_contract`
     alert window follows the facility members' saved settings
     (`resolveExpiringWindowDays`, `lib/alerts/expiring-window.ts`: the
-    largest of their `expirationAlertDays` and reminder days; 90 when no member has settings).
-    Renewal reminders offer 180, 90, 60 and 30 days (default 180 / 90 / 30),
-    and the facility settings keep the urgent `expirationAlertDays` field.
+    largest of their positive `expirationAlertDays` and reminder days, capped at
+    365; 90 when no member has settings).
+    Renewal reminders offer 180, 90 and 30 days (default all three), and the
+    facility settings keep the urgent `expirationAlertDays` field. Reading the
+    settings never writes: a user with no row gets the defaults in memory, and
+    the row is created only by a save, which gates on `requireCanMutate()`.
 - **Canonical reducers.** Every business metric — rebates earned/collected,
   COG in-term-scope spend, vendor compliance, market share, per-supply rebate
   attribution, CPT reimbursement backfill — has exactly ONE helper that owns
@@ -878,8 +881,10 @@ never the test.
       contracts in the range, clamped with `reportEarnedWindow`. The By
       Rebate Type tab (`getRebateBreakdownByType`) is lifetime and ignores
       the range: every rebate of `reportRebateContractWhere(facilityId)`
-      (owned or participant, engine-eligible), earned on ended periods,
-      collected as cash (`sumCollectedRebates`). Their totals differ by
+      (owned or participant, engine-eligible); earned, collected
+      (`sumCollectedRebates`) and entries count the same rows, open periods
+      included (`earnedBasis: "every_row"`), so collected never exceeds
+      earned for a type. Their totals differ by
       design. On every surface a draft or pending contract's rebates count
       nowhere (`report-rebate-scope-per-surface.integration.test.ts`).
       Reports open on the last 3 months (`REPORTS_DEFAULT_RANGE_MONTHS`);

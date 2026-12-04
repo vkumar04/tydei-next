@@ -2,7 +2,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import type { ContractOpenPeriodProjection } from "@/lib/contracts/open-period-projection"
 
 type AlertRow = { contractId: string; facilityId: string; portalType: string; status: string }
-type LineRow = { facilityId: string; vendorId: string; variancePercent: number | null; createdAt: Date }
+type LineRow = {
+  facilityId: string
+  vendorId: string
+  variancePercent: number | null
+  createdAt: Date
+  invoiceStatus?: string
+}
 type InWhere = { in: string[] }
 
 const NOW = new Date("2026-12-01T12:00:00Z")
@@ -106,13 +112,20 @@ vi.mock("@/lib/db", () => ({
     },
     invoiceLineItem: {
       findMany: vi.fn(
-        async ({ where, take }: { where: { invoice: { facilityId: InWhere; vendorId: InWhere } }; take: number }) =>
+        async ({
+          where,
+          take,
+        }: {
+          where: { invoice: { facilityId: InWhere; vendorId: InWhere; status?: { not: string } } }
+          take: number
+        }) =>
           lines
             .filter(
               (l) =>
                 l.variancePercent !== null &&
                 has(where.invoice.facilityId, l.facilityId) &&
-                has(where.invoice.vendorId, l.vendorId),
+                has(where.invoice.vendorId, l.vendorId) &&
+                (where.invoice.status === undefined || l.invoiceStatus !== where.invoice.status.not),
             )
             .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
             .slice(0, take)
@@ -243,6 +256,32 @@ describe("renewal risk is one number on every surface (v0 six-factor formula)", 
     const expected = 50 * 0.2 + 50 * 0.25 + 50 * 0.2 + RESPONSIVENESS_POINTS + 50 * 0.1 + 20 * 0.1
     expect(detail.riskScore).toBeCloseTo(expected, 9)
     expect(analytics.riskScore).toBe(detail.riskScore)
+    actor.side = "vendor"
+    const batch = (await getVendorRenewalRiskBatch(["c-risk"]))["c-risk"]!
+    expect(batch.riskScore).toBe(detail.riskScore)
+    expect(batch.riskLevel).toBe(detail.riskLevel)
+  })
+
+  it("leaves void invoices out of the variance input on every surface", async () => {
+    const before = (await getContractPerformance("c-risk")).renewalRisk!
+    lines.push({
+      facilityId: "fac-1",
+      vendorId: "v-1",
+      variancePercent: 95,
+      createdAt: new Date("2026-11-20"),
+      invoiceStatus: "void",
+    })
+    try {
+      const detail = (await getContractPerformance("c-risk")).renewalRisk!
+      const analytics = await getRenewalRisk("c-risk")
+      actor.side = "vendor"
+      const batch = (await getVendorRenewalRiskBatch(["c-risk"]))["c-risk"]!
+      expect(detail.riskScore).toBeCloseTo(before.riskScore, 9)
+      expect(analytics.riskScore).toBe(detail.riskScore)
+      expect(batch.riskScore).toBe(detail.riskScore)
+    } finally {
+      lines.pop()
+    }
   })
 
   it("the vendor batch reads only the contract's vendor invoices at its facilities and the facilities' own open alerts", async () => {

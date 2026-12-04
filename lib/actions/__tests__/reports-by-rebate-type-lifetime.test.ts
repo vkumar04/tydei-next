@@ -27,7 +27,7 @@ beforeEach(() => {
 })
 
 describe("getRebateBreakdownByType — lifetime, range ignored (s4-rep-by-rebate-type)", () => {
-  it("reads every rebate of the facility's contracts with no date filter: lifetime earned on ended periods, cash collected", async () => {
+  it("reads every rebate of the facility's contracts with no date filter: earned, collected and entries count the same rows", async () => {
     rebateFindMany.mockResolvedValue([
       {
         contractId: "c-1",
@@ -63,13 +63,31 @@ describe("getRebateBreakdownByType — lifetime, range ignored (s4-rep-by-rebate
     expect(rows).toEqual([
       {
         termType: "spend_rebate",
-        earned: 6_000,
+        earned: 13_000,
         collected: 5_350,
         rowCount: 3,
         contractCount: 1,
         inferred: false,
       },
     ])
+  })
+
+  it("never shows more collected than earned for a type when an open-period row has a collection logged", async () => {
+    rebateFindMany.mockResolvedValue([
+      {
+        contractId: "c-1",
+        payPeriodEnd: new Date("2099-03-31T00:00:00Z"),
+        rebateEarned: 2_000,
+        rebateCollected: 2_000,
+        collectionDate: new Date("2026-11-30T00:00:00Z"),
+        notes: "[auto-accrual] term:termspend1",
+      },
+    ])
+    const [row] = await getRebateBreakdownByType()
+    expect(row.earned).toBe(2_000)
+    expect(row.collected).toBe(2_000)
+    expect(row.collected).toBeLessThanOrEqual(row.earned)
+    expect(row.rowCount).toBe(1)
   })
 
   it("scopes to contracts the facility owns or participates in, and drops draft and pending contracts", async () => {

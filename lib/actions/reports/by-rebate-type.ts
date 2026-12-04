@@ -37,7 +37,7 @@ export async function getRebateBreakdownByType(input?: { vendorId?: string }) {
     })
     const termTypeById = new Map(terms.map((t) => [t.id, t.termType]))
 
-    return serialize(bucketRebatesByType(rebates, termTypeById, sumCollectedRebates))
+    return serialize(bucketRebatesByType(rebates, termTypeById, sumCollectedRebates, new Date(), "every_row"))
   } catch (err) {
     console.error("[getRebateBreakdownByType]", err)
     throw err

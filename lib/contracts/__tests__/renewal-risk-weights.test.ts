@@ -34,7 +34,7 @@ describe("renewal risk (s1-renewal-risk, v0 six-factor formula)", () => {
     ])
     expect(r.inputs.reduce((s, i) => s + i.weight, 0)).toBeCloseTo(1, 10)
     expect(renewalRiskWeightsNote(r.inputs)).toBe(
-      "Weighted composite — days to expiration 20% · compliance 25% · price variance 20% · responsiveness 15% · rebate utilization 10% · open issues 10%.",
+      "Weighted composite — days to expiration 20% · compliance 25% · price variance 20% · Vendor responsiveness 15% (fixed) · rebate utilization 10% · open issues 10%.",
     )
   })
 

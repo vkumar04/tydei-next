@@ -150,7 +150,7 @@ describe.skipIf(!hasDb)("report rebate scope per surface (pre-Dec-1 scopes, draf
     expect(overview.stats.totalRebates).toBeLessThan(9_000)
   }, 60_000)
 
-  it("clamps a range that ends in the future to today on the range surfaces; By Rebate Type counts ended periods only", async () => {
+  it("clamps a range that ends in the future to today on the range surfaces; By Rebate Type counts every row, open periods included", async () => {
     const now = new Date()
     const pastEnd = new Date(now.getTime() - 3 * 86_400_000).toISOString().slice(0, 10)
     const futureEnd = new Date(now.getTime() + 20 * 86_400_000).toISOString().slice(0, 10)
@@ -175,7 +175,7 @@ describe.skipIf(!hasDb)("report rebate scope per surface (pre-Dec-1 scopes, draf
 
     expect(tabEarned).toBeCloseTo(1_590, 2)
     expect(overview.stats.totalRebates).toBeCloseTo(1_590 + 700, 2)
-    expect(byTypeEarned).toBeCloseTo(14_250 + 40, 2)
+    expect(byTypeEarned).toBeCloseTo(14_250 + 40 + 6_000, 2)
   }, 120_000)
 
   it("keeps each surface's scope under a vendor filter", async () => {
@@ -187,7 +187,7 @@ describe.skipIf(!hasDb)("report rebate scope per surface (pre-Dec-1 scopes, draf
     })
     const byType = await getRebateBreakdownByType({ vendorId })
     const byTypeEarned = byType.reduce((s, b) => s + b.earned, 0)
-    expect(byTypeEarned).toBeCloseTo(14_290, 2)
+    expect(byTypeEarned).toBeCloseTo(20_290, 2)
     expect(overview.stats.totalRebates).toBeCloseTo(2_250, 2)
   }, 60_000)
 })

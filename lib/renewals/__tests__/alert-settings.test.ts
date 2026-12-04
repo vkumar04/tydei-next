@@ -16,15 +16,15 @@ const baseInput = () => ({
 })
 
 describe("renewal reminder options", () => {
-  it("offers 180, 90, 60 and 30 days and defaults to 180 / 90 / 30", () => {
-    expect([...RENEWAL_REMINDER_DAY_OPTIONS]).toEqual([180, 90, 60, 30])
+  it("offers 180, 90 and 30 days and defaults to 180 / 90 / 30", () => {
+    expect([...RENEWAL_REMINDER_DAY_OPTIONS]).toEqual([180, 90, 30])
     expect([...DEFAULT_RENEWAL_REMINDER_DAYS]).toEqual([180, 90, 30])
   })
 
   it("drops stored values that are no longer offered", () => {
     expect(offeredReminderDays([180, 90, 30])).toEqual([180, 90, 30])
     expect(offeredReminderDays([365, 120])).toEqual([])
-    expect(offeredReminderDays([30, 60, 30])).toEqual([60, 30])
+    expect(offeredReminderDays([30, 60, 30])).toEqual([30])
   })
 })
 
@@ -56,19 +56,19 @@ describe("validateRenewalAlertSettings", () => {
   it("auto-sorts renewalReminderDaysBefore in descending order", () => {
     const result = validateRenewalAlertSettings({
       ...baseInput(),
-      renewalReminderDaysBefore: [30, 90, 60],
+      renewalReminderDaysBefore: [30, 180, 90],
     })
-    expect(result.renewalReminderDaysBefore).toEqual([90, 60, 30])
+    expect(result.renewalReminderDaysBefore).toEqual([180, 90, 30])
   })
 
-  it("rejects a reminder that is not 180, 90, 60 or 30 days", () => {
-    for (const bad of [120, 45, 7, 365]) {
+  it("rejects a reminder that is not 180, 90 or 30 days", () => {
+    for (const bad of [120, 60, 45, 7, 365]) {
       expect(() =>
         validateRenewalAlertSettings({
           ...baseInput(),
           renewalReminderDaysBefore: [90, bad],
         }),
-      ).toThrow(/one of 180, 90, 60, 30/)
+      ).toThrow(/one of 180, 90, 30/)
     }
   })
 
@@ -178,7 +178,7 @@ describe("validateRenewalAlertSettings", () => {
     expect(caught).toBeInstanceOf(RenewalAlertSettingsValidationError)
     expect(caught).toMatchObject({
       field: "renewalReminderDaysBefore",
-      reason: expect.stringMatching(/one of 180, 90, 60, 30/),
+      reason: expect.stringMatching(/one of 180, 90, 30/),
     })
   })
 })

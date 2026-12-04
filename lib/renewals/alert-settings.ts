@@ -1,4 +1,4 @@
-export const RENEWAL_REMINDER_DAY_OPTIONS = [180, 90, 60, 30] as const
+export const RENEWAL_REMINDER_DAY_OPTIONS = [180, 90, 30] as const
 
 export type RenewalReminderDays = (typeof RENEWAL_REMINDER_DAY_OPTIONS)[number]
 
