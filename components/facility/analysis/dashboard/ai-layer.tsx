@@ -11,7 +11,10 @@ import { Progress } from "@/components/ui/progress"
 import { Sparkles, Target } from "lucide-react"
 
 import { usdCompact } from "@/components/facility/analysis/dashboard/format"
-import { CONVERSION_TARGETS_LABEL } from "@/components/facility/analysis/dashboard/model"
+import {
+  CONVERSION_TARGETS_LABEL,
+  OPPORTUNITY_SCORE_NEEDS_MEASURED_REVENUE,
+} from "@/components/facility/analysis/dashboard/model"
 import { formatPercent } from "@/lib/formatting"
 
 import type { FacilityOpportunityScore } from "@/lib/financial-analysis/facility-opportunity-score"
@@ -20,8 +23,26 @@ import type { ConversionTargetsResult } from "@/lib/financial-analysis/conversio
 export function OpportunityScoreCard({
   score,
 }: {
-  score: FacilityOpportunityScore
+  score: FacilityOpportunityScore | null
 }) {
+  if (!score) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Sparkles className="h-4 w-4 text-primary" />
+            Opportunity Score
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="text-sm text-muted-foreground">
+            {OPPORTUNITY_SCORE_NEEDS_MEASURED_REVENUE} Switch revenue to
+            Actuals or enter your average reimbursement per case above.
+          </p>
+        </CardContent>
+      </Card>
+    )
+  }
   return (
     <Card>
       <CardHeader>
@@ -30,8 +51,9 @@ export function OpportunityScoreCard({
           Opportunity Score
         </CardTitle>
         <p className="text-sm text-muted-foreground">
-          Modeled score from the EBITDA, margin, cash-flow and vendor-concentration
-          figures above. Not a rank against other contracts.
+          Modeled score from the EBITDA and margin impact above, against the
+          stated targets, and your vendor concentration. Not a rank against
+          other contracts.
         </p>
       </CardHeader>
       <CardContent className="space-y-5">
@@ -56,6 +78,11 @@ export function OpportunityScoreCard({
                   <Badge variant="outline" className="text-[10px]">
                     {formatWeight(c.weight)}%
                   </Badge>
+                  {c.target ? (
+                    <span className="text-xs font-normal text-muted-foreground">
+                      target {c.target}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="tabular-nums text-muted-foreground">
                   +{c.weightedContribution.toFixed(1)} pts
@@ -108,7 +135,7 @@ export function ConversionTargetsCard({
                     % of Benefit
                   </th>
                   <th className="px-3 py-2 text-right font-medium">
-                    Behavior Change
+                    Quantity Share
                   </th>
                 </tr>
               </thead>

@@ -45,17 +45,14 @@ export interface AnalysisReportPayload {
   supplySpend: { category: string; spend: number; share: number }[]
   categoryImpact: {
     category: string
-    cases: number
     annualImpact: number
-    impactPerCase: number
-    marginPct: number
-    newMarginPct: number
+    marginLiftPoints: number
   }[]
+  netRevenueBasis: string
+  ebitdaBasis: string
   margin: {
     measuredPct: number | null
     contractedPct: number | null
-    usedPct: number
-    isAssumed: boolean
     pricedCaseCount: number
     estimatedCaseCount: number
     caseCount: number
@@ -68,7 +65,8 @@ export interface AnalysisReportPayload {
     incrementalEv: number
   }
   ai: {
-    opportunityOverall: number
+    opportunityOverall: number | null
+    opportunityNote: string | null
   }
   conversionTargets: {
     headline: string | null
@@ -84,7 +82,6 @@ export interface AnalysisReportPayload {
 
 const EV_MODELED_LABEL =
   "Modeled estimate at 12x EBITDA, from the assumptions above"
-const ASSUMED_MARGIN_LABEL = "Assumed margin (default 70%, not from your data)"
 const CONVERSION_TARGETS_LABEL = "Savings allocated by spend share (estimate)"
 
 const usdCompact = (n: number) => formatCompactCurrency(n, { kDecimals: 1 })
@@ -130,6 +127,7 @@ export function generateAnalysisReportPDF(
         usdCompact(current.ebitda),
         usdCompact(current.dcf),
       ],
+      ["", payload.netRevenueBasis, payload.ebitdaBasis, ""],
     ],
     theme: "grid",
     headStyles: { fillColor: [30, 41, 59] },
@@ -164,10 +162,10 @@ export function generateAnalysisReportPDF(
     "Financial Assumptions",
     [["Assumption", "Value"]],
     [
-      ["Net revenue", usdCompact(assumptions.netRevenue)],
+      [`Net revenue (${payload.netRevenueBasis})`, usdCompact(assumptions.netRevenue)],
       ["Current vendor spend", usdCompact(assumptions.currentVendorSpend)],
       ["Annual case volume", assumptions.annualCaseVolume.toLocaleString("en-US")],
-      ["EBITDA margin", pct1(assumptions.ebitdaMarginPct * 100)],
+      ["EBITDA margin (assumed)", pct1(assumptions.ebitdaMarginPct * 100)],
       ["Distributable cash flow % of EBITDA", pct1(assumptions.dcfPctOfEbitda * 100)],
       ["Discount rate", pct1(assumptions.discountRatePct * 100)],
       ["Cash flow growth", pct1(assumptions.cashFlowGrowthPct * 100)],
@@ -210,23 +208,11 @@ export function generateAnalysisReportPDF(
 
   section(
     "Individual Impact by Category",
-    [
-      [
-        "Category",
-        "Cases",
-        "Annual Impact",
-        "Impact / Case",
-        payload.margin.isAssumed ? "Assumed Margin %" : "Case Margin %",
-        "New Margin %",
-      ],
-    ],
+    [["Category", "Annual Impact", "Margin Lift (pts of facility revenue)"]],
     payload.categoryImpact.map((c) => [
       c.category,
-      c.cases.toLocaleString("en-US"),
       usdCompact(c.annualImpact),
-      fmtCurrency(c.impactPerCase),
-      pct1(c.marginPct * 100),
-      pct1(c.newMarginPct * 100),
+      `+${c.marginLiftPoints.toFixed(2)} pts`,
     ]),
   )
 
@@ -260,12 +246,19 @@ export function generateAnalysisReportPDF(
   section(
     "AI Prospective Impact Engine",
     [["Surface", "Result"]],
-    [["Opportunity Score", `${payload.ai.opportunityOverall} / 100 (Modeled score)`]],
+    [
+      [
+        "Opportunity Score",
+        payload.ai.opportunityOverall === null
+          ? (payload.ai.opportunityNote ?? "—")
+          : `${payload.ai.opportunityOverall} / 100 (Modeled score)`,
+      ],
+    ],
   )
 
   section(
     `Conversion Targets: ${CONVERSION_TARGETS_LABEL}`,
-    [["Category", "Savings", "% of Benefit", "Behavior Change"]],
+    [["Category", "Savings", "% of Benefit", "Quantity Share"]],
     payload.conversionTargets.targets.map((t) => [
       t.category,
       usdCompact(t.savingsOpportunity),
@@ -300,6 +293,7 @@ export function generateAnalysisReportPDF(
 }
 
 function marginRows(m: AnalysisReportPayload["margin"]): string[][] {
+  if (m.caseCount === 0) return [["Facility case margin", "— (no case data)"]]
   const measured = formatPricedMarginPct(
     m.measuredPct === null ? null : m.measuredPct * 100,
   )
@@ -310,7 +304,5 @@ function marginRows(m: AnalysisReportPayload["margin"]): string[][] {
   const coverage = `${pricedCoverageLabel(m.pricedCaseCount, m.caseCount)}${estimatedCoverageSuffix(
     m.estimatedCaseCount,
   )}${note ? ` · ${note}` : ""}`
-  const rows = [["Facility case margin", `${measured} (${coverage})`]]
-  if (m.isAssumed) rows.push([ASSUMED_MARGIN_LABEL, pct1(m.usedPct * 100)])
-  return rows
+  return [["Facility case margin", `${measured} (${coverage})`]]
 }

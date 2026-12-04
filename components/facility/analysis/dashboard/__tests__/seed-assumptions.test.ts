@@ -4,7 +4,10 @@ import {
   seedRevenue,
 } from "@/components/facility/analysis/dashboard/analysis-dashboard-client"
 import { DEFAULT_FACILITY_ASSUMPTIONS } from "@/lib/financial-analysis/prospective-impact-model"
-import { AVG_REIMBURSEMENT_SLIDER_MAX } from "@/components/facility/analysis/dashboard/current-state-and-assumptions"
+import {
+  AVG_REIMBURSEMENT_SLIDER_MAX,
+  avgReimbursementSliderMax,
+} from "@/components/facility/analysis/dashboard/current-state-and-assumptions"
 import type { FacilityAnalysisData } from "@/lib/actions/facility-analysis-data"
 
 function emptyData(over: Partial<FacilityAnalysisData> = {}): FacilityAnalysisData {
@@ -94,12 +97,28 @@ describe("seedRevenue — implied revenue must not revert to the rejected figure
     expect(seedRevenue(impliedData()).mode).toBe("manual")
   })
 
-  it("seeds the PROXY per case, capped to the slider range, not the measured figure", () => {
+  it("seeds the PROXY per case uncapped, not the measured or priced-case figure", () => {
     const { avgReimbursementPerCase, implied } = seedRevenue(impliedData())
     expect(PROXY / CASES).toBeGreaterThan(AVG_REIMBURSEMENT_SLIDER_MAX)
-    expect(avgReimbursementPerCase).toBe(AVG_REIMBURSEMENT_SLIDER_MAX)
+    expect(avgReimbursementPerCase).toBeCloseTo(PROXY / CASES, 6)
+    expect(avgReimbursementPerCase * CASES).toBeCloseTo(PROXY, 4)
     expect(implied).toBe(true)
     expect(Math.round(avgReimbursementPerCase * CASES)).not.toBe(MEASURED)
+  })
+
+  it("ignores a priced-case average while revenue is implied", () => {
+    const { avgReimbursementPerCase } = seedRevenue({
+      ...impliedData(),
+      avgCoveredCaseReimbursement: 9_000,
+    })
+    expect(avgReimbursementPerCase).toBeCloseTo(PROXY / CASES, 6)
+  })
+
+  it("widens the slider to fit the seed so it is never clamped", () => {
+    const { avgReimbursementPerCase } = seedRevenue(impliedData())
+    expect(avgReimbursementSliderMax(avgReimbursementPerCase)).toBe(avgReimbursementPerCase)
+    expect(avgReimbursementSliderMax(25_000)).toBe(AVG_REIMBURSEMENT_SLIDER_MAX)
+    expect(avgReimbursementSliderMax(150_000, 180_000)).toBe(180_000)
   })
 
   it("keeps an implied per-case seed below the cap as is", () => {

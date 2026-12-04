@@ -4,6 +4,7 @@ import type {
   AnalysisCategoryRow,
   AnalysisVendorRow,
 } from "@/lib/actions/facility-analysis-data"
+import { IMPLIED_SUPPLY_COST_PCT } from "./prospective-impact-model"
 
 export interface UploadedSpendLine {
   category?: string | null
@@ -13,7 +14,6 @@ export interface UploadedSpendLine {
   spend?: number | null
 }
 
-const IMPLIED_SUPPLY_COST_PCT = 0.3
 
 function lineSpend(l: UploadedSpendLine): number {
   if (l.spend != null && Number.isFinite(l.spend) && l.spend > 0) return l.spend

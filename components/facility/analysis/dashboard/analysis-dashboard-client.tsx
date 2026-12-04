@@ -15,12 +15,14 @@ import { toast } from "sonner"
 import type { FacilityInsightSnapshot } from "@/lib/ai/analysis-insight-schemas"
 import { useFacilityAnalysisInsights } from "@/hooks/use-analysis-insights"
 import {
-  ASSUMED_MARGIN_DEFAULT,
   buildDashboardModel,
+  ebitdaBasisLabel,
+  netRevenueBasisLabel,
   type DashboardModel,
+  type RevenueBasis,
 } from "./model"
 import {
-  AVG_REIMBURSEMENT_SLIDER_MAX,
+  avgReimbursementSliderMax,
   CurrentStateCards,
   FinancialAssumptionsCard,
   type RevenueMode,
@@ -88,10 +90,7 @@ export function seedRevenue(
   const implied = data.revenueIsImplied || coveredAvg <= 0
   return {
     mode: data.revenueIsImplied ? "manual" : "actuals",
-    avgReimbursementPerCase: Math.min(
-      AVG_REIMBURSEMENT_SLIDER_MAX,
-      implied ? fallbackPerCase : coveredAvg,
-    ),
+    avgReimbursementPerCase: implied ? fallbackPerCase : coveredAvg,
     implied,
   }
 }
@@ -111,8 +110,8 @@ function buildSnapshot(
     impactToEbitda: impact.impactToEbitda,
     impactToMarginPoints: impact.impactToMarginPoints,
     impactToDistributableCashFlow: impact.impactToDistributableCashFlow,
-    opportunityScoreOverall: model.opportunityScore.overall,
-    opportunityComponents: model.opportunityScore.components.map((c) => ({
+    opportunityScoreOverall: model.opportunityScore?.overall ?? null,
+    opportunityComponents: (model.opportunityScore?.components ?? []).map((c) => ({
       label: c.label,
       weight: c.weight,
       score: c.score,
@@ -176,9 +175,6 @@ export function AnalysisDashboardClient({
   )
   const [savings, setSavings] = useState<number>(
     () => seedAssumptions(data).currentVendorSpend * 0.05,
-  )
-  const [assumedMarginPct, setAssumedMarginPct] = useState<number>(
-    ASSUMED_MARGIN_DEFAULT,
   )
 
   const reseedFrom = useCallback(
@@ -333,12 +329,28 @@ export function AnalysisDashboardClient({
     return { ...base, categories: [...base.categories, ...extras] }
   }, [effectiveData, customCategories, scopeIsEmpty])
 
+  const revenueSeed = seedRevenue(effectiveData, sampleMode)
+  const revenueIsImpliedSeed =
+    revenueMode === "manual" &&
+    revenueSeed.implied &&
+    avgReimbursementPerCase === revenueSeed.avgReimbursementPerCase
+  const revenueBasis: RevenueBasis =
+    revenueMode === "actuals"
+      ? "measured"
+      : avgReimbursementPerCase > 0
+        ? revenueIsImpliedSeed
+          ? "implied"
+          : "entered"
+        : effectiveData.revenueIsImplied
+          ? "implied"
+          : "measured"
+
   const model = useMemo(
     () =>
       buildDashboardModel(effectiveAssumptions, savings, dataForModel, {
-        assumedMarginPct,
+        revenueBasis,
       }),
-    [effectiveAssumptions, savings, dataForModel, assumedMarginPct],
+    [effectiveAssumptions, savings, dataForModel, revenueBasis],
   )
 
   const usingDefaultScope = scopeData === null || override !== null
@@ -359,12 +371,6 @@ export function AnalysisDashboardClient({
         : `Annualized from ${usdCompact(effectiveData.currentVendorSpend)} over ${describeScopeRange(
             scope,
           )} · avg ${usdCompact(avgPerMonth)}/mo`
-
-  const revenueSeed = seedRevenue(effectiveData, sampleMode)
-  const revenueIsImpliedSeed =
-    revenueMode === "manual" &&
-    revenueSeed.implied &&
-    avgReimbursementPerCase === revenueSeed.avgReimbursementPerCase
 
   const insights = useFacilityAnalysisInsights()
 
@@ -495,6 +501,8 @@ export function AnalysisDashboardClient({
           <CurrentStateCards
             current={model.prospective.current}
             {...(spendSublabel ? { spendSublabel } : {})}
+            netRevenueSublabel={netRevenueBasisLabel(model.revenueBasis)}
+            ebitdaSublabel={ebitdaBasisLabel(model.prospective.current.ebitdaMarginPct)}
           />
 
       <FinancialAssumptionsCard
@@ -515,16 +523,12 @@ export function AnalysisDashboardClient({
           annualCaseVolume: assumptions.annualCaseVolume,
           netRevenue: effectiveNetRevenue,
           implied: revenueIsImpliedSeed,
+          sliderMax: avgReimbursementSliderMax(
+            revenueSeed.avgReimbursementPerCase,
+            avgReimbursementPerCase,
+          ),
         }}
-        margin={{
-          measuredPct: model.margin.measuredPct,
-          contractedPct: model.margin.contractedPct,
-          pricedCaseCount: model.margin.pricedCaseCount,
-          estimatedCaseCount: model.margin.estimatedCaseCount,
-          caseCount: model.margin.caseCount,
-          assumedPct: assumedMarginPct,
-          onAssumedChange: setAssumedMarginPct,
-        }}
+        margin={model.margin}
       />
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -541,10 +545,7 @@ export function AnalysisDashboardClient({
         onSavingsChange={setSavings}
       />
 
-      <IndividualImpactTable
-        rows={model.categoryImpact}
-        marginIsAssumed={model.margin.isAssumed}
-      />
+      <IndividualImpactTable rows={model.categoryImpact} />
 
       <div>
         <h2 className="text-xl font-bold">AI Prospective Impact Engine</h2>

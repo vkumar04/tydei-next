@@ -24,8 +24,13 @@ describe("buildNarrative (Analysis export story)", () => {
     DEFAULT_FACILITY_ASSUMPTIONS,
     625_879,
   )
-  const model = { prospective } as unknown as DashboardModel
+  const model = { prospective, revenueBasis: "implied" } as unknown as DashboardModel
   const text = buildNarrative(model, DEFAULT_FACILITY_ASSUMPTIONS)
+
+  it("says the net revenue is implied and names the 30% assumptions", () => {
+    expect(text).toContain("implied: supply spend ÷ 30% assumed supply cost")
+    expect(text).toContain("assumed 30% EBITDA margin")
+  })
 
   it("walks the full chain spend → revenue → EBITDA → DCF", () => {
     expect(text).toMatch(/net revenue/i)
@@ -98,22 +103,47 @@ describe("buildAnalysisCsv (export completeness)", () => {
     expect(csv).not.toMatch(/conservative|aggressive/i)
   })
 
-  it("labels the opportunity score as a modeled score", () => {
-    expect(csv).toContain("Modeled score")
-    expect(csv).toMatch(/EBITDA Impact/)
-    for (const judgment of ["Cash Flow Timing", "Growth Alignment", "Technology Enablement"]) {
-      expect(csv).not.toContain(judgment)
+  it("hides the opportunity score while revenue is implied", () => {
+    expect(model.opportunityScore).toBeNull()
+    expect(csv).toContain("The opportunity score needs measured revenue")
+    expect(csv).not.toContain("Overall (Modeled score)")
+  })
+
+  it("labels the opportunity score as a modeled score with stated targets once revenue is entered", () => {
+    const entered = buildDashboardModel(DEFAULT_FACILITY_ASSUMPTIONS, 625_879, undefined, {
+      revenueBasis: "entered",
+    })
+    const c = buildAnalysisCsv(entered, DEFAULT_FACILITY_ASSUMPTIONS)
+    expect(c).toContain("Overall (Modeled score)")
+    expect(c).toContain("+8% of EBITDA")
+    expect(c).toContain("+2.0 margin pts")
+    for (const gone of ["DCF Impact", "Cash Flow Timing", "Growth Alignment", "Technology Enablement"]) {
+      expect(c).not.toContain(gone)
     }
   })
 
-  it("labels conversion targets as an estimate by spend share", () => {
+  it("labels conversion targets as an estimate by spend share and quantity share", () => {
     expect(csv).toContain("Savings allocated by spend share (estimate)")
-    expect(csv).toMatch(/Behavior Change/)
+    expect(csv).toContain("Quantity Share")
+    expect(csv).not.toMatch(/Behavior|physician/i)
   })
 
-  it("prints the margin basis, and '—' when nothing is priced", () => {
-    expect(csv).toContain("Facility case margin")
-    expect(csv).toContain("Assumed margin (default 70%, not from your data)")
+  it("labels implied net revenue and the assumed EBITDA margin in the summary", () => {
+    expect(csv).toContain("Net Revenue (implied: supply spend ÷ 30% assumed supply cost)")
+    expect(csv).toContain("EBITDA (assumed 30% EBITDA margin)")
+  })
+
+  it("puts no case margin, case count or per-case figure in Individual Impact", () => {
+    expect(csv).toContain("Margin Lift (pts of facility revenue)")
+    for (const gone of ["Assumed Margin", "Case Margin %", "New Margin", "Impact / Case", "$ / Case"]) {
+      expect(csv).not.toContain(gone)
+    }
+  })
+
+  it("prints no coverage line when there are no cases", () => {
+    expect(csv).toContain("— (no case data)")
+    expect(csv).not.toContain("0 of 0")
+    expect(csv).not.toContain("Assumed margin")
   })
 })
 
@@ -180,7 +210,8 @@ describe("buildAnalysisPdfPayload (server-side PDF payload)", () => {
   })
 
   it("carries the modeled score + conversion targets and nothing constant-driven", () => {
-    expect(payload.ai.opportunityOverall).toBe(model.opportunityScore.overall)
+    expect(payload.ai.opportunityOverall).toBeNull()
+    expect(payload.ai.opportunityNote).toMatch(/needs measured revenue/)
     expect(payload.ai).not.toHaveProperty("opportunityTopPercentile")
     expect(payload.ai).not.toHaveProperty("waterfallFutureEbitda")
     expect(payload.ai).not.toHaveProperty("waterfallIncrementalEv")
@@ -195,9 +226,9 @@ describe("buildAnalysisPdfPayload (server-side PDF payload)", () => {
   })
 
   it("carries the margin basis", () => {
-    expect(payload.margin.usedPct).toBe(model.margin.usedPct)
-    expect(payload.margin.measuredPct).toBe(model.margin.measuredPct)
-    expect(payload.margin.isAssumed).toBe(model.margin.isAssumed)
+    expect(payload.margin).toEqual(model.margin)
+    expect(payload.netRevenueBasis).toBe("implied: supply spend ÷ 30% assumed supply cost")
+    expect(payload.ebitdaBasis).toBe("assumed 30% EBITDA margin")
   })
 
   it("renders a PDF whose text drops the removed figures", () => {
@@ -205,7 +236,9 @@ describe("buildAnalysisPdfPayload (server-side PDF payload)", () => {
     const text = Buffer.from(bytes).toString("latin1")
     expect(text).toContain("Supply spend by category")
     expect(text).toContain("Vendor share of facility spend")
-    expect(text).toContain("Modeled score")
+    expect(text).toContain("needs measured revenue")
+    expect(text).toContain("assumed supply cost")
+    expect(text).toContain("Quantity Share")
     expect(text).toContain("Savings allocated by spend share")
     expect(text).toContain("Modeled estimate at 12x EBITDA")
     for (const gone of [
@@ -218,6 +251,9 @@ describe("buildAnalysisPdfPayload (server-side PDF payload)", () => {
       "Above Benchmark",
       "Conservative",
       "Aggressive",
+      "Behavior",
+      "0 of 0",
+      "New Margin",
     ]) {
       expect(text).not.toContain(gone)
     }

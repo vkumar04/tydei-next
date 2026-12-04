@@ -23,9 +23,12 @@ import {
 import { contractedMarginNote } from "@/lib/case-costing/reimbursement-display"
 import { usdCompact } from "./format"
 import { SliderField } from "./slider-field"
-import { ASSUMED_MARGIN_LABEL } from "./model"
 
 export const AVG_REIMBURSEMENT_SLIDER_MAX = 100_000
+
+export function avgReimbursementSliderMax(...values: number[]): number {
+  return Math.max(AVG_REIMBURSEMENT_SLIDER_MAX, ...values.filter(Number.isFinite))
+}
 
 function StatCard({
   icon: Icon,
@@ -56,10 +59,14 @@ export function CurrentStateCards({
   current,
   spendLabel = "Current Vendor Spend",
   spendSublabel = "Total annual supply spend",
+  netRevenueSublabel = "Facility top-line",
+  ebitdaSublabel,
 }: {
   current: CurrentFinancialState
   spendLabel?: string
   spendSublabel?: string
+  netRevenueSublabel?: string
+  ebitdaSublabel?: string
 }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -73,13 +80,15 @@ export function CurrentStateCards({
         icon={TrendingUp}
         label="Net Revenue"
         value={usdCompact(current.netRevenue)}
-        sublabel="Facility top-line"
+        sublabel={netRevenueSublabel}
       />
       <StatCard
         icon={Gauge}
         label="EBITDA Estimate"
         value={usdCompact(current.ebitda)}
-        sublabel={`At ${(current.ebitdaMarginPct * 100).toFixed(0)}% margin`}
+        sublabel={
+          ebitdaSublabel ?? `At ${(current.ebitdaMarginPct * 100).toFixed(0)}% margin`
+        }
       />
       <StatCard
         icon={Banknote}
@@ -110,6 +119,7 @@ export interface RevenueControl {
   annualCaseVolume: number
   netRevenue: number
   implied?: boolean
+  sliderMax?: number
 }
 
 export interface MarginControl {
@@ -118,8 +128,6 @@ export interface MarginControl {
   pricedCaseCount: number
   estimatedCaseCount: number
   caseCount: number
-  assumedPct: number
-  onAssumedChange: (value: number) => void
 }
 
 function MarginField({ margin }: { margin: MarginControl }) {
@@ -137,24 +145,14 @@ function MarginField({ margin }: { margin: MarginControl }) {
             margin.measuredPct === null ? null : margin.measuredPct * 100,
           )}
         </div>
-        <p className="text-xs text-muted-foreground">
-          {pricedCoverageLabel(margin.pricedCaseCount, margin.caseCount)}
-          {estimatedCoverageSuffix(margin.estimatedCaseCount)}
-          {note ? ` · ${note}` : ""}
-        </p>
+        {margin.caseCount > 0 ? (
+          <p className="text-xs text-muted-foreground">
+            {pricedCoverageLabel(margin.pricedCaseCount, margin.caseCount)}
+            {estimatedCoverageSuffix(margin.estimatedCaseCount)}
+            {note ? ` · ${note}` : ""}
+          </p>
+        ) : null}
       </div>
-      {margin.measuredPct === null ? (
-        <SliderField
-          label={ASSUMED_MARGIN_LABEL}
-          value={margin.assumedPct}
-          min={0}
-          max={1}
-          step={0.01}
-          format={(v) => `${Math.round(v * 100)}%`}
-          onChange={margin.onAssumedChange}
-          hint="No case has a resolved reimbursement, so the case margin cannot be measured. This assumed margin feeds the Individual Impact table until cases are priced."
-        />
-      ) : null}
     </div>
   )
 }
@@ -223,13 +221,13 @@ function RevenueField({ revenue }: { revenue: RevenueControl }) {
             }
             value={revenue.avgReimbursementPerCase}
             min={0}
-            max={AVG_REIMBURSEMENT_SLIDER_MAX}
+            max={revenue.sliderMax ?? AVG_REIMBURSEMENT_SLIDER_MAX}
             step={500}
             format={(v) => usdCompact(v)}
             onChange={revenue.onAvgReimbursementChange}
             hint={
               revenue.implied
-                ? `Implied from supply spend, not measured: supply is assumed to be 30% of revenue, capped at ${usdCompact(AVG_REIMBURSEMENT_SLIDER_MAX)} per case. Set the figure your CFO knows.`
+                ? "Implied from supply spend, not measured: supply is assumed to be 30% of revenue. Set the figure your CFO knows."
                 : "Average revenue collected per surgical case. Net revenue = this × annual cases. Set the figure your CFO knows."
             }
           />

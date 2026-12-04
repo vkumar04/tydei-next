@@ -27,12 +27,16 @@ describe("computeFacilityOpportunityScore — structure", () => {
     technologyEnablementScore: 60,
   })
 
-  it("components array has 7 entries when every input is supplied", () => {
-    expect(result.components).toHaveLength(7)
+  it("components array has 6 entries when every input is supplied", () => {
+    expect(result.components).toHaveLength(6)
   })
 
-  it("weights are 30/20/15/10/10/10/5 in order", () => {
-    const expected = [30, 20, 15, 10, 10, 10, 5]
+  it("has no DCF component, which only restated the EBITDA ratio", () => {
+    expect(result.components.map((c) => c.key)).not.toContain("dcfImpact")
+  })
+
+  it("weights are 30/20/10/10/10/5 renormalized over 85, in order", () => {
+    const expected = [30, 20, 10, 10, 10, 5].map((w) => (w / 85) * 100)
     result.components.forEach((c, i) => expect(c.weight).toBeCloseTo(expected[i]!, 9))
   })
 
@@ -69,24 +73,29 @@ describe("computeFacilityOpportunityScore — data-only components", () => {
     expect(result.components.map((c) => c.key)).toEqual([
       "ebitdaImpact",
       "marginImpact",
-      "dcfImpact",
       "vendorConcentration",
     ])
   })
 
   it("renormalizes the remaining weights to 100", () => {
-    const expected = [40, 80 / 3, 20, 40 / 3]
+    const expected = [50, 100 / 3, 50 / 3]
     result.components.forEach((c, i) => expect(c.weight).toBeCloseTo(expected[i]!, 9))
     expect(result.components.reduce((s, c) => s + c.weight, 0)).toBeCloseTo(100, 6)
   })
 
   it("overall is the renormalized weighted mean of the supplied components", () => {
-    const [e, m, d, v] = result.components.map((c) => c.score) as [number, number, number, number]
-    expect(result.overall).toBe(Math.round((e * 30 + m * 20 + d * 15 + v * 10) / 75))
+    const [e, m, v] = result.components.map((c) => c.score) as [number, number, number]
+    expect(result.overall).toBe(Math.round((e * 30 + m * 20 + v * 10) / 60))
     expect(result.components.reduce((s, c) => s + c.weightedContribution, 0)).toBeCloseTo(
-      (e * 30 + m * 20 + d * 15 + v * 10) / 75,
+      (e * 30 + m * 20 + v * 10) / 60,
       6,
     )
+  })
+
+  it("states the EBITDA and margin targets it scores against", () => {
+    expect(result.components[0]!.target).toBe("+8% of EBITDA")
+    expect(result.components[1]!.target).toBe("+2.0 margin pts")
+    expect(result.components[2]!.target).toBeNull()
   })
 
   it("omits vendor concentration when there is no vendor data", () => {
@@ -94,7 +103,6 @@ describe("computeFacilityOpportunityScore — data-only components", () => {
     expect(r.components.map((c) => c.key)).toEqual([
       "ebitdaImpact",
       "marginImpact",
-      "dcfImpact",
     ])
     expect(r.components.reduce((s, c) => s + c.weight, 0)).toBeCloseTo(100, 6)
   })

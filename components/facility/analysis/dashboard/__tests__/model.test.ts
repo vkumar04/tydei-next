@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest"
 import { DEFAULT_FACILITY_ASSUMPTIONS } from "@/lib/financial-analysis/prospective-impact-model"
 import {
-  ASSUMED_MARGIN_DEFAULT,
   buildDashboardModel,
+  netRevenueBasisLabel,
 } from "@/components/facility/analysis/dashboard/model"
 import type { FacilityAnalysisData } from "@/lib/actions/facility-analysis-data"
 import { UNCATEGORIZED_CATEGORY } from "@/lib/contracts/category-canonical"
@@ -67,48 +67,57 @@ describe("buildDashboardModel — removed constant-driven surfaces", () => {
 })
 
 describe("buildDashboardModel — facility margin", () => {
-  it("uses the priced-case margin when cases are priced", () => {
-    const model = buildDashboardModel(ASSUMPTIONS, 50_000, facilityData(), {
-      assumedMarginPct: 0.55,
+  it("reports the priced-case margin with its coverage", () => {
+    const model = buildDashboardModel(ASSUMPTIONS, 50_000, facilityData())
+    expect(model.margin).toEqual({
+      measuredPct: 0.42,
+      contractedPct: 0.42,
+      pricedCaseCount: 40,
+      estimatedCaseCount: 0,
+      caseCount: 50,
     })
-    expect(model.margin.measuredPct).toBe(0.42)
-    expect(model.margin.usedPct).toBe(0.42)
-    expect(model.margin.isAssumed).toBe(false)
-    expect(model.margin.pricedCaseCount).toBe(40)
-    expect(model.margin.caseCount).toBe(50)
-    expect(model.categoryImpact.every((r) => r.marginPct === 0.42)).toBe(true)
   })
 
-  it("falls back to the assumed slider margin when nothing is priced", () => {
+  it("is null, never a flat 70%, when nothing is priced", () => {
     const model = buildDashboardModel(
       ASSUMPTIONS,
       50_000,
       facilityData({ avgMarginPct: null, contractedMarginPct: null }),
-      { assumedMarginPct: 0.55 },
     )
     expect(model.margin.measuredPct).toBeNull()
-    expect(model.margin.usedPct).toBe(0.55)
-    expect(model.margin.isAssumed).toBe(true)
-    expect(model.categoryImpact.every((r) => r.marginPct === 0.55)).toBe(true)
+  })
+})
+
+describe("buildDashboardModel — individual impact", () => {
+  const model = buildDashboardModel(ASSUMPTIONS, 50_000, facilityData())
+
+  it("puts no case margin, case count or per-case figure on a category row", () => {
+    for (const r of model.categoryImpact) {
+      expect(Object.keys(r).sort()).toEqual(["annualImpact", "category", "marginLiftPoints"])
+    }
   })
 
-  it("defaults the assumed margin to 70%", () => {
-    const model = buildDashboardModel(
-      ASSUMPTIONS,
-      50_000,
-      facilityData({ avgMarginPct: null, contractedMarginPct: null }),
+  it("shows the lift in points of facility revenue, summing to the headline lift", () => {
+    expect(model.categoryImpact[1]!.marginLiftPoints).toBeCloseTo((7_500 / 5_000_000) * 100, 9)
+    const sum = model.categoryImpact.reduce((s, r) => s + r.marginLiftPoints, 0)
+    expect(sum).toBeCloseTo(model.prospective.impact.impactToMarginPoints, 9)
+  })
+})
+
+describe("buildDashboardModel — revenue basis", () => {
+  it("is implied when the loader implied revenue from spend", () => {
+    const m = buildDashboardModel(ASSUMPTIONS, 50_000, facilityData({ revenueIsImplied: true }))
+    expect(m.revenueBasis).toBe("implied")
+    expect(netRevenueBasisLabel(m.revenueBasis)).toBe(
+      "implied: supply spend ÷ 30% assumed supply cost",
     )
-    expect(ASSUMED_MARGIN_DEFAULT).toBe(0.7)
-    expect(model.margin.usedPct).toBe(0.7)
   })
 
-  it("never applies a flat 70% when the facility has a priced margin", () => {
-    const model = buildDashboardModel(
-      ASSUMPTIONS,
-      50_000,
-      facilityData({ avgMarginPct: -0.12 }),
-    )
-    expect(model.margin.usedPct).toBe(-0.12)
+  it("follows the caller's revenue control", () => {
+    const m = buildDashboardModel(ASSUMPTIONS, 50_000, facilityData({ revenueIsImplied: true }), {
+      revenueBasis: "entered",
+    })
+    expect(m.revenueBasis).toBe("entered")
   })
 })
 
@@ -128,17 +137,16 @@ describe("buildDashboardModel — supply spend by category", () => {
 describe("buildDashboardModel — opportunity score", () => {
   const model = buildDashboardModel(ASSUMPTIONS, 50_000, facilityData())
 
-  it("is built only from facility-data components", () => {
-    expect(model.opportunityScore.components.map((c) => c.key)).toEqual([
+  it("is built only from facility-data components, without DCF", () => {
+    expect(model.opportunityScore!.components.map((c) => c.key)).toEqual([
       "ebitdaImpact",
       "marginImpact",
-      "dcfImpact",
       "vendorConcentration",
     ])
   })
 
   it("reads vendor concentration from the facility's own top vendor", () => {
-    const conc = model.opportunityScore.components.find(
+    const conc = model.opportunityScore!.components.find(
       (c) => c.key === "vendorConcentration",
     )!
     expect(conc.score).toBeCloseTo(40, 6)
@@ -150,9 +158,21 @@ describe("buildDashboardModel — opportunity score", () => {
       50_000,
       facilityData({ vendors: [], topVendorConcentrationPct: 0 }),
     )
-    expect(m.opportunityScore.components.map((c) => c.key)).not.toContain(
+    expect(m.opportunityScore!.components.map((c) => c.key)).not.toContain(
       "vendorConcentration",
     )
+  })
+
+  it("is hidden while revenue is implied", () => {
+    const m = buildDashboardModel(ASSUMPTIONS, 50_000, facilityData({ revenueIsImplied: true }))
+    expect(m.opportunityScore).toBeNull()
+  })
+
+  it("is shown for revenue the user entered", () => {
+    const m = buildDashboardModel(ASSUMPTIONS, 50_000, facilityData({ revenueIsImplied: true }), {
+      revenueBasis: "entered",
+    })
+    expect(m.opportunityScore).not.toBeNull()
   })
 })
 

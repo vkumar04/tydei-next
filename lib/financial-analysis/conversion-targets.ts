@@ -21,8 +21,6 @@ export interface ConversionTargetsResult {
   unallocatedBenefit: number
 }
 
-const KNEE_THRESHOLD = 0.66
-
 export function computeConversionTargets(
   categories: ConversionCategoryInput[],
 ): ConversionTargetsResult {
@@ -56,19 +54,16 @@ export function computeConversionTargets(
     }
   })
 
-  const knee =
-    targets.find((t) => t.cumulativeBenefitPct >= KNEE_THRESHOLD) ?? targets[0]
-  if (!knee) {
+  const top = targets[0]
+  if (!top) {
     return { targets, headline: null, totalBenefit, unallocatedBenefit }
   }
 
-  const headline = `Converting ${pct(knee.volumeSharePct)} of ${
-    knee.category
-  } volume yields ${pct(
-    knee.cumulativeBenefitPct,
-  )} of total financial benefit while requiring only ${pct(
-    knee.volumeSharePct,
-  )} physician behavior change.`
+  const headline = `${top.category} carries ${pct(
+    top.pctOfTotalBenefit,
+  )} of the modeled saving by spend share and ${pct(
+    top.volumeSharePct,
+  )} of purchased quantity.`
 
   return { targets, headline, totalBenefit, unallocatedBenefit }
 }

@@ -1,5 +1,6 @@
 import {
   computeFacilityProspectiveModel,
+  IMPLIED_SUPPLY_COST_PCT,
   type EnterpriseValueByMultiple,
   type FacilityModelAssumptions,
   type FacilityProspectiveModel,
@@ -45,16 +46,28 @@ export const VENDOR_SEED: VendorSeed[] = [
   { vendor: "Arthrex", spendShare: 0.0641 },
 ]
 
-export const ASSUMED_MARGIN_DEFAULT = 0.7
-
 export const EV_MODELED_LABEL =
   "Modeled estimate at 12x EBITDA, from the assumptions above"
 
-export const ASSUMED_MARGIN_LABEL =
-  "Assumed margin (default 70%, not from your data)"
-
 export const CONVERSION_TARGETS_LABEL =
   "Savings allocated by spend share (estimate)"
+
+export const OPPORTUNITY_SCORE_NEEDS_MEASURED_REVENUE =
+  "The opportunity score needs measured revenue. While net revenue is implied from supply spend, its EBITDA and margin inputs come only from the default assumptions."
+
+export type RevenueBasis = "measured" | "entered" | "implied"
+
+export function netRevenueBasisLabel(basis: RevenueBasis): string {
+  if (basis === "implied") {
+    return `implied: supply spend ÷ ${Math.round(IMPLIED_SUPPLY_COST_PCT * 100)}% assumed supply cost`
+  }
+  if (basis === "entered") return "entered: avg reimbursement / case × annual cases"
+  return "measured: case-costing reimbursement"
+}
+
+export function ebitdaBasisLabel(ebitdaMarginPct: number): string {
+  return `assumed ${Math.round(ebitdaMarginPct * 100)}% EBITDA margin`
+}
 
 export interface CategoryAspRow {
   category: string
@@ -77,29 +90,25 @@ export interface SupplySpendRow {
 
 export interface CategoryImpactRow {
   category: string
-  cases: number
   annualImpact: number
-  impactPerCase: number
-  marginPct: number
-  newMarginPct: number
+  marginLiftPoints: number
 }
 
 export interface DashboardMargin {
   measuredPct: number | null
   contractedPct: number | null
-  usedPct: number
-  isAssumed: boolean
   pricedCaseCount: number
   estimatedCaseCount: number
   caseCount: number
 }
 
 export interface DashboardModelOptions {
-  assumedMarginPct?: number
+  revenueBasis?: RevenueBasis
 }
 
 export interface DashboardModel {
   assumptions: FacilityModelAssumptions
+  revenueBasis: RevenueBasis
   prospective: FacilityProspectiveModel
   enterpriseValue: EnterpriseValueByMultiple
   categoryAsp: CategoryAspRow[]
@@ -107,7 +116,7 @@ export interface DashboardModel {
   supplySpend: SupplySpendRow[]
   categoryImpact: CategoryImpactRow[]
   margin: DashboardMargin
-  opportunityScore: FacilityOpportunityScore
+  opportunityScore: FacilityOpportunityScore | null
   conversionTargets: ConversionTargetsResult
 }
 
@@ -127,18 +136,17 @@ export function buildDashboardModel(
 
   const totalSpend = assumptions.currentVendorSpend
   const netRevenue = assumptions.netRevenue
-  const totalVolume = assumptions.annualCaseVolume
 
   const categorySource = data?.hasData ? data.categories : CATEGORY_SEED
   const vendorSource = data?.hasData ? data.vendors : VENDOR_SEED
 
-  const measuredPct = data?.hasData ? data.avgMarginPct : null
-  const assumedPct = options.assumedMarginPct ?? ASSUMED_MARGIN_DEFAULT
+  const revenueBasis: RevenueBasis =
+    options.revenueBasis ??
+    (data?.hasData && !data.revenueIsImplied ? "measured" : "implied")
+
   const margin: DashboardMargin = {
-    measuredPct,
+    measuredPct: data?.hasData ? data.avgMarginPct : null,
     contractedPct: data?.hasData ? data.contractedMarginPct : null,
-    usedPct: measuredPct ?? assumedPct,
-    isAssumed: measuredPct === null,
     pricedCaseCount: data?.hasData ? data.reimbursementCoverage.withRate : 0,
     estimatedCaseCount: data?.hasData ? data.reimbursementCoverage.estimated : 0,
     caseCount: data?.hasData ? data.reimbursementCoverage.totalCases : 0,
@@ -166,24 +174,20 @@ export function buildDashboardModel(
   const savings = prospective.impact.annualSupplySavings
   const categoryImpact: CategoryImpactRow[] = categorySource.map((c) => {
     const annualImpact = savings * c.spendShare
-    const cases = Math.round(totalVolume * c.volumeShare)
-    const categoryRevenue = netRevenue * c.volumeShare
-    const marginLift =
-      categoryRevenue > 0 ? annualImpact / categoryRevenue : 0
     return {
       category: c.category,
-      cases,
       annualImpact,
-      impactPerCase: cases > 0 ? annualImpact / cases : 0,
-      marginPct: margin.usedPct,
-      newMarginPct: margin.usedPct + marginLift,
+      marginLiftPoints: netRevenue > 0 ? (annualImpact / netRevenue) * 100 : 0,
     }
   })
 
-  const opportunityScore = computeFacilityOpportunityScore({
-    model: prospective,
-    vendorConcentrationPct: vendorSource[0]?.spendShare ?? null,
-  })
+  const opportunityScore =
+    revenueBasis === "implied"
+      ? null
+      : computeFacilityOpportunityScore({
+          model: prospective,
+          vendorConcentrationPct: vendorSource[0]?.spendShare ?? null,
+        })
 
   const conversionTargets = computeConversionTargets(
     categorySource.map((c) => ({
@@ -195,6 +199,7 @@ export function buildDashboardModel(
 
   return {
     assumptions,
+    revenueBasis,
     prospective,
     enterpriseValue,
     categoryAsp,

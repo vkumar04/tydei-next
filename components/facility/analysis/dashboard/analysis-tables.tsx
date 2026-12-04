@@ -19,7 +19,7 @@ import {
   usdDelta,
   pctFromFraction,
 } from "@/components/facility/analysis/dashboard/format"
-import { formatCurrency, formatNumber } from "@/lib/formatting"
+import { formatCurrency } from "@/lib/formatting"
 import type {
   CategoryAspRow,
   VendorShareRow,
@@ -28,7 +28,6 @@ import type {
 } from "@/components/facility/analysis/dashboard/model"
 
 const NUM = "text-right tabular-nums"
-const EMPTY_CELL = "—"
 
 const SCROLL = "h-[360px] overflow-y-auto"
 const STICKY_HEAD = "sticky top-0 z-10 bg-card"
@@ -149,18 +148,16 @@ export function SupplySpendTable({ rows }: { rows: SupplySpendRow[] }) {
 
 export function IndividualImpactTable({
   rows,
-  marginIsAssumed,
 }: {
   rows: CategoryImpactRow[]
-  marginIsAssumed: boolean
 }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Individual Impact by Category &amp; Case</CardTitle>
+        <CardTitle>Individual Impact by Category</CardTitle>
         <p className="text-sm text-muted-foreground">
-          How the savings allocate across categories, in margin points and
-          dollars.
+          The modeled saving allocated by spend share, and its lift in points
+          of facility revenue.
         </p>
       </CardHeader>
       <CardContent>
@@ -168,21 +165,14 @@ export function IndividualImpactTable({
           <TableHeader>
             <TableRow>
               <TableHead>Category</TableHead>
-              <TableHead className="text-right">Cases</TableHead>
               <TableHead className="text-right">Annual Impact</TableHead>
-              <TableHead className="text-right">$ / Case</TableHead>
-              <TableHead className="text-right">
-                {marginIsAssumed ? "Assumed Margin %" : "Case Margin %"}
-              </TableHead>
+              <TableHead className="text-right">Margin Lift</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map((row) => (
               <TableRow key={row.category}>
                 <TableCell className="font-medium">{row.category}</TableCell>
-                <TableCell className={NUM}>
-                  {row.cases > 0 ? formatNumber(row.cases) : EMPTY_CELL}
-                </TableCell>
                 <TableCell
                   className={
                     row.annualImpact > 0
@@ -193,11 +183,7 @@ export function IndividualImpactTable({
                   {usdDelta(row.annualImpact)}
                 </TableCell>
                 <TableCell className={NUM}>
-                  {row.cases > 0 ? formatCurrency(row.impactPerCase) : EMPTY_CELL}
-                </TableCell>
-                <TableCell className={NUM}>
-                  {pctFromFraction(row.marginPct, 0)} →{" "}
-                  {pctFromFraction(row.newMarginPct, 1)}
+                  +{row.marginLiftPoints.toFixed(2)} pts
                 </TableCell>
               </TableRow>
             ))}

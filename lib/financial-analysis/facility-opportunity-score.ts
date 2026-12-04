@@ -1,6 +1,9 @@
 import { clamp01, clamp0100 } from "@/lib/math/clamp"
 import type { FacilityProspectiveModel } from "./prospective-impact-model"
 
+export const OPPORTUNITY_TARGET_EBITDA_IMPACT_PCT = 0.08
+export const OPPORTUNITY_TARGET_MARGIN_POINTS = 2.0
+
 export interface FacilityOpportunityScoreInput {
   model: FacilityProspectiveModel
   targetEbitdaImpactPct?: number
@@ -14,6 +17,7 @@ export interface FacilityOpportunityScoreInput {
 export interface OpportunityScoreComponent {
   key: string
   label: string
+  target: string | null
   weight: number
   score: number
   weightedContribution: number
@@ -27,7 +31,6 @@ export interface FacilityOpportunityScore {
 const WEIGHTS = {
   ebitdaImpact: 30,
   marginImpact: 20,
-  dcfImpact: 15,
   cashFlowTiming: 10,
   vendorConcentration: 10,
   growthAlignment: 10,
@@ -38,8 +41,9 @@ export function computeFacilityOpportunityScore(
   input: FacilityOpportunityScoreInput,
 ): FacilityOpportunityScore {
   const { model } = input
-  const targetEbitda = input.targetEbitdaImpactPct ?? 0.08
-  const targetMargin = input.targetMarginPoints ?? 2.0
+  const targetEbitda =
+    input.targetEbitdaImpactPct ?? OPPORTUNITY_TARGET_EBITDA_IMPACT_PCT
+  const targetMargin = input.targetMarginPoints ?? OPPORTUNITY_TARGET_MARGIN_POINTS
 
   const ebitda = model.current.ebitda
   const ebitdaImpactRatio =
@@ -48,22 +52,27 @@ export function computeFacilityOpportunityScore(
 
   const marginScore = scale01(model.impact.impactToMarginPoints / targetMargin)
 
-  const dcfPerYear = model.current.distributableCashFlowPerYear
-  const dcfRatio =
-    dcfPerYear > 0
-      ? model.impact.impactToDistributableCashFlow / dcfPerYear
-      : 0
-  const dcfScore = scale01(dcfRatio / targetEbitda)
-
   const raw: RawComponent[] = [
-    { key: "ebitdaImpact", label: "EBITDA Impact", weight: WEIGHTS.ebitdaImpact, score: ebitdaScore },
-    { key: "marginImpact", label: "Margin Impact", weight: WEIGHTS.marginImpact, score: marginScore },
-    { key: "dcfImpact", label: "DCF Impact", weight: WEIGHTS.dcfImpact, score: dcfScore },
+    {
+      key: "ebitdaImpact",
+      label: "EBITDA Impact",
+      target: `+${Math.round(targetEbitda * 1000) / 10}% of EBITDA`,
+      weight: WEIGHTS.ebitdaImpact,
+      score: ebitdaScore,
+    },
+    {
+      key: "marginImpact",
+      label: "Margin Impact",
+      target: `+${targetMargin.toFixed(1)} margin pts`,
+      weight: WEIGHTS.marginImpact,
+      score: marginScore,
+    },
   ]
   if (input.cashFlowTimingScore != null) {
     raw.push({
       key: "cashFlowTiming",
       label: "Cash Flow Timing",
+      target: null,
       weight: WEIGHTS.cashFlowTiming,
       score: input.cashFlowTimingScore,
     })
@@ -72,6 +81,7 @@ export function computeFacilityOpportunityScore(
     raw.push({
       key: "vendorConcentration",
       label: "Vendor Concentration Risk",
+      target: null,
       weight: WEIGHTS.vendorConcentration,
       score: scale01(1 - clamp01(input.vendorConcentrationPct)),
     })
@@ -80,6 +90,7 @@ export function computeFacilityOpportunityScore(
     raw.push({
       key: "growthAlignment",
       label: "Growth Alignment",
+      target: null,
       weight: WEIGHTS.growthAlignment,
       score: input.growthAlignmentScore,
     })
@@ -88,6 +99,7 @@ export function computeFacilityOpportunityScore(
     raw.push({
       key: "technologyEnablement",
       label: "Technology Enablement",
+      target: null,
       weight: WEIGHTS.technologyEnablement,
       score: input.technologyEnablementScore,
     })
@@ -105,6 +117,7 @@ export function computeFacilityOpportunityScore(
 interface RawComponent {
   key: string
   label: string
+  target: string | null
   weight: number
   score: number
 }
@@ -115,11 +128,13 @@ function mk(c: RawComponent, totalWeight: number): OpportunityScoreComponent {
   return {
     key: c.key,
     label: c.label,
+    target: c.target,
     weight: share * 100,
     score: s,
     weightedContribution: share * s,
   }
 }
+
 function scale01(ratio: number): number {
   return clamp0100(clamp01(ratio) * 100)
 }

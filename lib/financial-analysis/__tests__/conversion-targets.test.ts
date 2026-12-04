@@ -119,3 +119,14 @@ describe("computeConversionTargets — the uncategorized bucket", () => {
     expect(only.unallocatedBenefit).toBeCloseTo(500, 6)
   })
 })
+
+describe("computeConversionTargets — no behaviour claim", () => {
+  const r = computeConversionTargets(CATEGORIES)
+
+  it("states the top category's spend-share saving and quantity share, nothing more", () => {
+    expect(r.headline).toBe(
+      "Sports Medicine carries 68% of the modeled saving by spend share and 35% of purchased quantity.",
+    )
+    expect(r.headline).not.toMatch(/behavior|behaviour|physician|Converting/i)
+  })
+})

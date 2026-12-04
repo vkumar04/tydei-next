@@ -10,7 +10,7 @@ export interface FacilityInsightSnapshot {
   impactToEbitda: number
   impactToMarginPoints: number
   impactToDistributableCashFlow: number
-  opportunityScoreOverall: number
+  opportunityScoreOverall: number | null
   opportunityComponents: { label: string; weight: number; score: number }[]
   evScenarios: {
     scenario: string
