@@ -11,7 +11,7 @@ import {
   accrualRecomputeWarnings,
   recomputeAccrualsAfterCogChange,
 } from "@/lib/contracts/recompute/after-cog-change"
-import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
+import { cogMatchContractWhere } from "@/lib/contracts/lifecycle-status"
 import { insensitiveEquals } from "@/lib/db/insensitive-equals"
 
 export async function matchCOGToContracts(): Promise<{
@@ -42,8 +42,7 @@ export async function matchCOGToContracts(): Promise<{
   const contractedVendorIds = new Set<string>()
   for (const c of await prisma.contract.findMany({
     where: {
-      ...engineEligibleContractWhere(),
-      ...contractsOwnedByFacility(facility.id),
+      AND: [cogMatchContractWhere(), contractsOwnedByFacility(facility.id)],
     },
     select: { vendorId: true, additionalVendorIds: true },
   })) {

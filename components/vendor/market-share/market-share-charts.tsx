@@ -21,6 +21,7 @@ import { CHART_COLORS, chartTooltipStyle } from "@/lib/chart-config"
 import { formatCalendarDate, formatCurrency } from "@/lib/formatting"
 import { TrendingUp, TrendingDown, ChevronDown } from "lucide-react"
 import type { MarketShareData } from "@/lib/actions/vendor-analytics"
+import { INDUSTRY_AVERAGE_SHARE_PCT } from "@/lib/vendor/market-share-labels"
 
 interface MarketShareChartsProps {
   data: MarketShareData
@@ -45,6 +46,8 @@ export function MarketShareCharts({ data }: MarketShareChartsProps) {
       ? Math.round((data.overall.sharePct - data.prior.sharePct) * 10) / 10
       : null
 
+  const vsIndustry = overallShare - INDUSTRY_AVERAGE_SHARE_PCT
+
   const topCategory = useMemo(() => {
     if (pieData.length === 0) return null
     return pieData.reduce((best, c) => (c.value > best.value ? c : best), pieData[0])
@@ -52,7 +55,7 @@ export function MarketShareCharts({ data }: MarketShareChartsProps) {
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-3">
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
@@ -86,6 +89,31 @@ export function MarketShareCharts({ data }: MarketShareChartsProps) {
               {data.prior !== null
                 ? `vs ${data.prior.sharePct.toFixed(1)}% in the prior period (${formatCalendarDate(data.prior.from)} – ${formatCalendarDate(data.prior.to)})`
                 : "No prior period to compare"}
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">
+              vs Industry Average
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-baseline gap-2">
+              <span
+                className={`text-3xl font-bold ${
+                  vsIndustry >= 0
+                    ? "text-green-600 dark:text-green-400"
+                    : "text-red-600 dark:text-red-400"
+                }`}
+              >
+                {vsIndustry >= 0 ? "+" : ""}
+                {vsIndustry.toFixed(1)}%
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">
+              Industry avg: {INDUSTRY_AVERAGE_SHARE_PCT}%
             </p>
           </CardContent>
         </Card>

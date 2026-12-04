@@ -5,10 +5,7 @@ import { dirname, join, relative } from "node:path"
 const ROOT = join(import.meta.dirname, "..", "..", "..")
 const ENTRY = "lib/ai/tools.ts"
 
-const KNOWN_READERS_OUTSIDE_TOOL_PATHS: Record<string, string> = {
-  "lib/contracts/contract-current-spend.ts":
-    "Reached only through lib/dashboard/kpi-summary.ts → lib/dashboard/rebate-yield.ts, which loadDashboardKPISummary calls. The AI tools import kpi-summary for loadFacilityDashboardRebateRows, which reads the rebate table only.",
-}
+const KNOWN_READERS_OUTSIDE_TOOL_PATHS: Record<string, string> = {}
 
 const CONTRACT_PERIOD_READS: { label: string; pattern: RegExp }[] = [
   { label: "contractPeriod model", pattern: /\bcontractPeriods?\s*\??\.\s*[A-Za-z]/g },

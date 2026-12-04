@@ -306,24 +306,27 @@ describe("buildDividendReportCsv — capital columns", () => {
   })
 })
 
-describe("illustrative Medicare rates", () => {
-  it("labels the report when built-in illustrative rates feed it", () => {
-    const ctx = { ...makeContext(), medicareRatesIllustrative: true }
+describe("built-in CMS Medicare rates", () => {
+  it("names the CMS source when the built-in rates feed the report", () => {
+    const ctx = { ...makeContext(), medicareRatesBuiltIn: true }
     const html = buildDividendReportHtml(ctx)
-    expect(html).toContain("data-medicare-illustrative")
-    expect(html).toContain("not CMS published figures")
-    expect(html).toContain("Medicare rate / case (illustrative)")
-    expect(html).toContain("Facility reimbursement / case (illustrative)")
-    expect(csvMap(buildDividendReportCsv(ctx))["Medicare rate source"]).toMatch(
-      /^Illustrative default rates/,
+    expect(html).toContain("data-medicare-source")
+    expect(html).toContain(
+      "CMS CY2026 ASC national unadjusted rates (Addendum AA, January 2026)",
+    )
+    expect(html).toContain("Medicare rate / case (CMS CY2026)")
+    expect(html).toContain("Facility reimbursement / case (CMS CY2026)")
+    expect(html).not.toContain("illustrative")
+    expect(csvMap(buildDividendReportCsv(ctx))["Medicare rate source"]).toBe(
+      "CMS CY2026 ASC national unadjusted rates (Addendum AA, January 2026)",
     )
   })
 
-  it("prints no illustrative label when the rates were uploaded or entered", () => {
+  it("prints no built-in source when the rates were uploaded or entered", () => {
     const ctx = makeContext()
     const html = buildDividendReportHtml(ctx)
-    expect(html).not.toContain("data-medicare-illustrative")
-    expect(html).not.toContain("(illustrative)")
+    expect(html).not.toContain("data-medicare-source")
+    expect(html).not.toContain("(CMS CY2026)")
     expect(csvMap(buildDividendReportCsv(ctx))["Medicare rate source"]).toBe(
       "Uploaded or entered rates",
     )

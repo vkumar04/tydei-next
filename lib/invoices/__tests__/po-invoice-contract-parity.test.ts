@@ -119,11 +119,21 @@ describe("a PO line and its invoice line resolve the same contract and price", (
     expect(invoiceLine.flags).not.toContain("ambiguous_contract")
   })
 
-  it("leaves both sides unresolved when two in-force contracts carry the item and nothing picks one", async () => {
-    state.pricing = [price("c1", "W-1", 10), price("c2", "W-1", 12)]
+  it("takes the same first match on both sides when two in-force contracts carry the item and nothing picks one", async () => {
+    state.pricing = [price("c2", "W-1", 12), price("c1", "W-1", 10)]
     const { poLine, invoiceLine } = await resolveBoth("W-1", null)
-    expect(poLine).toMatchObject({ contractId: null, contractPrice: null, ambiguousContractIds: ["c1", "c2"] })
-    expect(invoiceLine).toMatchObject({ contractId: null, contractPrice: null, flags: ["ambiguous_contract"] })
+    expect(poLine).toMatchObject({ contractId: "c1", contractPrice: 10, ambiguousContractIds: [] })
+    expect(invoiceLine).toMatchObject({ contractId: "c1", contractPrice: 10 })
+  })
+
+  it("the first match is the pricing row with the latest effective date", async () => {
+    state.pricing = [
+      price("c1", "W-1", 10, { from: "2025-02-01" }),
+      price("c2", "W-1", 12, { from: "2025-06-01" }),
+    ]
+    const { poLine, invoiceLine } = await resolveBoth("W-1", null)
+    expect(poLine).toMatchObject({ contractId: "c2", contractPrice: 12 })
+    expect(invoiceLine).toMatchObject({ contractId: "c2", contractPrice: 12 })
   })
 
   it("treats an item priced only by an expired row as off-contract on both sides", async () => {

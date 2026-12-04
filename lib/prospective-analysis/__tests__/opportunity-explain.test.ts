@@ -1,30 +1,14 @@
 import { describe, expect, it } from "vitest"
 
 import {
-  defaultSeededInputs,
   explainOpportunityEngine,
   type OpportunityExplainSources,
 } from "@/lib/prospective-analysis/opportunity-explain"
 import {
   computeOpportunityEngine,
   DEFAULT_OPPORTUNITY_SCENARIO,
-  OPPORTUNITY_FIT_LABEL,
-  opportunityFitScore,
   type OpportunityScenarioInput,
 } from "@/lib/prospective-analysis/opportunity-engine"
-
-function clamp01(n: number): number {
-  return Math.max(0, Math.min(1, n))
-}
-
-function fitScoreOf(s: OpportunityScenarioInput): number {
-  return opportunityFitScore({
-    priceChangePct: s.priceChangePct,
-    shareGap: clamp01(s.targetShare) - clamp01(s.currentShare),
-    expectedVolumeGrowthPct: s.expectedVolumeGrowthPct,
-    incumbent: clamp01(s.incumbentStrength ?? 0.5),
-  })
-}
 
 const SOURCES: OpportunityExplainSources = {
   priceChangePct: "slider",
@@ -59,25 +43,23 @@ describe("explainOpportunityEngine — parity with computeOpportunityEngine", ()
   it("returns the four output explanations", () => {
     const keys = explainOpportunityEngine(SCENARIO, SOURCES).map((e) => e.key)
     expect(keys).toEqual([
-      "fit",
+      "winProbability",
       "currentRevenue",
       "incrementalRevenue",
       "netUnitImpact",
     ])
   })
 
-  it("fit value matches the engine's score, and its band is the engine's band", () => {
-    const ex = explainFor("fit")
-    expect(ex.value).toBeCloseTo(fitScoreOf(SCENARIO), 10)
+  it("winProbability value matches the engine, and equals logistic of the summed lever contributions", () => {
+    const ex = explainFor("winProbability")
+    expect(ex.value).toBeCloseTo(engine.winProbability, 10)
 
     const z = ex.levers.reduce((s, l) => s + (l.contribution ?? 0), 0)
-    expect(1 / (1 + Math.exp(-z))).toBeCloseTo(fitScoreOf(SCENARIO), 10)
-    expect(ex.title).toBe(`Opportunity fit: ${OPPORTUNITY_FIT_LABEL[engine.fitBand]}`)
-    expect(ex.note).toMatch(/not a probability/)
+    expect(1 / (1 + Math.exp(-z))).toBeCloseTo(engine.winProbability, 10)
   })
 
   it("win-prob lever contributions match the documented multipliers", () => {
-    const ex = explainFor("fit")
+    const ex = explainFor("winProbability")
     const byLabel = new Map(ex.levers.map((l) => [l.label, l]))
 
     expect(byLabel.get("Price change")?.contribution).toBeCloseTo(0.4, 10)
@@ -114,7 +96,7 @@ describe("explainOpportunityEngine — parity with computeOpportunityEngine", ()
       SOURCES,
     )
     const byKey = new Map(defExplain.map((e) => [e.key, e.value]))
-    expect(byKey.get("fit")).toBeCloseTo(fitScoreOf(DEFAULT_OPPORTUNITY_SCENARIO), 10)
+    expect(byKey.get("winProbability")).toBeCloseTo(defEngine.winProbability, 10)
     expect(byKey.get("currentRevenue")).toBeCloseTo(defEngine.currentRevenue, 6)
     expect(byKey.get("incrementalRevenue")).toBeCloseTo(
       defEngine.incrementalRevenue,
@@ -129,11 +111,14 @@ describe("explainOpportunityEngine — parity with computeOpportunityEngine", ()
       incumbentStrength: undefined,
     }
     const ex = explainOpportunityEngine(scenario, SOURCES).find(
-      (e) => e.key === "fit",
+      (e) => e.key === "winProbability",
     )
     const incumbent = ex?.levers.find((l) => l.label === "Incumbent strength")
     expect(incumbent?.contribution).toBeCloseTo(0, 10)
-    expect(ex?.value).toBeCloseTo(fitScoreOf(scenario), 10)
+    expect(ex?.value).toBeCloseTo(
+      computeOpportunityEngine(scenario).winProbability,
+      10,
+    )
   })
 
   it("clamps shares like the engine (targetShare > 1)", () => {
@@ -142,7 +127,10 @@ describe("explainOpportunityEngine — parity with computeOpportunityEngine", ()
     const byKey = new Map(
       explainOpportunityEngine(scenario, SOURCES).map((e) => [e.key, e.value]),
     )
-    expect(byKey.get("fit")).toBeCloseTo(fitScoreOf(scenario), 10)
+    expect(byKey.get("winProbability")).toBeCloseTo(
+      engineClamped.winProbability,
+      10,
+    )
     expect(byKey.get("incrementalRevenue")).toBeCloseTo(
       engineClamped.incrementalRevenue,
       6,
@@ -152,7 +140,7 @@ describe("explainOpportunityEngine — parity with computeOpportunityEngine", ()
 
 describe("explainOpportunityEngine — source tags", () => {
   it("passes the sources map through to the lever rows", () => {
-    const ex = explainFor("fit")
+    const ex = explainFor("winProbability")
     const byLabel = new Map(ex.levers.map((l) => [l.label, l.source]))
     expect(byLabel.get("Price change")).toBe("slider")
     expect(byLabel.get("Share ask (target − current)")).toBe("slider")
@@ -169,7 +157,7 @@ describe("explainOpportunityEngine — source tags", () => {
       ...SOURCES,
       priceChangePct: "deal handoff",
       targetShare: "deal handoff",
-    }).find((e) => e.key === "fit")
+    }).find((e) => e.key === "winProbability")
     const byLabel = new Map(ex?.levers.map((l) => [l.label, l.source]))
     expect(byLabel.get("Price change")).toBe("deal handoff")
     expect(byLabel.get("Share ask (target − current)")).toBe("deal handoff")
@@ -179,18 +167,5 @@ describe("explainOpportunityEngine — source tags", () => {
     expect(explainFor("incrementalRevenue").note).toMatch(
       /price change deliberately does not move revenue/i,
     )
-  })
-})
-
-describe("defaultSeededInputs", () => {
-  it("names the data inputs still on a default seed", () => {
-    expect(defaultSeededInputs(SOURCES)).toEqual([])
-    expect(
-      defaultSeededInputs({
-        ...SOURCES,
-        addressableSpend: "default",
-        currentAsp: "default",
-      }),
-    ).toEqual(["addressableSpend", "currentAsp"])
   })
 })

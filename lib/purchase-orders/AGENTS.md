@@ -18,10 +18,10 @@ in `lib/actions/purchase-orders.ts` (facility) and
   (`loadContractPricesBySku`, `contractPriceInForceOn`).
 - **Picking a contract.** `pickLineContract` delegates to
   `resolveSkuContract`: the line's chosen or stored contract, then the PO's
-  contract, when it is a candidate; else the single candidate; else
-  ambiguous. Create and edit refuse an ambiguous line until the user chooses
-  (`assertPOLinesUnambiguous`, `AmbiguousPOLineContractError`; both portals
-  switch to the select list on scan or exception). Relink leaves it unlinked.
+  contract, when it is a candidate; else the first candidate (first match
+  wins, ordered by `compareFirstMatch`: pricing row effective date, latest
+  first and undated last, then pricing row id). The user can still pick
+  another contract on the line.
 - **Scope.** `facilityPOContractWhere` on the facility side (owned by the
   facility, covering the vendor, in force on the order date);
   `contractsPrimaryOwnedByVendor` plus the facility on the vendor side.
@@ -39,8 +39,11 @@ in `lib/actions/purchase-orders.ts` (facility) and
 - `PO_STATUS_FLOW` / `canTransitionPOStatus` (`status-flow.ts`) own the
   facility status flow. Only a draft can be edited
   (`updateDraftPurchaseOrder`).
-- Spend, stats, compliance and the PO rebate writers count approved, sent and
-  completed POs only (`PO_COMMITTED_STATUSES`). Contract compliance has one
+- PO stats (`getPOStats`) count every PO except cancelled ones
+  (`PO_STATS_STATUSES`: drafts and pending included, as before Dec 1). The
+  PO rebate writers count pending, approved, sent and completed POs
+  (`PO_REBATE_STATUSES`). Contract compliance counts approved, sent and
+  completed POs (`PO_COMMITTED_STATUSES`). Contract compliance has one
   loader, `loadContractPOCompliance` (`lib/contracts/po-compliance.ts`), which
   attributes each line through `poLineAttribution`
   (`lib/contracts/po-compliance-lines.ts`: contract, off-contract or

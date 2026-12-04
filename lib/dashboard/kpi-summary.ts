@@ -33,7 +33,7 @@ import {
   type RankedAlert,
 } from "@/lib/alerts/priority-ranker"
 import type { Prisma } from "@/lib/generated/prisma/client"
-import { loadFacilityRebateYield } from "@/lib/dashboard/rebate-yield"
+import { facilityRebateYield } from "@/lib/dashboard/rebate-yield"
 import type { FacilityRebateYield } from "@/lib/dashboard/rebate-yield-display"
 import {
   CAPITAL_SPLIT_CONTRACT_SELECT,
@@ -149,7 +149,6 @@ export async function loadDashboardKPISummary(
     rebateRows,
     alertRows,
     spendHistoryRows,
-    rebateYieldYTD,
   ] = await Promise.all([
     prisma.contract.findMany({
       where: facilityContractFilter,
@@ -203,7 +202,6 @@ export async function loadDashboardKPISummary(
       },
       select: { transactionDate: true, extendedPrice: true },
     }),
-    loadFacilityRebateYield(facilityId, ytdStart, referenceDate),
   ])
 
   const kpiContracts: KPIInputContract[] = contractRows.map((c) => ({
@@ -231,6 +229,7 @@ export async function loadDashboardKPISummary(
     pendingAlerts,
     referenceDate,
   })
+  const rebateYieldYTD = facilityRebateYield(kpis.totalRebatesEarnedYTD, kpis.onContractSpendYTD)
 
   const monthMap = new Map<string, number>()
   for (const row of spendHistoryRows) {

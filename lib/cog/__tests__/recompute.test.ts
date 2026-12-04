@@ -228,7 +228,7 @@ describe("recomputeMatchStatusesForVendor", () => {
     expect(summary.priceVariance).toBe(1)
     expect(updates[0]!.data).toMatchObject({
       matchStatus: "price_variance",
-      isOnContract: true,
+      isOnContract: false,
       savingsAmount: -150,
       uomMismatch: false,
     })
@@ -392,7 +392,7 @@ describe("recomputeMatchStatusesForVendor", () => {
           matchStatus: "price_variance",
           contractId: "c-1",
           contractPrice: 100,
-          isOnContract: true,
+          isOnContract: false,
           savingsAmount: -150,
           variancePercent: 15,
           uomMismatch: false,

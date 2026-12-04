@@ -1,4 +1,3 @@
-import { PRICE_VARIANCE_VIOLATION_PCT } from "@/lib/contracts/price-variance"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 
 export type ComplianceViolation =
@@ -36,7 +35,7 @@ export interface ComplianceRateResult {
   violationCounts: Record<ComplianceViolation, number>
 }
 
-export const PRICE_VARIANCE_TOLERANCE = PRICE_VARIANCE_VIOLATION_PCT / 100
+export const PRICE_VARIANCE_TOLERANCE = 0.05
 
 const normalizedSetCache = new WeakMap<Set<string>, Set<string>>()
 const normalizedMapCache = new WeakMap<Map<string, number>, Map<string, number>>()
@@ -146,6 +145,7 @@ export interface MatchedPurchaseForCompliance {
   variancePercent: number | null
   uomMismatch: boolean
   vendorHasContract: boolean
+  skuOnContract: boolean
 }
 
 export function complianceFromMatchStatus(
@@ -153,10 +153,13 @@ export function complianceFromMatchStatus(
 ): PurchaseComplianceResult | null {
   switch (row.matchStatus) {
     case "pending":
+    case "out_of_scope":
       return null
     case "on_contract":
+      if (!row.skuOnContract) return null
       return { compliant: true, reasons: [] }
     case "price_variance": {
+      if (!row.skuOnContract) return null
       if (row.uomMismatch) return { compliant: false, reasons: ["uom_review"] }
       const overcharged =
         row.variancePercent !== null &&
@@ -172,8 +175,6 @@ export function complianceFromMatchStatus(
       }
     case "unknown_vendor":
       return { compliant: false, reasons: ["off_contract"] }
-    case "out_of_scope":
-      return { compliant: false, reasons: ["expired_contract"] }
   }
 }
 

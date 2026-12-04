@@ -1,4 +1,5 @@
 import { clamp01 } from "@/lib/math/clamp"
+import { formatPercent } from "@/lib/formatting"
 
 export interface OpportunityScenarioInput {
   currentAsp: number
@@ -18,19 +19,17 @@ export interface OpportunityScenarioInput {
   incumbentStrength?: number
 }
 
-export type OpportunityFitBand = "low" | "medium" | "high"
+export type WinProbabilityBand = "long_shot" | "competitive" | "likely"
 
-export const OPPORTUNITY_FIT_LABEL: Record<OpportunityFitBand, string> = {
-  low: "Low",
-  medium: "Medium",
-  high: "High",
+export const WIN_PROBABILITY_BAND_LABEL: Record<WinProbabilityBand, string> = {
+  long_shot: "Long-shot likelihood",
+  competitive: "Competitive",
+  likely: "Likely to convert",
 }
 
-export const OPPORTUNITY_FIT_CAPTION =
-  "Opportunity fit (model estimate, not a probability)"
-
 export interface OpportunityEngineResult {
-  fitBand: OpportunityFitBand
+  winProbability: number
+  winProbabilityBand: WinProbabilityBand
 
   currentRevenue: number
   targetRevenue: number
@@ -40,6 +39,7 @@ export interface OpportunityEngineResult {
   targetUnits: number
   netUnitImpact: number
 
+  blendedMarketShare: number
   addressableSpend: number
 
   territoryRecurringRevenue: number
@@ -68,34 +68,39 @@ export function computeOpportunityEngine(
   const targetUnits = newAsp > 0 ? targetRevenue / newAsp : 0
   const netUnitImpact = targetUnits - currentUnits
 
+  const blendedMarketShare =
+    grownAddressable > 0 ? targetRevenue / grownAddressable : 0
+
   const capitalRoboticRevenue = Math.max(0, input.capitalRoboticRevenue ?? 0)
   const territoryRecurringRevenue =
     input.recurringServiceRevenue != null
       ? Math.max(0, input.recurringServiceRevenue)
       : Math.max(0, targetRevenue)
 
+  const winProbability = computeWinProbability({
+    priceChangePct: input.priceChangePct,
+    shareGap: targetShare - currentShare,
+    expectedVolumeGrowthPct: input.expectedVolumeGrowthPct,
+    incumbent,
+  })
+
   return {
-    fitBand: fitBandForScore(
-      opportunityFitScore({
-        priceChangePct: input.priceChangePct,
-        shareGap: targetShare - currentShare,
-        expectedVolumeGrowthPct: input.expectedVolumeGrowthPct,
-        incumbent,
-      }),
-    ),
+    winProbability,
+    winProbabilityBand: bandForWinProbability(winProbability),
     currentRevenue,
     targetRevenue,
     incrementalRevenue,
     currentUnits,
     targetUnits,
     netUnitImpact,
+    blendedMarketShare,
     addressableSpend: input.addressableSpend,
     territoryRecurringRevenue,
     capitalRoboticRevenue,
   }
 }
 
-export function opportunityFitScore(args: {
+export function computeWinProbability(args: {
   priceChangePct: number
   shareGap: number
   expectedVolumeGrowthPct: number
@@ -112,22 +117,38 @@ export function opportunityFitScore(args: {
   return clamp01(1 / (1 + Math.exp(-z)))
 }
 
-export function fitBandForScore(score: number): OpportunityFitBand {
-  if (score >= 0.6) return "high"
-  if (score >= 0.35) return "medium"
+export function bandForWinProbability(p: number): WinProbabilityBand {
+  if (p >= 0.6) return "likely"
+  if (p >= 0.35) return "competitive"
+  return "long_shot"
+}
+
+export function winProbabilityRiskLevel(p: number): "Low" | "Medium" | "High" {
+  if (p >= 0.6) return "Low"
+  if (p >= 0.35) return "Medium"
+  return "High"
+}
+
+export function insightFitForWinProbability(
+  band: WinProbabilityBand,
+): "low" | "medium" | "high" {
+  if (band === "likely") return "high"
+  if (band === "competitive") return "medium"
   return "low"
 }
 
-export function savedOpportunityFitLabel(saved: {
-  fitBand?: OpportunityFitBand | null
+export function savedWinProbabilityLabel(saved: {
+  fitBand?: "low" | "medium" | "high" | null
   winProbability?: number | null
 }): string {
-  if (saved.fitBand) return OPPORTUNITY_FIT_LABEL[saved.fitBand]
   if (
     typeof saved.winProbability === "number" &&
     Number.isFinite(saved.winProbability)
   ) {
-    return OPPORTUNITY_FIT_LABEL[fitBandForScore(saved.winProbability)]
+    return formatPercent(saved.winProbability * 100)
+  }
+  if (saved.fitBand) {
+    return `${saved.fitBand.charAt(0).toUpperCase()}${saved.fitBand.slice(1)} fit band`
   }
   return "—"
 }

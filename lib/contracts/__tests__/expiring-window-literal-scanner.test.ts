@@ -9,8 +9,8 @@ const SCANNED_DIRS = ["app/", "components/", "lib/", "hooks/", "emails/"]
 const ALLOWED: ReadonlyArray<{ file: string; line: RegExp; reason: string }> = [
   {
     file: "lib/contracts/lifecycle-status.ts",
-    line: /^export const (CONTRACT_EXPIRING_WINDOW_DAYS = 90|EXPIRING_SEVERITY_HIGH_DAYS = 14|EXPIRING_SEVERITY_MEDIUM_DAYS = 30)$/,
-    reason: "the one definition of the window and its severity ladder",
+    line: /^export const (CONTRACT_EXPIRING_WINDOW_DAYS = 90|EXPIRING_SEVERITY_HIGH_DAYS = 14|EXPIRING_SEVERITY_MEDIUM_DAYS = 30|CONTRACTS_HERO_EXPIRING_WINDOW_DAYS = 30|COMPARE_EXPIRING_SOON_WINDOW_DAYS = 180)$/,
+    reason: "the one file that defines each surface's window (pre-Dec-1 per-surface rule: lifecycle 90, contracts hero 30, compare 180) and the severity ladder",
   },
   {
     file: "components/facility/renewals/renewals-hero.tsx",
@@ -69,7 +69,7 @@ export function literalDayWindowsBesideExpiring(text: string): Array<{ line: num
   return hits
 }
 
-describe("no literal day window beside the word 'expiring'", () => {
+describe("no literal day window beside the word 'expiring' outside lifecycle-status.ts", () => {
   it("catches the shapes that drifted before", () => {
     const samples = [
       "const EXPIRING_SOON_WINDOW_DAYS = 30",
@@ -86,7 +86,7 @@ describe("no literal day window beside the word 'expiring'", () => {
     expect(literalDayWindowsBesideExpiring("  expiring_contract: 20,")).toEqual([])
   })
 
-  it("every expiring threshold reads CONTRACT_EXPIRING_WINDOW_DAYS or the severity ladder", () => {
+  it("every expiring threshold reads a window constant from lifecycle-status.ts", () => {
     const offenders: string[] = []
     const usedAllowances = new Set<number>()
     const files = candidateFiles()

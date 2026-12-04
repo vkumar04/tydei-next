@@ -17,7 +17,7 @@ import {
   accrualRecomputeWarnings,
   recomputeAccrualsAfterCogChange,
 } from "@/lib/contracts/recompute/after-cog-change"
-import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
+import { cogMatchContractWhere } from "@/lib/contracts/lifecycle-status"
 import { cogRecordsOrderBy } from "@/lib/cog/cog-records-order-by"
 import {
   cogRowPriceDiscrepancyReason,
@@ -44,10 +44,14 @@ export async function getCOGRecords(input: COGFilters) {
             name: true,
             contracts: {
               where: {
-                ...engineEligibleContractWhere(),
-                OR: [
-                  { facilityId: facility.id },
-                  { contractFacilities: { some: { facilityId: facility.id } } },
+                AND: [
+                  cogMatchContractWhere(),
+                  {
+                    OR: [
+                      { facilityId: facility.id },
+                      { contractFacilities: { some: { facilityId: facility.id } } },
+                    ],
+                  },
                 ],
               },
               select: { id: true },

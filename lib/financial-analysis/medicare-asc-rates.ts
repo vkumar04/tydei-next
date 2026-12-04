@@ -8,53 +8,55 @@ export interface MedicareAscRate {
 
 export const DEFAULT_PERCENT_OF_MEDICARE = 120
 
-export const ILLUSTRATIVE_MEDICARE_RATES_LABEL =
-  "Illustrative default rates - not CMS published figures. Upload your CMS ASC rate table."
+export const BUILT_IN_MEDICARE_RATES_SOURCE_LABEL =
+  "CMS CY2026 ASC national unadjusted rates (Addendum AA, January 2026)"
 
-export const BUILT_IN_MEDICARE_TABLE_NAME = "Built-in illustrative defaults"
+export const BUILT_IN_MEDICARE_RATES_SHORT_LABEL = "CMS CY2026"
+
+export const BUILT_IN_MEDICARE_TABLE_NAME = "Built-in CMS CY2026 ASC rates"
 
 const RATES: MedicareAscRate[] = [
-  { group: "Total Knee Replacement", code: "CPT 27447", medicareRate: 9450 },
-  { group: "Total Hip Replacement", code: "CPT 27130", medicareRate: 9641 },
-  { group: "Partial Knee Replacement", code: "CPT 27446", medicareRate: 8450 },
-  { group: "Knee Revision", code: "CPT 27487", medicareRate: 11200 },
-  { group: "ROTATOR CUFF REPAIR", code: "CPT 29827", medicareRate: 5650 },
-  { group: "Shoulder Replacement", code: "CPT 23472", medicareRate: 11800 },
+  { group: "Total Knee Replacement", code: "CPT 27447", medicareRate: 9393.16 },
+  { group: "Total Hip Replacement", code: "CPT 27130", medicareRate: 9614.11 },
+  { group: "Partial Knee Replacement", code: "CPT 27446", medicareRate: 9213.82 },
+  { group: "Knee Revision", code: "CPT 27487", medicareRate: 13964.28 },
+  { group: "ROTATOR CUFF REPAIR", code: "CPT 29827", medicareRate: 3695.53 },
+  { group: "Shoulder Replacement", code: "CPT 23472", medicareRate: 13911.66 },
   {
     group: "Total/Reverse Shoulder Replacement",
     code: "CPT 23472",
-    medicareRate: 11800,
+    medicareRate: 13911.66,
   },
-  { group: "ACL/PCL Reconstruction", code: "CPT 29888", medicareRate: 4950 },
-  { group: "Knee Meniscus Repair", code: "CPT 29882", medicareRate: 3450 },
-  { group: "AC Joint Repair", code: "CPT 29824", medicareRate: 3850 },
-  { group: "Ankle Fracture", code: "CPT 27792", medicareRate: 5250 },
-  { group: "Hand", code: "CPT 26720", medicareRate: 2350 },
-  { group: "Wrist", code: "CPT 25607", medicareRate: 3450 },
-  { group: "Hand Wrist Recon", code: "CPT 25447", medicareRate: 3650 },
-  { group: "Repair of Forearm/Wrist", code: "CPT 25545", medicareRate: 3550 },
-  { group: "Repair of Elbow", code: "CPT 24586", medicareRate: 4650 },
+  { group: "ACL/PCL Reconstruction", code: "CPT 29888", medicareRate: 4817.25 },
+  { group: "Knee Meniscus Repair", code: "CPT 29882", medicareRate: 1644.87 },
+  { group: "AC Joint Repair", code: "CPT 29824", medicareRate: 1644.87 },
+  { group: "Ankle Fracture", code: "CPT 27792", medicareRate: 4813.11 },
+  { group: "Hand", code: "CPT 26720", medicareRate: 135.54 },
+  { group: "Wrist", code: "CPT 25607", medicareRate: 4970.99 },
+  { group: "Hand Wrist Recon", code: "CPT 25447", medicareRate: 1644.87 },
+  { group: "Repair of Forearm/Wrist", code: "CPT 25545", medicareRate: 4653.0 },
+  { group: "Repair of Elbow", code: "CPT 24586", medicareRate: 9087.81 },
   {
     group: "Tendon/Ligament Repair, Hand/Fingers",
     code: "CPT 26356",
-    medicareRate: 2850,
+    medicareRate: 1644.87,
   },
-  { group: "Internal Fixation - Arm", code: "CPT 24515", medicareRate: 4850 },
-  { group: "Internal Fixation - Hand", code: "CPT 26608", medicareRate: 3050 },
+  { group: "Internal Fixation - Arm", code: "CPT 24515", medicareRate: 8818.21 },
+  { group: "Internal Fixation - Hand", code: "CPT 26608", medicareRate: 1644.87 },
   {
     group: "Internal Fixation - Tibia/Fibula",
     code: "CPT 27759",
-    medicareRate: 6250,
+    medicareRate: 8846.34,
   },
   {
     group: "Internal Fixation - Shoulder/Proximal Humerus",
     code: "CPT 23615",
-    medicareRate: 5450,
+    medicareRate: 9193.89,
   },
   {
     group: "Internal Fixation - Hip/Upper Femur",
     code: "CPT 27245",
-    medicareRate: 7850,
+    medicareRate: 4831.57,
   },
   {
     group: "Computer Assisted Nav",
@@ -62,13 +64,6 @@ const RATES: MedicareAscRate[] = [
     medicareRate: 0,
     note: "Surgical navigation is a packaged add-on — $0 separate ASC payment.",
   },
-  {
-    group: "Pre-op Planning CT",
-    code: "CPT 76497",
-    medicareRate: 250,
-    note: "Pre-operative planning imaging — modest separate allowable.",
-  },
-  { group: "Other Sports Med", code: "CPT 29999", medicareRate: 3500 },
 ]
 
 function normalizeGroupName(group: string): string {
@@ -85,7 +80,7 @@ export function getAllMedicareAscRates(): MedicareAscRate[] {
   return RATES
 }
 
-export type MedicareRateSource = "authoritative" | "uploaded" | "estimate" | "none"
+export type MedicareRateSource = "authoritative" | "uploaded" | "builtin" | "none"
 
 export const NO_DEFAULT_MEDICARE_RATE_LABEL = "No default rate"
 
@@ -145,12 +140,12 @@ export function createMedicareRateResolver(
         label: override.label,
         note: override.note ?? underlying.note,
         code: override.code || underlying.code,
-        source: uploaded ? "uploaded" : "estimate",
+        source: uploaded ? "uploaded" : "builtin",
       }
     }
 
     if (uploaded) return { ...uploaded, source: "uploaded" }
-    return builtIn ? { ...builtIn, source: "estimate" } : undefined
+    return builtIn ? { ...builtIn, source: "builtin" } : undefined
   }
 }
 
@@ -185,12 +180,12 @@ export function listEffectiveMedicareRates(
   )
 }
 
-export function usesIllustrativeMedicareRates(
+export function usesBuiltInMedicareRates(
   rates: readonly (ResolvedMedicareRate | undefined)[],
   manualRate: number | null = null,
 ): boolean {
   if (manualRate != null) return false
-  return rates.some((r) => r?.source === "estimate" && r.medicareRate > 0)
+  return rates.some((r) => r?.source === "builtin" && r.medicareRate > 0)
 }
 
 export interface MedicareVolumeLine {

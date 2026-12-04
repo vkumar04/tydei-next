@@ -5,7 +5,8 @@ import { requireFacility } from "@/lib/actions/auth"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { serialize } from "@/lib/serialize"
 import { withTelemetry } from "@/lib/actions/analytics/_telemetry"
-import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
+import { cogMatchContractWhere } from "@/lib/contracts/lifecycle-status"
+import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import {
   complianceFromMatchStatus,
   complianceRatePercent,
@@ -92,8 +93,7 @@ async function _evaluatePurchaseComplianceImpl(
 
   const contracts = await prisma.contract.findMany({
     where: {
-      ...contractsOwnedByFacility(facility.id),
-      ...engineEligibleContractWhere(),
+      AND: [contractsOwnedByFacility(facility.id), cogMatchContractWhere()],
     },
     select: {
       id: true,
@@ -108,6 +108,7 @@ async function _evaluatePurchaseComplianceImpl(
   })
   const complianceContracts: ComplianceContract[] = []
   const contractedVendorIds = new Set<string>()
+  const contractSkusByVendor = new Map<string, Set<string>>()
   for (const c of contracts) {
     const priceByItem = new Map<string, number>()
     for (const p of c.pricingItems) {
@@ -116,6 +117,12 @@ async function _evaluatePurchaseComplianceImpl(
     const approvedItems = new Set(priceByItem.keys())
     for (const vendorId of [c.vendorId, ...(c.additionalVendorIds ?? [])]) {
       contractedVendorIds.add(vendorId)
+      const skus = contractSkusByVendor.get(vendorId) ?? new Set<string>()
+      for (const sku of approvedItems) {
+        const key = normalizeSku(sku)
+        if (key) skus.add(key)
+      }
+      contractSkusByVendor.set(vendorId, skus)
       complianceContracts.push({
         id: c.id,
         vendorId,
@@ -176,6 +183,7 @@ async function _evaluatePurchaseComplianceImpl(
         r,
         complianceContracts,
         contractedVendorIds,
+        contractSkusByVendor,
       )
 
       if (isCompliant) compliantCount += 1
@@ -260,8 +268,7 @@ function violationFor(
       return {
         type: "OUT_OF_PERIOD",
         severity: "CRITICAL",
-        message:
-          "Purchase falls outside the contract's dates, facilities or categories",
+        message: "Purchase date outside contract period",
       }
     case "unapproved_item":
       return {
@@ -306,12 +313,18 @@ function auditPurchase(
   r: CogRowForAudit,
   contracts: ComplianceContract[],
   contractedVendorIds: ReadonlySet<string>,
+  contractSkusByVendor: ReadonlyMap<string, ReadonlySet<string>>,
 ): { violations: ComplianceViolation[]; isCompliant: boolean } {
+  const skuKey = normalizeSku(r.vendorItemNo)
   const fromEngine = complianceFromMatchStatus({
     matchStatus: r.matchStatus ?? "pending",
     variancePercent: toNumberOrNull(r.variancePercent),
     uomMismatch: r.uomMismatch ?? false,
     vendorHasContract: r.vendorId !== null && contractedVendorIds.has(r.vendorId),
+    skuOnContract:
+      r.vendorId !== null &&
+      skuKey !== "" &&
+      (contractSkusByVendor.get(r.vendorId)?.has(skuKey) ?? false),
   })
   const result =
     fromEngine ??

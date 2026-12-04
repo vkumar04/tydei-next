@@ -19,8 +19,7 @@ import { DataTable } from "@/components/shared/tables/data-table"
 import { formatCurrency, formatDate, formatCalendarDate } from "@/lib/formatting"
 import { StatusBadge, RecommendationBadge, scoreColor } from "./shared"
 import { useVendorProposalDetail } from "@/hooks/use-prospective"
-import { savedOpportunityFitLabel } from "@/lib/prospective-analysis/opportunity-engine"
-import { savedOpportunityScoreLabel } from "@/lib/prospective-analysis/vendor-opportunity-score"
+import { savedWinProbabilityLabel } from "@/lib/prospective-analysis/opportunity-engine"
 import type {
   VendorProposal,
   ProposedPricingItem,
@@ -516,14 +515,11 @@ function OpportunityTab({
               ["Price change", pctF(o.priceChangePct)],
               ["Target share", pctF(o.targetShare)],
               ["Volume growth", pctF(o.expectedVolumeGrowthPct)],
-              ["Opportunity fit (model estimate)", savedOpportunityFitLabel(o)],
+              ["Win probability", savedWinProbabilityLabel(o)],
               ["Incremental revenue", formatCurrency(o.incrementalRevenue)],
               ["Current revenue", formatCurrency(o.currentRevenue)],
               ["Target revenue", formatCurrency(o.targetRevenue)],
-              [
-                savedOpportunityScoreLabel(o),
-                `${Math.round(o.opportunityScore)}/100`,
-              ],
+              ["Opportunity score", `${Math.round(o.opportunityScore)}/100`],
             ].map(([label, value]) => (
               <div key={label}>
                 <p className="text-xs text-muted-foreground">{label}</p>

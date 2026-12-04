@@ -10,6 +10,8 @@ function isoLocalDate(d: Date): string {
   return `${y}-${m}-${day}`
 }
 
+export const REPORTS_DEFAULT_RANGE_MONTHS = 3
+
 export function reportMonthsRange(
   months: number,
   now: Date = new Date(),
@@ -21,6 +23,13 @@ export function reportMonthsRange(
 
 export function reportYearToDateRange(now: Date = new Date()): ReportDateRange {
   return { from: isoLocalDate(new Date(now.getFullYear(), 0, 1)), to: isoLocalDate(now) }
+}
+
+export function reportCurrentQuarterRange(now: Date = new Date()): ReportDateRange {
+  const q = Math.floor(now.getMonth() / 3)
+  const from = new Date(now.getFullYear(), q * 3, 1)
+  const to = new Date(now.getFullYear(), q * 3 + 3, 0)
+  return { from: from.toISOString().split("T")[0], to: to.toISOString().split("T")[0] }
 }
 
 export function vendorsFromContracts(

@@ -24,7 +24,7 @@ export function VendorInvoiceHero({
   stats,
   loading = false,
 }: VendorInvoiceHeroProps) {
-  const { totalCount, totalInvoiced, paidAmount, outstandingAmount, disputedCount, drafts } = stats
+  const { totalCount, totalInvoiced, paidAmount, outstandingAmount, disputedCount } = stats
 
   const statusLabel =
     disputedCount > 0
@@ -95,12 +95,6 @@ export function VendorInvoiceHero({
           skeleton={<Skeleton className="h-9 w-28 sm:h-10" />}
         />
       </div>
-      {!loading && drafts.count > 0 ? (
-        <p className="mt-4 text-sm text-muted-foreground" data-testid="vendor-invoice-drafts">
-          Drafts: {drafts.count} · {formatCurrency(drafts.amount)} — not yet sent, so not
-          counted in the totals above.
-        </p>
-      ) : null}
     </section>
   )
 }

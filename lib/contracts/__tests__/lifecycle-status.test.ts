@@ -7,6 +7,9 @@ import {
   effectiveContractStatus,
   effectiveStatusWhere,
   CONTRACT_EXPIRING_WINDOW_DAYS,
+  CONTRACTS_HERO_EXPIRING_WINDOW_DAYS,
+  COMPARE_EXPIRING_SOON_WINDOW_DAYS,
+  isCompareExpiringSoon,
   EXPIRING_SEVERITY_HIGH_DAYS,
   EXPIRING_SEVERITY_MEDIUM_DAYS,
   classifyExpirationSeverity,
@@ -40,6 +43,17 @@ describe("the expiring window and its severity ladder", () => {
     expect(isWithinExpiringWindow(90)).toBe(true)
     expect(isWithinExpiringWindow(91)).toBe(false)
     expect(isWithinExpiringWindow(-1)).toBe(false)
+    expect(isWithinExpiringWindow(180, 180)).toBe(true)
+    expect(isWithinExpiringWindow(181, 180)).toBe(false)
+  })
+
+  it("keeps the per-surface windows: contracts hero 30, compare 0 < days < 180", () => {
+    expect(CONTRACTS_HERO_EXPIRING_WINDOW_DAYS).toBe(30)
+    expect(COMPARE_EXPIRING_SOON_WINDOW_DAYS).toBe(180)
+    expect(isCompareExpiringSoon(0)).toBe(false)
+    expect(isCompareExpiringSoon(1)).toBe(true)
+    expect(isCompareExpiringSoon(179)).toBe(true)
+    expect(isCompareExpiringSoon(180)).toBe(false)
   })
 
   it("rates 14 days or less high, 30 or less medium, the rest of the window low", () => {
@@ -87,9 +101,9 @@ describe("effectiveContractStatus", () => {
     expect(effectiveContractStatus(c("active", inDays(91)), ref)).toBe("active")
   })
 
-  it("follows the dates for a stored expiring contract: active again past the window, expired once lapsed", () => {
-    expect(effectiveContractStatus(c("expiring", inDays(200)), ref)).toBe("active")
-    expect(effectiveContractStatus(c("expiring", inDays(91)), ref)).toBe("active")
+  it("keeps a stored expiring contract expiring until it lapses", () => {
+    expect(effectiveContractStatus(c("expiring", inDays(200)), ref)).toBe("expiring")
+    expect(effectiveContractStatus(c("expiring", inDays(91)), ref)).toBe("expiring")
     expect(effectiveContractStatus(c("expiring", inDays(90)), ref)).toBe("expiring")
     expect(effectiveContractStatus(c("expiring", inDays(-2)), ref)).toBe("expired")
   })

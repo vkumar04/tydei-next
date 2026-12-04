@@ -36,6 +36,8 @@ import {
 } from "@/components/ui/table"
 import { formatCurrency } from "@/lib/formatting"
 import {
+  BUILT_IN_MEDICARE_RATES_SHORT_LABEL,
+  BUILT_IN_MEDICARE_RATES_SOURCE_LABEL,
   listEffectiveMedicareRates,
   NO_DEFAULT_MEDICARE_RATE_LABEL,
   type MedicareAscRate,
@@ -152,7 +154,7 @@ const RateRow = memo(function RateRow({
           </Badge>
         ) : (
           <Badge variant="outline" className="text-[10px]">
-            Illustrative
+            {BUILT_IN_MEDICARE_RATES_SHORT_LABEL}
           </Badge>
         )}
         {r.medicareRate !== r.baseRate ? (
@@ -321,11 +323,13 @@ export function MedicareRateManager({
             <DialogDescription>
               Enter the authoritative CMS ASC allowable per case for each
               procedure group, and rename any rate&apos;s display name, code, or
-              note. Saved values override the built-in illustrative defaults
-              everywhere in the analysis. Rows marked
-              <span className="mx-1 font-medium text-foreground">Illustrative</span>
-              still use the built-in illustrative default (not a CMS published figure) until you enter an
-              authoritative figure.
+              note. Saved values override the built-in rates everywhere in the
+              analysis. Rows marked
+              <span className="mx-1 font-medium text-foreground">
+                {BUILT_IN_MEDICARE_RATES_SHORT_LABEL}
+              </span>
+              use the built-in {BUILT_IN_MEDICARE_RATES_SOURCE_LABEL} until you
+              enter an authoritative figure.
             </DialogDescription>
           </DialogHeader>
           <Separator />

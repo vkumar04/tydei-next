@@ -47,3 +47,10 @@ export function summarizeVendorPerformance(
     topContract,
   }
 }
+
+export const PERFORMANCE_SUMMARY_SHARE_LABEL = "Market Share"
+
+export function averageStoredMarketShare(samples: readonly number[]): number {
+  if (samples.length === 0) return 0
+  return samples.reduce((s, n) => s + n, 0) / samples.length
+}

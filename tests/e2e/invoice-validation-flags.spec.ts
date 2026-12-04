@@ -340,7 +340,7 @@ test.describe("Invoice validation flags planted problems end to end", () => {
     })
   })
 
-  test("a line flag refreshes the detail page, is audited, and blocks approval until resolved", async ({ page }) => {
+  test("a line flag refreshes the detail page, is audited, and does not block approval", async ({ page }) => {
     test.setTimeout(120_000)
     const id = await invoiceId(PLANTED)
     await page.goto(`/dashboard/invoice-validation/${id}`)
@@ -351,8 +351,7 @@ test.describe("Invoice validation flags planted problems end to end", () => {
     await flagDialog.getByRole("button", { name: "Flag Item" }).click()
     await expect(line.getByText("Flagged", { exact: true })).toBeVisible({ timeout: 30_000 })
     await expect(line).toContainText("e2e price dispute")
-    await expect(page.getByRole("button", { name: "Approve" })).toBeDisabled()
-    await expect(page.getByText("Resolve the flagged lines before approving.")).toBeVisible()
+    await expect(page.getByRole("button", { name: "Approve" })).toBeEnabled()
     expect(await auditActions(id)).toContain("invoice.line_flagged")
 
     await line.getByRole("button", { name: "Resolve", exact: true }).click()
@@ -387,7 +386,8 @@ test.describe("Invoice validation flags planted problems end to end", () => {
 
     await page.getByRole("button", { name: "Approve" }).click()
     const ackApprove = page.getByRole("dialog").filter({ hasText: "Approve with open findings" })
-    await expect(ackApprove.getByTestId("acknowledge-findings")).toContainText("Price variance")
+    await expect(ackApprove.getByTestId("acknowledge-findings")).toContainText("Over PO quantity")
+    await expect(ackApprove.getByTestId("acknowledge-findings")).not.toContainText("Price variance")
     await expect(ackApprove.getByRole("button", { name: "Acknowledge and approve" })).toBeDisabled()
     await ackApprove.getByLabel(/Why is it right to approve/).fill("e2e credit memo agreed")
     await ackApprove.getByRole("button", { name: "Acknowledge and approve" }).click()

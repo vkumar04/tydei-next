@@ -490,49 +490,25 @@ describe("utilization card reads the spend term's open-period payable, not the c
   })
 })
 
-describe("renewal risk reads the last closed period's rebate utilization", () => {
+describe("renewal risk ignores the period utilization and uses the v0 inputs", () => {
   const daysRemaining = Math.ceil(
     (contractRow.expirationDate.getTime() - NOW.getTime()) / (1000 * 60 * 60 * 24),
   )
-  const riskWith = (rebateUtilizationPct: number | undefined) =>
-    calculateRenewalRisk({
-      daysRemaining,
-      avgPriceVariancePct: 0,
-      rebateUtilizationPct,
-      openIssues: 0,
-    })
 
-  beforeEach(() => {
-    contractRow.terms = [spendTerm, carveOutTerm]
-    contractRow.effectiveDate = new Date("2022-01-01T00:00:00Z")
-  })
-
-  afterEach(() => {
-    contractRow.effectiveDate = new Date("2022-01-01T00:00:00Z")
-  })
-
-  it("scores a fully utilized closed year as no utilization risk, whatever the open year shows", async () => {
+  it("scores with compliance 50, 8-hour responsiveness and unknown utilization 50 when nothing is stored", async () => {
     cogRows.push(
       row({ contractId: "c-1", extendedPrice: 2_500_000, transactionDate: new Date("2025-06-15") }),
     )
     const perf = await getContractPerformance("c-1")
-    expect(perf.utilization!.utilizationPct).toBeCloseTo(75, 6)
-    expect(perf.renewalRisk).toEqual(riskWith(100))
-  })
-
-  it("scores a half-utilized closed year at 50%", async () => {
-    cogRows.push(
-      row({ contractId: "c-1", extendedPrice: 500_000, transactionDate: new Date("2025-06-15") }),
+    expect(perf.renewalRisk).toEqual(
+      calculateRenewalRisk({
+        daysRemaining,
+        compliancePct: 50,
+        avgPriceVariancePct: 0,
+        avgResponseTimeHours: 8,
+        rebateUtilizationPct: 50,
+        openIssues: 0,
+      }),
     )
-    const perf = await getContractPerformance("c-1")
-    expect(perf.renewalRisk).toEqual(riskWith(50))
-  })
-
-  it("omits the utilization input when no period has closed yet", async () => {
-    contractRow.effectiveDate = new Date("2026-01-01T00:00:00Z")
-    const perf = await getContractPerformance("c-1")
-    expect(perf.renewalRisk).toEqual(riskWith(undefined))
-    expect(perf.renewalRisk).not.toEqual(riskWith(100))
-    expect(perf.renewalRisk).not.toEqual(riskWith(0))
   })
 })

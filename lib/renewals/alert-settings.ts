@@ -1,8 +1,12 @@
-export const RENEWAL_REMINDER_DAY_OPTIONS = [90, 60, 30] as const
+export const RENEWAL_REMINDER_DAY_OPTIONS = [180, 90, 30] as const
 
 export type RenewalReminderDays = (typeof RENEWAL_REMINDER_DAY_OPTIONS)[number]
 
-export const DEFAULT_RENEWAL_REMINDER_DAYS: readonly RenewalReminderDays[] = [90, 30]
+export const DEFAULT_RENEWAL_REMINDER_DAYS: readonly RenewalReminderDays[] = [180, 90, 30]
+
+export const DEFAULT_EXPIRATION_ALERT_DAYS = 60
+
+export const MAX_EXPIRATION_ALERT_DAYS = 365
 
 const REMINDER_DAY_SET: ReadonlySet<number> = new Set(RENEWAL_REMINDER_DAY_OPTIONS)
 
@@ -21,6 +25,7 @@ export function effectiveReminderDays(stored: readonly number[]): RenewalReminde
 
 export interface RenewalAlertSettingsInput {
   renewalReminderDaysBefore: number[]
+  expirationAlertDays?: number
   includeUnderperformingContracts: boolean
   includeOverperformingContracts: boolean
   notifyChannels: Array<"email" | "in_app" | "slack">
@@ -28,6 +33,7 @@ export interface RenewalAlertSettingsInput {
 
 export interface ValidatedRenewalAlertSettings {
   renewalReminderDaysBefore: number[]
+  expirationAlertDays?: number
   includeUnderperformingContracts: boolean
   includeOverperformingContracts: boolean
   notifyChannels: Array<"email" | "in_app" | "slack">
@@ -46,7 +52,6 @@ export class RenewalAlertSettingsValidationError extends Error {
 const VALID_CHANNELS = ["email", "in_app", "slack"] as const
 type NotifyChannel = (typeof VALID_CHANNELS)[number]
 
-
 export function validateRenewalAlertSettings(
   input: unknown,
 ): ValidatedRenewalAlertSettings {
@@ -60,6 +65,7 @@ export function validateRenewalAlertSettings(
   const record = input as Record<string, unknown>
 
   const reminders = validateReminders(record.renewalReminderDaysBefore)
+  const expirationAlertDays = validateExpirationAlertDays(record.expirationAlertDays)
   const includeUnderperformingContracts = validateBoolean(
     record.includeUnderperformingContracts,
     "includeUnderperformingContracts",
@@ -72,6 +78,7 @@ export function validateRenewalAlertSettings(
 
   return {
     renewalReminderDaysBefore: reminders,
+    ...(expirationAlertDays !== undefined ? { expirationAlertDays } : {}),
     includeUnderperformingContracts,
     includeOverperformingContracts,
     notifyChannels,
@@ -123,6 +130,23 @@ function validateReminders(value: unknown): number[] {
   }
 
   return result.sort((a, b) => b - a)
+}
+
+function validateExpirationAlertDays(value: unknown): number | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
+    throw new RenewalAlertSettingsValidationError(
+      "expirationAlertDays",
+      "must be a positive integer",
+    )
+  }
+  if (value > MAX_EXPIRATION_ALERT_DAYS) {
+    throw new RenewalAlertSettingsValidationError(
+      "expirationAlertDays",
+      `must be <= ${MAX_EXPIRATION_ALERT_DAYS}`,
+    )
+  }
+  return value
 }
 
 function validateBoolean(value: unknown, field: string): boolean {

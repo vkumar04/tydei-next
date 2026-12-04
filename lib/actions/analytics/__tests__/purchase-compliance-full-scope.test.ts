@@ -205,16 +205,22 @@ describe("evaluatePurchaseCompliance — matching-engine statuses", () => {
   function engineRow(
     id: string,
     matchStatus: string,
-    extra: Partial<{ variancePercent: number; uomMismatch: boolean; vendorId: string }> = {},
+    extra: Partial<{
+      variancePercent: number
+      uomMismatch: boolean
+      vendorId: string
+      vendorItemNo: string
+      transactionDate: Date
+    }> = {},
   ) {
     return {
       id,
       vendorId: extra.vendorId ?? "v-1",
       vendorName: "Arthrex",
-      vendorItemNo: "SKU-X",
+      vendorItemNo: extra.vendorItemNo ?? "SKU-ON",
       unitCost: 100,
       quantity: 1,
-      transactionDate: new Date("2026-06-03"),
+      transactionDate: extra.transactionDate ?? new Date("2026-06-03"),
       matchStatus,
       variancePercent: extra.variancePercent ?? null,
       uomMismatch: extra.uomMismatch ?? false,
@@ -243,6 +249,21 @@ describe("evaluatePurchaseCompliance — matching-engine statuses", () => {
     })
   })
 
+  it("judges rows the matcher's fallbacks matched, and out-of-scope rows, against the contracts themselves", async () => {
+    cogRows = [
+      engineRow("fallback-on", "on_contract", { vendorItemNo: "SKU-PRICING-FILE" }),
+      engineRow("fallback-pv", "price_variance", { vendorItemNo: "SKU-PRICING-FILE", variancePercent: 3 }),
+      engineRow("category-miss", "out_of_scope"),
+      engineRow("out-of-term", "out_of_scope", { transactionDate: new Date("2025-06-03") }),
+    ] as unknown as CogRow[]
+
+    const report = await okReport({ fromDate: "2025-01-01", toDate: "2026-12-31" })
+
+    expect(report.totalPurchases).toBe(4)
+    expect(report.compliantPurchases).toBe(1)
+    expect(report.byType).toEqual({ UNAPPROVED_ITEM: 2, OUT_OF_PERIOD: 1 })
+  })
+
   it("matches pending rows against contract pricing through normalizeSku", async () => {
     cogRows = [
       {
@@ -257,6 +278,37 @@ describe("evaluatePurchaseCompliance — matching-engine statuses", () => {
     ]
     const report = await okReport(WINDOW)
     expect(report.compliantPurchases).toBe(1)
+  })
+
+  it("keeps an in-term purchase compliant on a contract that has since expired", async () => {
+    const { prisma } = await import("@/lib/db")
+    const findMany = vi.mocked(prisma.contract.findMany)
+    contractRows = [
+      {
+        id: "c-old",
+        vendorId: "v-1",
+        effectiveDate: new Date("2025-01-01"),
+        expirationDate: new Date("2025-12-31"),
+        pricingItems: [{ vendorItemNo: "SKU-ON", unitPrice: 100 }],
+      },
+    ]
+    cogRows = [
+      {
+        id: "in-term",
+        vendorId: "v-1",
+        vendorName: "Arthrex",
+        vendorItemNo: "SKU-ON",
+        unitCost: 100,
+        quantity: 1,
+        transactionDate: new Date("2025-06-02"),
+      },
+    ]
+
+    const report = await okReport({ fromDate: "2025-01-01", toDate: "2025-12-31" })
+
+    expect(report.compliantPurchases).toBe(1)
+    const where = JSON.stringify(findMany.mock.calls.at(-1)?.[0])
+    expect(where).toContain('"status":"expired"')
   })
 
   it("refuses an inverted date range instead of reporting 100%", async () => {

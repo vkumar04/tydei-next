@@ -36,21 +36,30 @@ describe("enrichCOGRecord", () => {
     expect(cols.isOnContract).toBe(false)
   })
 
-  it("maps on_contract to populated columns with savings from the canonical helper", () => {
+  it("maps on_contract to populated columns with savings measured against list price", () => {
     const result: MatchResult = {
       status: "on_contract",
       contractId: "c-1",
       contractPrice: 100,
+      listPrice: 120,
     }
     const cols = enrichCOGRecord(result, { quantity: 10, unitCost: 99 })
     expect(cols.matchStatus).toBe("on_contract")
     expect(cols.contractId).toBe("c-1")
     expect(cols.contractPrice).toBe(100)
     expect(cols.isOnContract).toBe(true)
-    expect(cols.savingsAmount).toBe(10)
+    expect(cols.savingsAmount).toBe(200)
     expect(cols.variancePercent).toBe(0)
     expect(cols.uomMismatch).toBe(false)
     expect(cols.savingsSuppressedReason).toBeNull()
+  })
+
+  it("stores zero on-contract savings when the pricing row has no list price", () => {
+    const cols = enrichCOGRecord(
+      { status: "on_contract", contractId: "c-1", contractPrice: 100, listPrice: null },
+      { quantity: 10, unitCost: 99 },
+    )
+    expect(cols.savingsAmount).toBe(0)
   })
 
   it("nulls savings and flags a unit-of-measure mismatch when the contract price is a whole multiple of unit cost", () => {
@@ -106,7 +115,7 @@ describe("enrichCOGRecord", () => {
     expect(cols.matchStatus).toBe("price_variance")
     expect(cols.contractId).toBe("c-1")
     expect(cols.contractPrice).toBe(100)
-    expect(cols.isOnContract).toBe(true)
+    expect(cols.isOnContract).toBe(false)
     expect(cols.variancePercent).toBe(10)
     expect(cols.savingsAmount).toBe(-100)
   })
