@@ -316,6 +316,7 @@ describe("vendor division isolation", () => {
     expect(stats.activeContracts).toBe(3)
     expect(stats.totalRebates).toBe(10)
     expect(stats.totalSpend).toBe(110)
+    expect(stats.salesBasis).toBe("contract_value")
 
     state.divisionIds = undefined
     const all = await getVendorDashboardStats()

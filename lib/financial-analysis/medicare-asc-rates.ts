@@ -85,7 +85,9 @@ export function getAllMedicareAscRates(): MedicareAscRate[] {
   return RATES
 }
 
-export type MedicareRateSource = "authoritative" | "uploaded" | "estimate"
+export type MedicareRateSource = "authoritative" | "uploaded" | "estimate" | "none"
+
+export const NO_DEFAULT_MEDICARE_RATE_LABEL = "No default rate"
 
 export interface ResolvedMedicareRate extends MedicareAscRate {
   source: MedicareRateSource
@@ -128,7 +130,16 @@ export function createMedicareRateResolver(
         return { ...override, source: "authoritative" }
       }
       const underlying = uploaded ?? builtIn
-      if (!underlying) return undefined
+      if (!underlying) {
+        return {
+          group: override.group,
+          label: override.label,
+          code: override.code,
+          note: override.note,
+          medicareRate: 0,
+          source: "none",
+        }
+      }
       return {
         ...underlying,
         label: override.label,
@@ -180,6 +191,63 @@ export function usesIllustrativeMedicareRates(
 ): boolean {
   if (manualRate != null) return false
   return rates.some((r) => r?.source === "estimate" && r.medicareRate > 0)
+}
+
+export interface MedicareVolumeLine {
+  group: string
+  volume: number
+  rate: ResolvedMedicareRate | undefined
+}
+
+export interface MedicareVolumeSplit {
+  blendedRate: number
+  ratedVolume: number
+  unratedVolume: number
+  unratedGroups: string[]
+}
+
+export function splitMedicareVolume(
+  lines: readonly MedicareVolumeLine[],
+  manualRate: number | null = null,
+): MedicareVolumeSplit {
+  const totalVolume = lines.reduce((s, l) => s + l.volume, 0)
+  if (manualRate != null) {
+    return {
+      blendedRate: manualRate,
+      ratedVolume: totalVolume,
+      unratedVolume: 0,
+      unratedGroups: [],
+    }
+  }
+  const rated = lines.filter((l) => l.rate && l.rate.medicareRate > 0)
+  const unrated = lines.filter((l) => !(l.rate && l.rate.medicareRate > 0))
+  const ratedVolume = rated.reduce((s, l) => s + l.volume, 0)
+  return {
+    blendedRate:
+      ratedVolume > 0
+        ? rated.reduce((s, l) => s + l.rate!.medicareRate * l.volume, 0) / ratedVolume
+        : 0,
+    ratedVolume,
+    unratedVolume: unrated.reduce((s, l) => s + l.volume, 0),
+    unratedGroups: unrated.filter((l) => l.volume > 0).map((l) => l.group),
+  }
+}
+
+export function medicarePricedCaseInputs(
+  split: MedicareVolumeSplit,
+  facilityReimbursementPerCase: number,
+): { affectedCases: number; caseReimbursement: number | undefined } {
+  return {
+    affectedCases: split.ratedVolume,
+    caseReimbursement:
+      split.ratedVolume > 0 ? facilityReimbursementPerCase : undefined,
+  }
+}
+
+export function unratedCasesLabel(unratedVolume: number): string | null {
+  if (!(unratedVolume > 0)) return null
+  const n = Math.round(unratedVolume)
+  return `${n.toLocaleString("en-US")} ${n === 1 ? "case has" : "cases have"} no rate`
 }
 
 export function effectiveReimbursementPerCase(

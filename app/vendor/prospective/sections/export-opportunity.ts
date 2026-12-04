@@ -219,20 +219,20 @@ export function buildOpportunityCsv(
     columns: [
       { key: "group", label: "Group" },
       { key: "label", label: "Dimension" },
-      { key: "weight", label: "Weight" },
+      { key: "weight", label: "Share of score %" },
       { key: "scoreVal", label: "Score" },
     ],
     rows: [
       ...score.financial.map((d) => ({
         group: "Financial",
         label: d.label,
-        weight: d.weight,
+        weight: Math.round(d.sharePct),
         scoreVal: Math.round(d.score),
       })),
       ...score.strategic.map((d) => ({
         group: "Strategic",
         label: d.label,
-        weight: d.weight,
+        weight: Math.round(d.sharePct),
         scoreVal: Math.round(d.score),
       })),
     ],

@@ -66,6 +66,7 @@ import {
 } from "@/lib/prospective-analysis/opportunity-explain"
 import {
   computeVendorOpportunityScore,
+  dimensionShareLabel,
   OPPORTUNITY_SCORE_CAPTION,
   type ScoreDimension,
 } from "@/lib/prospective-analysis/vendor-opportunity-score"
@@ -1007,7 +1008,7 @@ function DimensionColumn({
             <div className="flex items-center justify-between text-sm">
               <span>{d.label}</span>
               <span className="text-xs text-muted-foreground">
-                weight {d.weight}
+                {dimensionShareLabel(d.sharePct)}
               </span>
             </div>
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">

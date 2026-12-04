@@ -20,6 +20,7 @@ import { formatCurrency, formatDate, formatCalendarDate } from "@/lib/formatting
 import { StatusBadge, RecommendationBadge, scoreColor } from "./shared"
 import { useVendorProposalDetail } from "@/hooks/use-prospective"
 import { savedOpportunityFitLabel } from "@/lib/prospective-analysis/opportunity-engine"
+import { savedOpportunityScoreLabel } from "@/lib/prospective-analysis/vendor-opportunity-score"
 import type {
   VendorProposal,
   ProposedPricingItem,
@@ -520,7 +521,7 @@ function OpportunityTab({
               ["Current revenue", formatCurrency(o.currentRevenue)],
               ["Target revenue", formatCurrency(o.targetRevenue)],
               [
-                "Opportunity score (model estimate)",
+                savedOpportunityScoreLabel(o),
                 `${Math.round(o.opportunityScore)}/100`,
               ],
             ].map(([label, value]) => (

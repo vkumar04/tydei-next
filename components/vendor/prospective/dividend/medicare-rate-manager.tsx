@@ -37,6 +37,7 @@ import {
 import { formatCurrency } from "@/lib/formatting"
 import {
   listEffectiveMedicareRates,
+  NO_DEFAULT_MEDICARE_RATE_LABEL,
   type MedicareAscRate,
   type MedicareRateOverrideInput,
   type ResolvedMedicareRate,
@@ -144,6 +145,10 @@ const RateRow = memo(function RateRow({
         ) : r.source === "uploaded" ? (
           <Badge variant="secondary" className="text-[10px]">
             Uploaded
+          </Badge>
+        ) : r.source === "none" ? (
+          <Badge variant="outline" className="text-[10px]">
+            {NO_DEFAULT_MEDICARE_RATE_LABEL}
           </Badge>
         ) : (
           <Badge variant="outline" className="text-[10px]">

@@ -19,6 +19,7 @@ export interface ScoreDimension {
   key: string
   label: string
   weight: number
+  sharePct: number
   score: number
   weightedContribution: number
 }
@@ -34,6 +35,20 @@ export interface RecommendedOffer {
 }
 
 export const OPPORTUNITY_SCORE_CAPTION = "Model estimate"
+
+export const LEGACY_SAVED_SCORE_LABEL = "Saved score (earlier model)"
+
+export function savedOpportunityScoreLabel(saved: {
+  fitBand?: string | null
+}): string {
+  return saved.fitBand
+    ? `Opportunity score (${OPPORTUNITY_SCORE_CAPTION.toLowerCase()})`
+    : LEGACY_SAVED_SCORE_LABEL
+}
+
+export function dimensionShareLabel(sharePct: number): string {
+  return `${Math.round(sharePct)}% of score`
+}
 
 export interface VendorOpportunityScore {
   overall: number
@@ -139,10 +154,15 @@ export function computeVendorOpportunityScore(
         )
       : 0
 
+  const withShare = (d: ScoreDimension): ScoreDimension => ({
+    ...d,
+    sharePct: totalWeight > 0 ? (d.weight / totalWeight) * 100 : 0,
+  })
+
   return {
     overall,
-    financial,
-    strategic,
+    financial: financial.map(withShare),
+    strategic: strategic.map(withShare),
     fit: buildFitRead(input),
     recommendedOffer: buildRecommendedOffer(input),
   }
@@ -185,7 +205,14 @@ function dim(
   score: number,
 ): ScoreDimension {
   const s = clamp0100(score)
-  return { key, label, weight, score: s, weightedContribution: (weight * s) / 100 }
+  return {
+    key,
+    label,
+    weight,
+    sharePct: 0,
+    score: s,
+    weightedContribution: (weight * s) / 100,
+  }
 }
 
 function scale01(ratio: number): number {

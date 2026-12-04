@@ -1,3 +1,6 @@
+const NEAR_WINDOW_DAYS = 90
+const FAR_WINDOW_DAYS = 180
+
 export type VendorRenewalStage =
   | "expired"
   | "due_90"
@@ -30,8 +33,8 @@ export function vendorRenewalStage(c: {
   status: string
 }): VendorRenewalStage {
   if (c.daysUntilExpiry < 0 || c.status === "expired") return "expired"
-  if (c.daysUntilExpiry <= 90) return "due_90"
-  if (c.daysUntilExpiry <= 180) return "due_180"
+  if (c.daysUntilExpiry <= NEAR_WINDOW_DAYS) return "due_90"
+  if (c.daysUntilExpiry <= FAR_WINDOW_DAYS) return "due_180"
   return "beyond_180"
 }
 
@@ -52,6 +55,6 @@ export function countVendorRenewalStages(
 export function expiringWithin90Days(
   contracts: readonly { daysUntilExpiry: number }[],
 ): number {
-  return contracts.filter((c) => c.daysUntilExpiry >= 0 && c.daysUntilExpiry <= 90)
+  return contracts.filter((c) => c.daysUntilExpiry >= 0 && c.daysUntilExpiry <= NEAR_WINDOW_DAYS)
     .length
 }

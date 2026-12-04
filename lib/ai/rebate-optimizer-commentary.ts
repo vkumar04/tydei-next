@@ -40,13 +40,16 @@ export function sanitizeRebateInsights(
   const clean = (text: string) => dropUncomputedFigures(text, computed)
   return {
     ...response,
-    insights: response.insights.map((i) => ({
-      ...i,
-      title: clean(i.title) || REBATE_INSIGHT_FALLBACK_TITLE[i.actionType],
-      summary: clean(i.summary),
-      rationale: clean(i.rationale),
-      impactDollars: null,
-    })),
+    insights: response.insights
+      .map((i) => ({
+        ...i,
+        title: clean(i.title) || REBATE_INSIGHT_FALLBACK_TITLE[i.actionType],
+        summary: clean(i.summary),
+        rationale: clean(i.rationale),
+        impactDollars: null,
+      }))
+      .filter((i) => i.summary.length > 0 || i.rationale.length > 0)
+      .map((i, index) => ({ ...i, rank: index + 1 })),
     observations: response.observations
       ?.map(clean)
       .filter((o) => o.length > 0),

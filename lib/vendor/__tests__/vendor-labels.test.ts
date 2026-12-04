@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 import {
+  NO_PURCHASE_DATA_LABEL,
   VENDOR_CATEGORY_SHARE_LABEL,
+  vendorDashboardSalesStat,
   vendorDashboardSalesSublabel,
 } from "@/lib/vendor/market-share-labels"
 import { marketShareCategoryRows } from "@/lib/vendor/market-share-rows"
@@ -19,6 +21,32 @@ describe("vendor market share labels", () => {
     expect(text).toMatch(/^all sales, lifetime /)
     expect(text).toContain("23.5% share in your categories (all time)")
     expect(text).not.toMatch(/market share/)
+  })
+})
+
+describe("vendorDashboardSalesStat", () => {
+  it("shows all sales when the vendor has purchase rows", () => {
+    expect(
+      vendorDashboardSalesStat({
+        basis: "purchases",
+        salesTrailing12Mo: 900,
+        lifetime: 2_000,
+        categorySharePct: 12,
+      }),
+    ).toMatchObject({ label: "All Sales (Trailing 12 Mo)", value: 900 })
+  })
+
+  it("never presents contract value as sales when there are no purchase rows", () => {
+    const stat = vendorDashboardSalesStat({
+      basis: "contract_value",
+      salesTrailing12Mo: 5_000,
+      lifetime: 5_000,
+      categorySharePct: 0,
+    })
+    expect(stat.label).toBe("Contract Value")
+    expect(stat.label).not.toMatch(/sales/i)
+    expect(stat.value).toBe(5_000)
+    expect(stat.sublabel).toContain(NO_PURCHASE_DATA_LABEL)
   })
 })
 

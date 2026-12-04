@@ -57,6 +57,9 @@ import {
   effectiveReimbursementPerCase,
   DEFAULT_PERCENT_OF_MEDICARE,
   ILLUSTRATIVE_MEDICARE_RATES_LABEL,
+  medicarePricedCaseInputs,
+  splitMedicareVolume,
+  unratedCasesLabel,
   usesIllustrativeMedicareRates,
 } from "@/lib/financial-analysis/medicare-asc-rates"
 import {
@@ -238,17 +241,12 @@ export function DividendImpactSection({
       })),
     [effectiveSelectedPayors, resolveRate],
   )
-  const blendedMedicareRate = useMemo(() => {
-    const withRate = medicareBreakdown.filter(
-      (m) => m.rate && m.rate.medicareRate > 0,
-    )
-    const totVol = withRate.reduce((s, m) => s + m.volume, 0)
-    if (totVol <= 0) return 0
-    return (
-      withRate.reduce((s, m) => s + m.rate!.medicareRate * m.volume, 0) / totVol
-    )
-  }, [medicareBreakdown])
-  const medicareRate = medicareRateOverride ?? blendedMedicareRate
+  const medicareSplit = useMemo(
+    () => splitMedicareVolume(medicareBreakdown, medicareRateOverride),
+    [medicareBreakdown, medicareRateOverride],
+  )
+  const medicareRate = medicareSplit.blendedRate
+  const unratedCasesNote = unratedCasesLabel(medicareSplit.unratedVolume)
   const medicareRatesIllustrative = usesIllustrativeMedicareRates(
     medicareBreakdown.map((m) => m.rate),
     medicareRateOverride,
@@ -262,10 +260,11 @@ export function DividendImpactSection({
   const effectivePurchase = useMemo<PurchaseScenario>(
     () => ({
       ...purchase,
-      affectedCases: groupsSelected ? totalSelectedVolume : purchase.affectedCases,
-      caseReimbursement: groupsSelected ? facilityReimbursement : undefined,
+      ...(groupsSelected
+        ? medicarePricedCaseInputs(medicareSplit, facilityReimbursement)
+        : { affectedCases: purchase.affectedCases, caseReimbursement: undefined }),
     }),
-    [purchase, groupsSelected, totalSelectedVolume, facilityReimbursement],
+    [purchase, groupsSelected, medicareSplit, facilityReimbursement],
   )
 
   const impact = useMemo(
@@ -733,10 +732,11 @@ export function DividendImpactSection({
                 Affected cases / year
               </Label>
               <div className="flex h-9 items-center rounded-md border border-border bg-muted/40 px-3 text-sm tabular-nums">
-                {totalSelectedVolume.toLocaleString()}
+                {medicareSplit.ratedVolume.toLocaleString()}
               </div>
               <span className="text-[11px] text-muted-foreground">
                 Derived from the selected payor groups — edit quarters below.
+                {unratedCasesNote ? ` ${unratedCasesNote} and are left out.` : ""}
               </span>
             </div>
           ) : (
@@ -1046,6 +1046,20 @@ export function DividendImpactSection({
                 </span>
               </div>
             </div>
+            {unratedCasesNote ? (
+              <p
+                role="note"
+                data-testid="medicare-unrated-cases"
+                className="text-xs text-muted-foreground"
+              >
+                {unratedCasesNote} ({medicareSplit.unratedGroups.join(", ")}) and
+                are left out of the affected cases.
+                {medicareSplit.ratedVolume === 0
+                  ? " With no rated group selected, incremental cases use the facility's average revenue per case."
+                  : ""}{" "}
+                Enter a rate to include them.
+              </p>
+            ) : null}
             {selectedPayors.length > 1 ? (
               <div className="flex flex-col gap-1.5 rounded-md border border-border p-3">
                 <span className="text-[11px] font-medium text-muted-foreground">

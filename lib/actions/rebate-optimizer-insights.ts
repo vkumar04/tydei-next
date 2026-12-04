@@ -33,7 +33,8 @@ You will receive:
 Your job: produce 3-6 actionable recommendations ranked by ROI x confidence.
 Rules:
 - Every recommendation MUST cite at least one contractId from the input opportunities list.
-- Every dollar figure you state must be derivable from the input data — do not invent numbers. If uncertain, say so and drop confidence to "low".
+- Your output is commentary beside figures the page already computes. Do not compute, estimate or round any dollar amount, percentage, probability or rate. You may repeat a dollar figure only exactly as it appears in the input; otherwise describe the move in words. Sentences that introduce any other figure are removed before the user sees them. Set impactDollars to null.
+- If uncertain, say so and drop confidence to "low".
 - Prefer recommendations that combine portfolio signals (e.g., redirect spend from an over-performing contract to an under-performing one).
 - Keep the title under 80 characters. The summary is 1-2 sentences. The rationale is 3-6 sentences.
 - Choose actionType from: redirect_spend, accelerate_purchase, negotiate_tier, log_collection, review_compliance.

@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest"
 import {
   computeVendorOpportunityScore,
+  dimensionShareLabel,
+  LEGACY_SAVED_SCORE_LABEL,
   OPPORTUNITY_SCORE_CAPTION,
+  savedOpportunityScoreLabel,
   type VendorOpportunityScoreInput,
 } from "../vendor-opportunity-score"
 import {
@@ -86,6 +89,28 @@ describe("computeVendorOpportunityScore — structure", () => {
       expect(d.score).toBeGreaterThanOrEqual(0)
       expect(d.score).toBeLessThanOrEqual(100)
     }
+  })
+
+  it("reports each dimension's renormalized share of the score, summing to 100", () => {
+    const all = [...r.financial, ...r.strategic]
+    expect(all.reduce((s, d) => s + d.sharePct, 0)).toBeCloseTo(100, 6)
+    expect(r.financial[0]!.sharePct).toBeCloseTo((15 / 60) * 100, 6)
+    expect(dimensionShareLabel(r.financial[0]!.sharePct)).toBe("25% of score")
+    const partial = computeVendorOpportunityScore({
+      ...baseInput,
+      rebateCostPct: null,
+      competitiveDisplacementScore: null,
+      multiBuPenetrationScore: null,
+    })
+    expect(partial.financial[0]!.sharePct).toBeCloseTo((15 / 35) * 100, 6)
+  })
+
+  it("labels a legacy saved score, which used the old ten-dimension basis", () => {
+    expect(savedOpportunityScoreLabel({})).toBe(LEGACY_SAVED_SCORE_LABEL)
+    expect(LEGACY_SAVED_SCORE_LABEL).toBe("Saved score (earlier model)")
+    expect(savedOpportunityScoreLabel({ fitBand: "high" })).toBe(
+      "Opportunity score (model estimate)",
+    )
   })
 
   it("is captioned as a model estimate", () => {
