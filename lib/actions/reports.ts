@@ -282,6 +282,7 @@ export async function getPriceDiscrepancies(_facilityId?: string) {
       orderBy: [
         { variancePercent: { sort: "desc", nulls: "last" } },
         { extendedPrice: { sort: "desc", nulls: "last" } },
+        { id: "asc" },
       ],
       take: PRICE_DISCREPANCY_ROW_CAP,
     }),

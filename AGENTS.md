@@ -857,14 +857,29 @@ never the test.
       `reportEarnedWindow`) read rebates of `reportContractWhere(facilityId)`
       (`lib/reports/report-contract-scope.ts`): contracts the facility owns
       (`contract.facilityId`), engine-eligible status, and a report contract
-      type. A contract the facility only joins through `contractFacilities`
-      is reported by its owner, a draft contract's rebates are on no report,
-      and `rebate.facilityId` is never the filter. So for one range, By
-      Rebate Type's earned and collected equal the sum of the per-type tabs,
-      and the Overview's rebate total equals their earned
-      (`report-rebate-scope-parity.integration.test.ts`). The vendor By
-      Rebate Type tab (`lib/actions/vendor-reports/by-rebate-type.ts`) is
-      still lifetime and is not on this basis yet.
+      type (`REPORT_CONTRACT_TYPES`; `pricing_only` contracts are on no
+      report). A contract the facility only joins through
+      `contractFacilities` is reported by its owner, a draft contract's
+      rebates are on no report, and `rebate.facilityId` is never the
+      filter. The Overview's contract count, contract value and lifecycle
+      pie read the same contracts, so the pie sums to the count and every
+      rebate in the total comes from a counted contract. Every surface
+      clamps the range with `reportEarnedWindow`, the Overview included
+      (its rebate filter and its reference date), so a range that ends in
+      the future counts nothing past today. So for one range, By Rebate
+      Type's earned and collected equal the sum of the per-type tabs, and
+      the Overview's rebate total equals their earned
+      (`report-rebate-scope-parity.integration.test.ts`, with a shared
+      contract, a draft contract and a future-ending range). Two surfaces
+      outside Reports use a wider scope on purpose and do not match it:
+      the dashboard's rebate KPIs (`lib/dashboard/kpi-summary.ts`: owned or
+      participant contracts, `contractsOwnedByFacility`, and
+      `rebate.facilityId` equal to the session facility) and the
+      dashboard's contract lifecycle (`lib/actions/dashboard/lifecycle.ts`:
+      every owned or participant contract, any status, so drafts and
+      pending contracts appear there and not on the Reports Overview). The
+      vendor By Rebate Type tab (`lib/actions/vendor-reports/by-rebate-type.ts`)
+      is still lifetime and is not on this basis yet.
 - **Engine accrual rows are locked.** A `Rebate` row whose `notes` starts with
   one of `AUTO_ACCRUAL_PREFIXES` belongs to the accrual engine: test with
   `isEngineAccrualNotes`, refuse delete and earned-amount edits, and keep the

@@ -96,6 +96,15 @@ describe("getPriceDiscrepancySummary — full-scope totals", () => {
     expect(findManyMock.mock.calls[1][0].take).toBe(summary.heldRowCap)
   })
 
+  it("breaks ties by id so the priced cut is deterministic", async () => {
+    await getPriceDiscrepancies("current")
+    const [priced, held] = findManyMock.mock.calls.map(
+      ([a]) => a as unknown as { orderBy: unknown[] },
+    )
+    expect(priced.orderBy.at(-1)).toEqual({ id: "asc" })
+    expect(held.orderBy.at(-1)).toEqual({ id: "asc" })
+  })
+
   it("splits the total into priced and held-for-review counts", async () => {
     countMock.mockImplementation(async (args: { where: Where & { savingsAmount?: unknown } }) =>
       "OR" in args.where && args.where.savingsAmount === null ? 1416 : 43992,

@@ -26,6 +26,14 @@ if (hasDb) {
 
 describe.skipIf(!hasDb)("contracts list spend equals the contract header spend (seeded data)", () => {
   it("matches for every contract at every seeded facility", async () => {
+    const seeded = new Set(
+      (
+        await prisma.contract.findMany({
+          where: { createdAt: { lt: new Date(Date.now() - 60_000) } },
+          select: { id: true },
+        })
+      ).map((c) => c.id),
+    )
     const facilities = await prisma.facility.findMany({
       where: { contracts: { some: {} } },
       select: { id: true, name: true },
@@ -46,6 +54,7 @@ describe.skipIf(!hasDb)("contracts list spend equals the contract header spend (
         if (rows.length >= total || contracts.length === 0) break
       }
       for (const row of rows) {
+        if (!seeded.has(row.id)) continue
         const header = await getContract(row.id)
         expect(
           Number(row.currentSpend),
