@@ -10,7 +10,7 @@ export interface FacilityInsightSnapshot {
   impactToEbitda: number
   impactToMarginPoints: number
   impactToDistributableCashFlow: number
-  opportunityScoreOverall: number
+  opportunityScoreOverall: number | null
   opportunityComponents: { label: string; weight: number; score: number }[]
   evScenarios: {
     scenario: string
@@ -25,8 +25,6 @@ export interface FacilityInsightSnapshot {
     savingsOpportunity: number
   }[]
   topVendors: { vendor: string; spend: number; share: number }[]
-  managedCareLowPct: number
-  managedCareHighPct: number
 }
 
 export const facilityAnalysisInsightsSchema = z.object({
@@ -36,22 +34,13 @@ export const facilityAnalysisInsightsSchema = z.object({
   opportunityScoreRead: z
     .string()
     .describe(
-      "A short read on what is driving the Contract Opportunity Score and where the weak dimensions are.",
+      "A short read on what is driving the modeled Opportunity Score and where the weak dimensions are.",
     ),
   conversionTargets: z.object({
     narrative: z.string(),
     recommendations: z
       .array(z.string())
       .describe("3-5 concrete conversion recommendations."),
-  }),
-  managedCare: z.object({
-    narrative: z.string(),
-    recommendedReimbursementLowPct: z
-      .number()
-      .describe("Lower bound, % of Medicare equivalent (e.g. 118)."),
-    recommendedReimbursementHighPct: z
-      .number()
-      .describe("Upper bound, % of Medicare equivalent (e.g. 132)."),
   }),
   enterpriseValueNarrative: z
     .string()

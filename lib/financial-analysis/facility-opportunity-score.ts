@@ -1,19 +1,23 @@
 import { clamp01, clamp0100 } from "@/lib/math/clamp"
 import type { FacilityProspectiveModel } from "./prospective-impact-model"
 
+export const OPPORTUNITY_TARGET_EBITDA_IMPACT_PCT = 0.08
+export const OPPORTUNITY_TARGET_MARGIN_POINTS = 2.0
+
 export interface FacilityOpportunityScoreInput {
   model: FacilityProspectiveModel
   targetEbitdaImpactPct?: number
   targetMarginPoints?: number
-  vendorConcentrationPct: number
-  cashFlowTimingScore: number
-  growthAlignmentScore: number
-  technologyEnablementScore: number
+  vendorConcentrationPct?: number | null
+  cashFlowTimingScore?: number | null
+  growthAlignmentScore?: number | null
+  technologyEnablementScore?: number | null
 }
 
 export interface OpportunityScoreComponent {
   key: string
   label: string
+  target: string | null
   weight: number
   score: number
   weightedContribution: number
@@ -21,15 +25,12 @@ export interface OpportunityScoreComponent {
 
 export interface FacilityOpportunityScore {
   overall: number
-  topPercentile: number
-  headline: string
   components: OpportunityScoreComponent[]
 }
 
 const WEIGHTS = {
   ebitdaImpact: 30,
   marginImpact: 20,
-  dcfImpact: 15,
   cashFlowTiming: 10,
   vendorConcentration: 10,
   growthAlignment: 10,
@@ -40,8 +41,9 @@ export function computeFacilityOpportunityScore(
   input: FacilityOpportunityScoreInput,
 ): FacilityOpportunityScore {
   const { model } = input
-  const targetEbitda = input.targetEbitdaImpactPct ?? 0.08
-  const targetMargin = input.targetMarginPoints ?? 2.0
+  const targetEbitda =
+    input.targetEbitdaImpactPct ?? OPPORTUNITY_TARGET_EBITDA_IMPACT_PCT
+  const targetMargin = input.targetMarginPoints ?? OPPORTUNITY_TARGET_MARGIN_POINTS
 
   const ebitda = model.current.ebitda
   const ebitdaImpactRatio =
@@ -50,66 +52,87 @@ export function computeFacilityOpportunityScore(
 
   const marginScore = scale01(model.impact.impactToMarginPoints / targetMargin)
 
-  const dcfPerYear = model.current.distributableCashFlowPerYear
-  const dcfRatio =
-    dcfPerYear > 0
-      ? model.impact.impactToDistributableCashFlow / dcfPerYear
-      : 0
-  const dcfScore = scale01(dcfRatio / targetEbitda)
-
-  const concentrationScore = scale01(1 - clamp01(input.vendorConcentrationPct))
-
-  const components: OpportunityScoreComponent[] = [
-    mk("ebitdaImpact", "EBITDA Impact", WEIGHTS.ebitdaImpact, ebitdaScore),
-    mk("marginImpact", "Margin Impact", WEIGHTS.marginImpact, marginScore),
-    mk("dcfImpact", "DCF Impact", WEIGHTS.dcfImpact, dcfScore),
-    mk(
-      "cashFlowTiming",
-      "Cash Flow Timing",
-      WEIGHTS.cashFlowTiming,
-      clamp0100(input.cashFlowTimingScore),
-    ),
-    mk(
-      "vendorConcentration",
-      "Vendor Concentration Risk",
-      WEIGHTS.vendorConcentration,
-      concentrationScore,
-    ),
-    mk(
-      "growthAlignment",
-      "Growth Alignment",
-      WEIGHTS.growthAlignment,
-      clamp0100(input.growthAlignmentScore),
-    ),
-    mk(
-      "technologyEnablement",
-      "Technology Enablement",
-      WEIGHTS.technologyEnablement,
-      clamp0100(input.technologyEnablementScore),
-    ),
+  const raw: RawComponent[] = [
+    {
+      key: "ebitdaImpact",
+      label: "EBITDA Impact",
+      target: `+${Math.round(targetEbitda * 1000) / 10}% of EBITDA`,
+      weight: WEIGHTS.ebitdaImpact,
+      score: ebitdaScore,
+    },
+    {
+      key: "marginImpact",
+      label: "Margin Impact",
+      target: `+${targetMargin.toFixed(1)} margin pts`,
+      weight: WEIGHTS.marginImpact,
+      score: marginScore,
+    },
   ]
+  if (input.cashFlowTimingScore != null) {
+    raw.push({
+      key: "cashFlowTiming",
+      label: "Cash Flow Timing",
+      target: null,
+      weight: WEIGHTS.cashFlowTiming,
+      score: input.cashFlowTimingScore,
+    })
+  }
+  if (input.vendorConcentrationPct != null) {
+    raw.push({
+      key: "vendorConcentration",
+      label: "Vendor Concentration Risk",
+      target: null,
+      weight: WEIGHTS.vendorConcentration,
+      score: scale01(1 - clamp01(input.vendorConcentrationPct)),
+    })
+  }
+  if (input.growthAlignmentScore != null) {
+    raw.push({
+      key: "growthAlignment",
+      label: "Growth Alignment",
+      target: null,
+      weight: WEIGHTS.growthAlignment,
+      score: input.growthAlignmentScore,
+    })
+  }
+  if (input.technologyEnablementScore != null) {
+    raw.push({
+      key: "technologyEnablement",
+      label: "Technology Enablement",
+      target: null,
+      weight: WEIGHTS.technologyEnablement,
+      score: input.technologyEnablementScore,
+    })
+  }
 
+  const totalWeight = raw.reduce((s, c) => s + c.weight, 0)
+  const components = raw.map((c) => mk(c, totalWeight))
   const overall = Math.round(
     components.reduce((s, c) => s + c.weightedContribution, 0),
   )
-  const topPercentile = Math.min(99, Math.max(1, Math.round((100 - overall) * 0.92)))
 
-  return {
-    overall,
-    topPercentile,
-    headline: `This proposal scores ${overall}/100 and ranks in the top ${topPercentile}% of historical orthopedic contracts analyzed.`,
-    components,
-  }
+  return { overall, components }
 }
 
-function mk(
-  key: string,
-  label: string,
-  weight: number,
-  score: number,
-): OpportunityScoreComponent {
-  const s = clamp0100(score)
-  return { key, label, weight, score: s, weightedContribution: (weight * s) / 100 }
+interface RawComponent {
+  key: string
+  label: string
+  target: string | null
+  weight: number
+  score: number
+}
+
+function mk(c: RawComponent, totalWeight: number): OpportunityScoreComponent {
+  const s = clamp0100(c.score)
+  const share = totalWeight > 0 ? c.weight / totalWeight : 0
+  return {
+    key: c.key,
+    label: c.label,
+    target: c.target,
+    weight: share * 100,
+    score: s,
+    weightedContribution: share * s,
+  }
 }
 
 function scale01(ratio: number): number {
