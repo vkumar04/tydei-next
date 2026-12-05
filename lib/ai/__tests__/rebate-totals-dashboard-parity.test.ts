@@ -102,7 +102,9 @@ beforeEach(() => {
   state.rebates = rows()
 })
 
-async function totals(): Promise<FacilityAiRebateTotals> {
+type BothWindows = FacilityAiRebateTotals & Required<Pick<FacilityAiRebateTotals, "yearToDate" | "lifetime">>
+
+async function windowed(window: "ytd" | "lifetime" | null): Promise<FacilityAiRebateTotals> {
   const tools = buildFacilityChatTools({ facilityId: "fac-1", userId: "u1" })
   const exec = (tools.getRebateTotals as unknown as {
     execute: (a: Record<string, unknown>, o: Record<string, unknown>) => Promise<FacilityAiRebateTotals>
@@ -110,10 +112,16 @@ async function totals(): Promise<FacilityAiRebateTotals> {
   vi.useFakeTimers({ toFake: ["Date"] })
   vi.setSystemTime(REF)
   try {
-    return await exec({}, { toolCallId: "t", messages: [] })
+    return await exec({ window }, { toolCallId: "t", messages: [] })
   } finally {
     vi.useRealTimers()
   }
+}
+
+async function totals(): Promise<BothWindows> {
+  const r = await windowed(null)
+  if (!r.yearToDate || !r.lifetime) throw new Error("expected both windows")
+  return { ...r, yearToDate: r.yearToDate, lifetime: r.lifetime }
 }
 
 describe("getRebateTotals equals the dashboard KPI", () => {
@@ -164,14 +172,32 @@ describe("getRebateTotals equals the dashboard KPI", () => {
       contractName: "Smith & Nephew Rebate Agreement",
       vendor: "SMITH & NEPHEW INC",
       earnedLifetime: 919_491.36,
-      outstanding: 919_491.36,
+      outstandingLifetime: 919_491.36,
     })
-    expect(ai.contracts[2]!.outstanding).toBeCloseTo(-9_438.37, 2)
+    expect(ai.contracts[2]!.outstandingLifetime).toBeCloseTo(-9_438.37, 2)
     const nameQuery = vi.mocked(prisma.contract.findMany).mock.calls.find(
       (c) => (c[0] as { select?: { name?: boolean } } | undefined)?.select?.name,
     )![0] as { where: { AND: unknown[] } }
     expect(nameQuery.where.AND[0]).toEqual({
       OR: [{ facilityId: "fac-1" }, { contractFacilities: { some: { facilityId: "fac-1" } } }],
     })
+  })
+
+  it("returns only the window asked for, with the same figures", async () => {
+    const both = await totals()
+    const ytd = await windowed("ytd")
+    const lifetime = await windowed("lifetime")
+    expect(ytd.window).toBe("ytd")
+    expect(ytd.lifetime).toBeUndefined()
+    expect(ytd.yearToDate).toEqual(both.yearToDate)
+    expect(lifetime.window).toBe("lifetime")
+    expect(lifetime.yearToDate).toBeUndefined()
+    expect(lifetime.lifetime).toEqual(both.lifetime)
+    expect(both.window).toBe("both")
+    expect(lifetime.contracts.map((c) => c.contractId)).toEqual(["c-usage", "c-tie-in", "c-arthrex"].sort(
+      (a, b) =>
+        both.contracts.find((c) => c.contractId === b)!.earnedLifetime -
+        both.contracts.find((c) => c.contractId === a)!.earnedLifetime,
+    ))
   })
 })
