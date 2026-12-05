@@ -72,6 +72,7 @@ describe("getAdminRecentActivity", () => {
         vendor: { name: "Stryker" },
         facility: { name: "Lighthouse Surgical Center" },
         createdBy: { role: "facility" },
+        approvedFromPending: [],
       },
     ])
     const [entry] = await getAdminRecentActivity()
@@ -79,6 +80,25 @@ describe("getAdminRecentActivity", () => {
     expect(entry.description).toBe(
       "Contract created: Spine Pricing, Lighthouse Surgical Center with Stryker (added by facility)",
     )
+  })
+
+  it("names an approved vendor submission as such, never as added by the facility", async () => {
+    contractFindMany.mockResolvedValue([
+      {
+        id: "c2",
+        name: "Arthrex Pricing",
+        createdAt: new Date("2026-11-29T00:00:00Z"),
+        vendor: { name: "Arthrex" },
+        facility: { name: "Lighthouse Surgical Center" },
+        createdBy: null,
+        approvedFromPending: [{ id: "p1" }],
+      },
+    ])
+    const [entry] = await getAdminRecentActivity()
+    expect(entry.description).toBe(
+      "Contract created: Arthrex Pricing, Lighthouse Surgical Center with Arthrex (approved vendor submission)",
+    )
+    expect(contractFindMany.mock.calls[0][0].select.approvedFromPending).toBeDefined()
   })
 
   it("includes facility and vendor creation, newest first", async () => {

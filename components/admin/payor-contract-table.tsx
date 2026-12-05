@@ -104,7 +104,6 @@ const formatCurrency = (value: number) =>
     minimumFractionDigits: 0,
   }).format(value)
 
-
 export const PAYOR_CONTRACT_PAGE_SIZE = 20
 
 export const COMMON_PAYOR_NAMES = [

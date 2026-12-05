@@ -79,16 +79,19 @@ function contractActivityDescription(c: {
   vendor: { name: string }
   facility: { name: string } | null
   createdBy: { role: string } | null
+  approvedFromPending: { id: string }[]
 }): string {
   const parties = c.facility
     ? `${c.facility.name} with ${c.vendor.name}`
     : `with ${c.vendor.name}`
   const origin =
-    c.createdBy?.role === "vendor"
-      ? " (vendor submission)"
+    c.approvedFromPending.length > 0
+      ? " (approved vendor submission)"
       : c.createdBy?.role === "facility"
         ? " (added by facility)"
-        : ""
+        : c.createdBy?.role === "admin"
+          ? " (added by admin)"
+          : ""
   return `Contract created: ${c.name}, ${parties}${origin}`
 }
 
@@ -122,6 +125,7 @@ export async function getAdminRecentActivity(requested = 10): Promise<ActivityEn
           vendor: { select: { name: true } },
           facility: { select: { name: true } },
           createdBy: { select: { role: true } },
+          approvedFromPending: { select: { id: true }, take: 1 },
         },
       }),
       prisma.facility.findMany({

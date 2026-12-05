@@ -34,6 +34,10 @@ const DATE_ONLY_FIELDS = [
   "maxPODate",
 ]
 
+const ROW_DATE_ALIASES: ReadonlyArray<{ file: RegExp; field: string }> = [
+  { file: /components\/facility\/case-costing\/case-list-columns\.tsx$/, field: "date" },
+]
+
 const FIELD = `(?:${DATE_ONLY_FIELDS.join("|")})`
 const LOCAL_FORMATTERS: readonly RegExp[] = [
   new RegExp(`\\bformatDate\\([^)]*\\b${FIELD}\\b`),
@@ -49,13 +53,21 @@ function importsSharedLocalFormatter(text: string): boolean {
   )
 }
 
+function aliasFormatters(rel: string): RegExp[] {
+  return ROW_DATE_ALIASES.filter((a) => a.file.test(rel)).map(
+    (a) => new RegExp(`\\bformatDate\\(\\s*row\\.original\\.${a.field}\\b`),
+  )
+}
+
 export function localFormatOfDateOnlyField(
   text: string,
+  rel = "",
 ): Array<{ line: number; text: string }> {
   if (!importsSharedLocalFormatter(text)) return []
+  const patterns = [...LOCAL_FORMATTERS, ...aliasFormatters(rel)]
   const hits: Array<{ line: number; text: string }> = []
   text.split("\n").forEach((raw, i) => {
-    if (LOCAL_FORMATTERS.some((re) => re.test(raw))) {
+    if (patterns.some((re) => re.test(raw))) {
       hits.push({ line: i + 1, text: raw.trim() })
     }
   })
@@ -94,6 +106,23 @@ describe("date-only columns are formatted in UTC", () => {
     expect(
       localFormatOfDateOnlyField(`new Date(r.periodEnd).toLocaleDateString("en-US")`),
     ).toHaveLength(1)
+    expect(
+      localFormatOfDateOnlyField(
+        `${shared}formatDate(row.original.dateOfSurgery)`,
+      ),
+    ).toHaveLength(1)
+    expect(
+      localFormatOfDateOnlyField(
+        `${shared}cell: ({ row }) => formatDate(row.original.date),`,
+        "components/facility/case-costing/case-list-columns.tsx",
+      ),
+    ).toHaveLength(1)
+    expect(
+      localFormatOfDateOnlyField(
+        `${shared}cell: ({ row }) => formatDate(row.original.date),`,
+        "components/admin/invoice-table.tsx",
+      ),
+    ).toEqual([])
   })
 
   it("passes UTC formatting, timestamps and local helpers", () => {
@@ -116,7 +145,7 @@ describe("date-only columns are formatted in UTC", () => {
     const offenders: string[] = []
     for (const rel of candidateFiles()) {
       const text = readFileSync(path.join(REPO_ROOT, rel), "utf8")
-      for (const hit of localFormatOfDateOnlyField(text)) {
+      for (const hit of localFormatOfDateOnlyField(text, rel)) {
         offenders.push(`${rel}:${hit.line}  ${hit.text}`)
       }
     }
