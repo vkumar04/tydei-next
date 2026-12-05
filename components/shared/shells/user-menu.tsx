@@ -42,7 +42,6 @@ export function UserMenu({ user, portal, canViewSettings = false }: UserMenuProp
   async function handleSignOut() {
     await queryClient.cancelQueries()
     await authClient.signOut()
-    queryClient.clear()
     window.location.replace("/login")
   }
 

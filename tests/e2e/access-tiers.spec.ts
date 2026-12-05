@@ -144,6 +144,7 @@ test.describe("read-only vendor user: mutating controls are disabled or absent",
 
   test("deal scorer analyze", async ({ page }) => {
     await page.goto("/vendor/prospective")
+    await page.getByRole("tab", { name: /proposals/i }).click()
     const analyze = page.getByRole("button", { name: /analyze deal/i }).first()
     await expect(analyze).toBeAttached({ timeout: 30_000 })
     await expectNoUsableControl(page, /analyze deal/i)
@@ -158,7 +159,9 @@ test.describe("read-only vendor user: mutating controls are disabled or absent",
 
   test("contract DCF link", async ({ page }) => {
     await page.goto("/vendor/contracts")
-    const link = page.locator('a[href^="/vendor/contracts/"]').filter({ hasNotText: /new/i }).first()
+    const link = page
+      .locator('tbody a[href^="/vendor/contracts/"]:not([href*="/pending"]):not([href$="/new"])')
+      .first()
     const hasContract = await link.isVisible({ timeout: 30_000 }).catch(() => false)
     test.skip(!hasContract, "this vendor user sees no contract (restricted to divisions with no contracts)")
     await link.click()
