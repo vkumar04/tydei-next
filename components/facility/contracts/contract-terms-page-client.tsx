@@ -1,6 +1,8 @@
 "use client"
 
 import { missingCategoryScopeTerms } from "@/lib/contracts/term-scope-check"
+import { seedTermDates, termsSaveProblem } from "@/lib/contracts/terms-page-save"
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState, useCallback, useMemo } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
@@ -127,17 +129,24 @@ export function ContractTermsPageClient({ contractId }: ContractTermsPageClientP
   }
 
   const handleSave = async () => {
-    const missingScope = missingCategoryScopeTerms(editTerms)
+    const termsToSave = seedTermDates(editTerms, contract)
+    const missingScope = missingCategoryScopeTerms(termsToSave)
     if (missingScope.length > 0) {
       toast.error(
         `Choose a category for ${missingScope.map((n) => `"${n}"`).join(", ")}, or set the Product Scope to All Products, before saving.`,
       )
       return
     }
+    const problem = termsSaveProblem(termsToSave, contractId)
+    if (problem) {
+      toast.error(`${problem}. Nothing was saved.`)
+      return
+    }
+    setEditTerms(termsToSave)
     setSaving(true)
     try {
       const existingIds = new Set((terms ?? []).map((t) => t.id))
-      const editIds = new Set(editTerms.filter((t) => t.id).map((t) => t.id!))
+      const editIds = new Set(termsToSave.filter((t) => t.id).map((t) => t.id!))
 
       for (const term of terms ?? []) {
         if (!editIds.has(term.id)) {
@@ -145,7 +154,7 @@ export function ContractTermsPageClient({ contractId }: ContractTermsPageClientP
         }
       }
 
-      for (const term of editTerms) {
+      for (const term of termsToSave) {
         if (term.id && existingIds.has(term.id)) {
           const { id, tiers, ...rest } = term
           await updateContractTerm(id!, rest)
@@ -163,7 +172,10 @@ export function ContractTermsPageClient({ contractId }: ContractTermsPageClientP
       toast.success("Terms saved successfully")
       setEditing(false)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to save terms")
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.contractTerms.list(contractId),
+      })
+      toast.error(clientErrorMessage(error, "Failed to save terms. Reload to see what was saved."))
     } finally {
       setSaving(false)
     }
