@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
   buildThresholdOpportunity,
+  isPercentThreshold,
   THRESHOLD_PROJECTION_LABEL,
   type ThresholdOpenWindow,
 } from "@/lib/rebate-optimizer/threshold-opportunities"
@@ -209,5 +210,25 @@ describe("threshold payout has one implementation", () => {
     expect(action).toContain("loadContractThresholdOpportunities")
     expect(loader).toContain("loadTermOpenWindowSpend")
     for (const file of [action, loader]) expect(file).not.toMatch(/function\s+\w*[Pp]ayout\w*\s*\(/)
+  })
+})
+
+describe("threshold display guard", () => {
+  it("shows a threshold as a percent only when it is one", () => {
+    expect(isPercentThreshold(0)).toBe(true)
+    expect(isPercentThreshold(85)).toBe(true)
+    expect(isPercentThreshold(100)).toBe(true)
+    expect(isPercentThreshold(500_000)).toBe(false)
+    expect(isPercentThreshold(-1)).toBe(false)
+    expect(isPercentThreshold(Number.NaN)).toBe(false)
+  })
+
+  it("the card never prints a non-percent threshold with a % sign", () => {
+    const card = readFileSync(
+      join(process.cwd(), "components/facility/rebate-optimizer/threshold-opportunities-card.tsx"),
+      "utf8",
+    )
+    expect(card).toContain("isPercentThreshold(row.nextTierThreshold)")
+    expect(card).toMatch(/nextTierThreshold != null && thresholdIsPercent &&/)
   })
 })

@@ -805,8 +805,11 @@ never the test.
       earned for a type. Their totals differ by
       design. On every surface a draft or pending contract's rebates count
       nowhere (`report-rebate-scope-per-surface.integration.test.ts`).
-      Reports open on the last 3 months (`REPORTS_DEFAULT_RANGE_MONTHS`);
-      the rebate PDF defaults to the current quarter.
+      Reports open on the last 3 months (`REPORTS_DEFAULT_RANGE_MONTHS`),
+      rolling: the same day three months back to today, as before Dec 1
+      and as the vendor portal does. The 1M/3M/6M/12M presets roll back
+      from today too (`reportMonthsRange`), so 12M is never YTD. The rebate
+      PDF defaults to the current calendar quarter.
 - **Engine accrual rows are locked.** A `Rebate` row whose `notes` starts with
   one of `AUTO_ACCRUAL_PREFIXES` belongs to the accrual engine: test with
   `isEngineAccrualNotes`, refuse delete and earned-amount edits, and keep the

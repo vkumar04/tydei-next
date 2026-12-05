@@ -20,8 +20,7 @@ interface CompetitorGap {
 export function MarketShareHero({ stats, categoryRows }: MarketShareHeroProps) {
   const leaderCount = categoryRows.filter((r) => r.sharePct >= 50).length
 
-  const priorDelta =
-    stats.priorSharePct !== null ? stats.overallSharePct - stats.priorSharePct : null
+  const priorDelta = stats.sharePctDeltaPp
   const changeLabel =
     priorDelta === null ? "—" : `${priorDelta > 0 ? "+" : ""}${priorDelta.toFixed(1)} pts`
   const changeSub =

@@ -21,6 +21,7 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Plus, Sparkles } from "lucide-react"
 import { formatCurrency } from "@/lib/formatting"
+import { nextTierRebateLabel } from "@/lib/rebate-optimizer/what-if"
 import type { RebateOpportunity } from "@/lib/actions/rebate-optimizer-engine"
 
 export const REBATE_TYPE_OPTIONS = [
@@ -212,7 +213,7 @@ export function ScenarioBuilder({
               Next tier at {formatCurrency(selected.nextTierThreshold)}
             </Badge>
             <Badge variant="outline">
-              {selected.nextRebateRate}% rebate
+              {nextTierRebateLabel(selected)}
             </Badge>
           </div>
         )}

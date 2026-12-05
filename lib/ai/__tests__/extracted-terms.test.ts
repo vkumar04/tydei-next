@@ -419,13 +419,15 @@ describe("equipment contribution schedules", () => {
 
 describe("never silently zeroing a rebate value", () => {
   it("reports the value it could not store as a percentage", () => {
-    expect(normalizeAIRebateValueChecked("percent_of_spend", 3)).toEqual({ value: 0.03, rejected: null })
-    expect(normalizeAIRebateValueChecked("percent_of_spend", 0.05)).toEqual({ value: 0.05, rejected: null })
+    expect(normalizeAIRebateValueChecked("percent_of_spend", 3)).toEqual({ value: 0.03, rejected: null, subOnePercent: null })
+    expect(normalizeAIRebateValueChecked("percent_of_spend", 1)).toEqual({ value: 0.01, rejected: null, subOnePercent: null })
+    expect(normalizeAIRebateValueChecked("percent_of_spend", 0.05)).toEqual({ value: 0.0005, rejected: null, subOnePercent: 0.05 })
     expect(normalizeAIRebateValueChecked("percent_of_spend", 164366.05)).toEqual({
       value: 0,
       rejected: 164366.05,
+      subOnePercent: null,
     })
-    expect(normalizeAIRebateValueChecked("fixed_rebate", 30000)).toEqual({ value: 30000, rejected: null })
+    expect(normalizeAIRebateValueChecked("fixed_rebate", 30000)).toEqual({ value: 30000, rejected: null, subOnePercent: null })
   })
 })
 

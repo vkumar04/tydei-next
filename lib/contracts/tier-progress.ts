@@ -2,9 +2,34 @@ import { resolveTierBy } from "@/lib/rebates/engine/shared/determine-tier"
 import {
   calculateCumulative,
   calculateMarginal,
+  toEngineRebateUnits,
   type TierLike,
   type RebateMethodName,
 } from "@/lib/rebates/calculate"
+import type { RebateType } from "@/lib/generated/prisma/client"
+
+export interface StoredTierForProgress {
+  tierNumber: number
+  tierName?: string | null
+  spendMin: number | string | { toString(): string }
+  spendMax?: number | string | { toString(): string } | null
+  rebateType: RebateType
+  rebateValue: number | string | { toString(): string }
+}
+
+export function tierProgressEngineTiers(tiers: StoredTierForProgress[]): TierLike[] {
+  return tiers.map((t) => {
+    const units = toEngineRebateUnits(t.rebateValue, t.rebateType)
+    return {
+      tierNumber: t.tierNumber,
+      tierName: t.tierName ?? null,
+      spendMin: Number(t.spendMin),
+      spendMax: t.spendMax ? Number(t.spendMax) : null,
+      rebateValue: units.rebateValue,
+      fixedRebateAmount: units.fixedRebateAmount,
+    }
+  })
+}
 
 export interface TierProgressTierInfo {
   tierNumber: number

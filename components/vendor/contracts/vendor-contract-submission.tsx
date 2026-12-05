@@ -18,6 +18,7 @@ import type { ContractPricingItem } from "@/lib/actions/pricing-files"
 import type { ExtractedContractData } from "@/lib/ai/schemas"
 import {
   normalizeAIRebateValueChecked,
+  subOnePercentRebateMessage,
   rejectedRebateValueMessage,
 } from "@/lib/contracts/rebate-value-normalize"
 import {
@@ -524,6 +525,9 @@ export function VendorContractSubmission({
               const checked = normalizeAIRebateValueChecked(tierType, tier.rebateValue)
               if (checked.rejected !== null) {
                 notes.push(rejectedRebateValueMessage(t.termName, tier.tierNumber, checked.rejected))
+              }
+              if (checked.subOnePercent !== null) {
+                notes.push(subOnePercentRebateMessage(t.termName, tier.tierNumber, checked.subOnePercent))
               }
               return {
               tierNumber: tier.tierNumber,

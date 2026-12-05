@@ -34,6 +34,8 @@ import type {
 } from "@/lib/validators/contract-terms"
 import {
   normalizeAIRebateValueChecked,
+  aiTierRebateTypeForTerm,
+  subOnePercentRebateMessage,
   rejectedRebateValueMessage,
   toDisplayRebateValue,
 } from "@/lib/contracts/rebate-value-normalize"
@@ -502,31 +504,20 @@ export function NewContractClient({
           const sortedTiers = [...(t.tiers ?? [])].sort(
             (a, b) => (a.tierNumber ?? 0) - (b.tierNumber ?? 0),
           )
-          const PER_OCCURRENCE_TYPES = new Set([
-            "volume_rebate",
-            "rebate_per_use",
-            "capitated_pricing_rebate",
-          ])
-          const FLAT_PERIOD_TYPES = new Set([
-            "market_share",
-            "compliance_rebate",
-            "fixed_fee",
-            "payment_rebate",
-            "po_rebate",
-          ])
-          const tierRebateType: TierInput["rebateType"] =
-            PER_OCCURRENCE_TYPES.has(termType)
-              ? "per_procedure_rebate"
-              : FLAT_PERIOD_TYPES.has(termType)
-                ? "fixed_rebate"
-                : "percent_of_spend"
           const normalizedTiers = sortedTiers.map((tier, idx) => {
             const next = sortedTiers[idx + 1]
             const derivedSpendMax =
               next?.spendMin != null ? next.spendMin - 1 : undefined
+            const tierRebateType: TierInput["rebateType"] = aiTierRebateTypeForTerm(
+              termType,
+              tier.rebateType,
+            )
             const checked = normalizeAIRebateValueChecked(tierRebateType, tier.rebateValue)
             if (checked.rejected !== null) {
               notes.push(rejectedRebateValueMessage(t.termName, tier.tierNumber, checked.rejected))
+            }
+            if (checked.subOnePercent !== null) {
+              notes.push(subOnePercentRebateMessage(t.termName, tier.tierNumber, checked.subOnePercent))
             }
             return {
               tierNumber: tier.tierNumber,
@@ -536,15 +527,18 @@ export function NewContractClient({
               rebateValue: checked.value,
             }
           })
-          const displayRebates = normalizedTiers.map((tr) =>
-            toDisplayRebateValue(tr.rebateType, tr.rebateValue),
-          )
+          const displayRebates = normalizedTiers
+            .filter((tr) => tr.rebateType === "percent_of_spend")
+            .map((tr) => toDisplayRebateValue(tr.rebateType, tr.rebateValue))
           const minRebate = displayRebates.length > 0 ? Math.min(...displayRebates) : 0
           const maxRebate = displayRebates.length > 0 ? Math.max(...displayRebates) : 0
+          const termLabel = termType.replace(/_/g, " ")
           const smartName = t.termName || (
-            minRebate !== maxRebate
-              ? `${termType.replace(/_/g, " ")} (${minRebate}%-${maxRebate}%)`
-              : `${termType.replace(/_/g, " ")} (${maxRebate}%)`
+            displayRebates.length === 0
+              ? termLabel
+              : minRebate !== maxRebate
+                ? `${termLabel} (${minRebate}%-${maxRebate}%)`
+                : `${termLabel} (${maxRebate}%)`
           )
           return {
             termName: smartName,

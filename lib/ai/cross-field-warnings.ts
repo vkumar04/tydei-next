@@ -8,6 +8,7 @@ import {
 } from "@/lib/ai/extracted-terms"
 import {
   normalizeAIRebateValueChecked,
+  subOnePercentRebateMessage,
   rejectedRebateValueMessage,
 } from "@/lib/contracts/rebate-value-normalize"
 
@@ -153,6 +154,13 @@ export function findContractWarnings(
           path: ["terms"],
           severity: "warning",
           message: rejectedRebateValueMessage(term.termName, tier.tierNumber, checked.rejected),
+        })
+      }
+      if (checked.subOnePercent !== null) {
+        warnings.push({
+          path: ["terms"],
+          severity: "warning",
+          message: subOnePercentRebateMessage(term.termName, tier.tierNumber, checked.subOnePercent),
         })
       }
     }

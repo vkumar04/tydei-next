@@ -22,6 +22,7 @@ import { formatCalendarDate, formatCurrency } from "@/lib/formatting"
 import { TrendingUp, TrendingDown, ChevronDown } from "lucide-react"
 import type { MarketShareData } from "@/lib/actions/vendor-analytics"
 import { INDUSTRY_AVERAGE_SHARE_PCT } from "@/lib/vendor/market-share-labels"
+import { marketShareDeltaPp } from "@/lib/vendor/market-share-rows"
 
 interface MarketShareChartsProps {
   data: MarketShareData
@@ -41,10 +42,10 @@ export function MarketShareCharts({ data }: MarketShareChartsProps) {
   }))
 
   const overallShare = Math.round(data.overall.sharePct * 10) / 10
-  const deltaPp =
-    data.prior !== null
-      ? Math.round((data.overall.sharePct - data.prior.sharePct) * 10) / 10
-      : null
+  const deltaPp = marketShareDeltaPp(
+    data.overall.sharePct,
+    data.prior !== null ? data.prior.sharePct : null,
+  )
 
   const vsIndustry = overallShare - INDUSTRY_AVERAGE_SHARE_PCT
 

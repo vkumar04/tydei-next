@@ -17,7 +17,8 @@ export function reportMonthsRange(
   now: Date = new Date(),
 ): ReportDateRange {
   const span = Math.max(1, Math.floor(months))
-  const from = new Date(now.getFullYear(), now.getMonth() - (span - 1), 1)
+  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  from.setMonth(from.getMonth() - span)
   return { from: isoLocalDate(from), to: isoLocalDate(now) }
 }
 
@@ -29,7 +30,7 @@ export function reportCurrentQuarterRange(now: Date = new Date()): ReportDateRan
   const q = Math.floor(now.getMonth() / 3)
   const from = new Date(now.getFullYear(), q * 3, 1)
   const to = new Date(now.getFullYear(), q * 3 + 3, 0)
-  return { from: from.toISOString().split("T")[0], to: to.toISOString().split("T")[0] }
+  return { from: isoLocalDate(from), to: isoLocalDate(to) }
 }
 
 export function vendorsFromContracts(
