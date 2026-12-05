@@ -1,6 +1,7 @@
 "use server"
 
 import { ZodError } from "zod"
+import { unstable_rethrow } from "next/navigation"
 import { prisma } from "@/lib/db"
 import { invalidateContractAnalytics, invalidateFacilityAnalytics, invalidateVendorAnalytics } from "@/lib/actions/analytics/_cache"
 import { Prisma, type PendingContract } from "@/lib/generated/prisma/client"
@@ -11,7 +12,7 @@ import {
   primaryContractOwnershipWhereVendor,
 } from "@/lib/actions/contracts-vendor-auth"
 import { resolveSubmissionDivision } from "@/lib/divisions/submission-division"
-import { UserFacingError } from "@/lib/action-result"
+import { failAction, UserFacingError, type ActionResult } from "@/lib/action-result"
 import {
   assertTieInCapitalLinkForFacility,
   recheckTieInCapitalLinkInTransaction,
@@ -27,10 +28,14 @@ import {
 } from "@/lib/connections/operating-mode"
 import {
   createPendingContractSchema,
+  draftPendingContractSchema,
   updatePendingContractSchema,
   type CreatePendingContractInput,
+  type DraftPendingContractInput,
   type UpdatePendingContractInput,
 } from "@/lib/validators/pending-contracts"
+import { facilityVisiblePendingContractWhere } from "@/lib/contracts/pending-facility-visibility"
+import { pendingDraftSubmitProblem } from "@/lib/contracts/pending-draft-submit"
 import { serialize } from "@/lib/serialize"
 import { keyBelongsToTenant } from "@/lib/uploads/key-policy"
 import { recomputeMatchStatusesForVendor } from "@/lib/cog/recompute"
@@ -42,6 +47,7 @@ import {
 import { resolveCategoryIdsToNames } from "@/lib/contracts/resolve-category-names"
 import {
   assertNoPrivateCategoryIds,
+  CategoryNotAssignableError,
   categoryVisibleWhere,
   preferOwnCategories,
 } from "@/lib/categories/category-scope"
@@ -101,6 +107,54 @@ function assertReviewedVersion(
     typeof expectedSubmittedAt === "string" ? new Date(expectedSubmittedAt).getTime() : Number.NaN
   if (expected !== pending.submittedAt.getTime() || pending.status !== "submitted") {
     throw new StaleReviewError()
+  }
+}
+
+const DRAFT_RESUBMIT_MESSAGE =
+  "This submission is a draft. Use Submit for review so it is checked before it goes to the facility."
+
+const INCOMPLETE_TERMS_MESSAGE =
+  "Every rebate term needs a name and at least one tier. Only a draft can be saved with an incomplete term."
+
+const DRAFT_DIVISION_MESSAGE =
+  "Choose one of your own divisions for this contract, then save again."
+
+const DRAFT_CATEGORY_MESSAGE =
+  "A rebate term is scoped to a category your vendor cannot use. Choose a shared category and save again."
+
+const DRAFT_AUTO_ACTIVATION_FAILED_MESSAGE =
+  "The draft was submitted, but the contract could not be activated automatically. It is still listed as a pending submission."
+
+const DRAFT_NOT_FOUND_MESSAGE =
+  "This draft was not found, or it was already submitted. Reload the page."
+
+function pendingTermsIncomplete(
+  terms: readonly { termName: string; tiers: readonly unknown[] }[],
+): boolean {
+  return terms.some((t) => t.termName.trim() === "" || t.tiers.length === 0)
+}
+
+async function resolveDraftDivision(
+  vendorId: string,
+  divisionIds: string[] | undefined,
+  requested: string | null | undefined,
+): Promise<string | null> {
+  try {
+    return await resolveSubmissionDivision(vendorId, divisionIds, requested)
+  } catch (err) {
+    if (err instanceof Error && Object.getPrototypeOf(err) === Error.prototype) {
+      throw new UserFacingError(DRAFT_DIVISION_MESSAGE)
+    }
+    throw err
+  }
+}
+
+async function assertDraftCategoriesAssignable(terms: unknown): Promise<void> {
+  try {
+    await assertNoPrivateCategoryIds(prisma, pendingTermCategoryIds(terms))
+  } catch (err) {
+    if (err instanceof CategoryNotAssignableError) throw new UserFacingError(DRAFT_CATEGORY_MESSAGE)
+    throw err
   }
 }
 
@@ -571,7 +625,7 @@ function assertDocumentKeysOwned(
   for (const doc of docs ?? []) {
     if (carryOver?.has(doc.url)) continue
     if (!keyBelongsToTenant(doc.url, allowedTenantIds)) {
-      throw new Error(
+      throw new UserFacingError(
         `Attached document key "${doc.url.slice(0, 80)}" was not uploaded by this account — re-upload the file and attach it again.`,
       )
     }
@@ -724,24 +778,46 @@ export async function createPendingContract(input: CreatePendingContractInput) {
     throw err
   }
 
-  const resolvedMode = await resolveOperatingMode({
+  return finishPendingSubmission(contract, {
     vendorId: vendor.id,
-    facilityId: data.facilityId ?? null,
+    vendorName: vendor.name,
+    userId: user.id,
+    divisionIds,
+    facilityName: data.facilityName ?? null,
+    tag: "[createPendingContract]",
   })
-  if (canAutoActivate(resolvedMode, data.facilityId ?? null)) {
+}
+
+async function finishPendingSubmission(
+  contract: PendingContract,
+  ctx: {
+    vendorId: string
+    vendorName: string
+    userId: string
+    divisionIds: string[] | undefined
+    facilityName: string | null
+    tag: string
+  },
+) {
+  const facilityId = contract.facilityId ?? null
+  const resolvedMode = await resolveOperatingMode({
+    vendorId: ctx.vendorId,
+    facilityId,
+  })
+  if (canAutoActivate(resolvedMode, facilityId)) {
     let recomputeFailures: { step: string; reason: string }[]
     try {
-      recomputeFailures = (await materializePending(contract, data.facilityId ?? null, user.id))
+      recomputeFailures = (await materializePending(contract, facilityId, ctx.userId))
         .recomputeFailures
     } catch (err) {
-      console.error("[createPendingContract] auto-activation failed", err, {
-        vendorId: vendor.id,
-        facilityId: data.facilityId ?? null,
+      console.error(`${ctx.tag} auto-activation failed`, err, {
+        vendorId: ctx.vendorId,
+        facilityId,
         pendingId: contract.id,
         mode: resolvedMode.mode,
         modeSource: resolvedMode.source,
       })
-      await invalidateVendorAnalytics(vendor.id)
+      await invalidateVendorAnalytics(ctx.vendorId)
       throw new Error(
         `Contract was saved but could not be activated automatically — ${
           err instanceof StaleReviewError ||
@@ -755,14 +831,14 @@ export async function createPendingContract(input: CreatePendingContractInput) {
     const activated = await prisma.pendingContract.findUniqueOrThrow({
       where: {
         id: contract.id,
-        vendorId: vendor.id,
-        AND: [pendingContractDivisionVisibleWhere(divisionIds)],
+        vendorId: ctx.vendorId,
+        AND: [pendingContractDivisionVisibleWhere(ctx.divisionIds)],
       },
     })
     if (recomputeFailures.length > 0) {
-      console.error("[createPendingContract] recompute steps failed after auto-activation", {
-        vendorId: vendor.id,
-        facilityId: data.facilityId ?? null,
+      console.error(`${ctx.tag} recompute steps failed after auto-activation`, {
+        vendorId: ctx.vendorId,
+        facilityId,
         pendingId: contract.id,
         recomputeFailures,
       })
@@ -770,13 +846,13 @@ export async function createPendingContract(input: CreatePendingContractInput) {
     return { ...serialize(activated), refreshIncomplete: recomputeFailures.length > 0 }
   }
 
-  await invalidateVendorAnalytics(vendor.id)
-  if (data.facilityId) {
+  await invalidateVendorAnalytics(ctx.vendorId)
+  if (facilityId) {
     void notifyFacilityOfPendingContract({
-      facilityId: data.facilityId,
-      contractName: data.contractName,
-      vendorName: data.vendorName,
-      facilityName: data.facilityName ?? null,
+      facilityId,
+      contractName: contract.contractName,
+      vendorName: ctx.vendorName,
+      facilityName: ctx.facilityName,
       pendingId: contract.id,
     })
   }
@@ -794,7 +870,17 @@ export async function updatePendingContract(id: string, input: UpdatePendingCont
   const scopedWhere = {
     id,
     vendorId: vendor.id,
-    AND: [pendingContractDivisionVisibleWhere(divisionIds)],
+    AND: [pendingContractDivisionVisibleWhere(divisionIds), excludeProspectiveProposalRows()],
+  }
+
+  if (data.terms !== undefined && pendingTermsIncomplete(data.terms)) {
+    const stored = await prisma.pendingContract.findFirst({
+      where: scopedWhere,
+      select: { status: true },
+    })
+    if (stored && stored.status !== "draft") {
+      throw new Error(INCOMPLETE_TERMS_MESSAGE)
+    }
   }
 
   const leavingCapital =
@@ -1010,10 +1096,20 @@ export async function withdrawPendingContract(id: string) {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
   await requireCanMutate()
 
-  await prisma.pendingContract.update({
-    where: { id, vendorId: vendor.id, AND: [pendingContractDivisionVisibleWhere(divisionIds)] },
+  const withdrawn = await prisma.pendingContract.updateMany({
+    where: {
+      id,
+      vendorId: vendor.id,
+      status: { in: ["submitted", "revision_requested", "rejected"] },
+      AND: [pendingContractDivisionVisibleWhere(divisionIds)],
+    },
     data: { status: "withdrawn" },
   })
+  if (withdrawn.count !== 1) {
+    throw new Error(
+      "Only a submitted, rejected or revision-requested submission can be withdrawn. Delete a draft instead.",
+    )
+  }
   await invalidateVendorAnalytics(vendor.id)
 }
 
@@ -1067,18 +1163,22 @@ export async function resubmitPendingContract(id: string) {
       facility: { select: { name: true } },
     },
   })
-  if (
-    existing.status !== "rejected" &&
-    existing.status !== "revision_requested" &&
-    existing.status !== "draft"
-  ) {
+  if (existing.status === "draft") {
+    throw new Error(DRAFT_RESUBMIT_MESSAGE)
+  }
+  if (existing.status !== "rejected" && existing.status !== "revision_requested") {
     throw new Error(
-      `Only rejected, revision-requested, or draft submissions can be resubmitted (status: ${existing.status}).`,
+      `Only rejected or revision-requested submissions can be resubmitted (status: ${existing.status}).`,
     )
   }
 
   const contract = await prisma.pendingContract.update({
-    where: { id, vendorId: vendor.id, AND: [pendingContractDivisionVisibleWhere(divisionIds)] },
+    where: {
+      id,
+      vendorId: vendor.id,
+      status: { in: ["rejected", "revision_requested"] },
+      AND: [pendingContractDivisionVisibleWhere(divisionIds)],
+    },
     data: { status: "submitted", submittedAt: new Date() },
   })
   await invalidateVendorAnalytics(vendor.id)
@@ -1095,11 +1195,189 @@ export async function resubmitPendingContract(id: string) {
   return serialize(contract)
 }
 
+export async function savePendingContractDraft(
+  input: DraftPendingContractInput,
+): Promise<ActionResult<{ id: string; status: "draft" }>> {
+  const { vendor, user, divisionIds } = await requireVendorDivisionScope()
+  try {
+    await requireCanMutate()
+    const data = draftPendingContractSchema.parse(input)
+    const contractType = data.contractType ?? "usage"
+    if (!isCapitalContractType(contractType) && sendsCapitalValues(data)) {
+      throw new UserFacingError(CAPITAL_ON_OTHER_TYPE_MESSAGE)
+    }
+    assertDocumentKeysOwned(data.documents, [vendor.id, user.id])
+    await assertDraftCategoriesAssignable(data.terms)
+    const vendorDivisionId = await resolveDraftDivision(
+      vendor.id,
+      divisionIds,
+      data.vendorDivisionId,
+    )
+
+    const facility = data.facilityId
+      ? await prisma.facility.findUnique({
+          where: { id: data.facilityId },
+          select: { id: true, name: true },
+        })
+      : null
+    if (data.facilityId && !facility) {
+      throw new UserFacingError("The selected facility was not found. Choose another facility.")
+    }
+
+    const tieInContractId = data.tieInContractId
+      ? await resolveVendorTieInCapitalReference(prisma, {
+          reference: data.tieInContractId,
+          vendorId: vendor.id,
+          divisionIds,
+          facilityId: facility?.id,
+        })
+      : undefined
+
+    const itemColumns = capitalColumnsFromItems(data.capitalLineItems ?? [])
+    if (itemColumns && capitalColumnConflicts(itemColumns, data).length > 0) {
+      throw new UserFacingError(
+        "The capital values do not match this draft's capital items. Capital values are entered on the capital items. Reload the form and save again.",
+      )
+    }
+
+    const draft = await prisma.pendingContract.create({
+      data: {
+        vendorId: vendor.id,
+        vendorName: vendor.name,
+        facilityId: facility?.id ?? null,
+        facilityName: facility?.name ?? data.facilityName ?? null,
+        contractName: data.contractName,
+        contractType,
+        effectiveDate: data.effectiveDate ? new Date(data.effectiveDate) : null,
+        expirationDate: data.expirationDate ? new Date(data.expirationDate) : null,
+        totalValue: data.totalValue,
+        ...(data.contractNumber !== undefined && {
+          contractNumber: normalizeContractNumber(data.contractNumber),
+        }),
+        annualValue: data.annualValue,
+        gpoAffiliation: data.gpoAffiliation,
+        performancePeriod: data.performancePeriod,
+        rebatePayPeriod: data.rebatePayPeriod,
+        autoRenewal: data.autoRenewal ?? false,
+        terminationNoticeDays: data.terminationNoticeDays,
+        ...(itemColumns ?? {
+          capitalCost: data.capitalCost,
+          interestRate: data.interestRate,
+          termMonths: data.termMonths,
+          downPayment: data.downPayment,
+          paymentCadence: data.paymentCadence,
+        }),
+        amortizationShape: data.amortizationShape,
+        ...(data.capitalLineItems !== undefined && {
+          capitalLineItems: data.capitalLineItems as Prisma.InputJsonValue,
+        }),
+        ...(tieInContractId !== undefined && { tieInContractId }),
+        division: data.division,
+        terms: (data.terms ?? []) as Prisma.InputJsonValue,
+        documents: data.documents ?? [],
+        pricingData: data.pricingData,
+        notes: data.notes,
+        status: "draft",
+        vendorDivisionId,
+      },
+      select: { id: true },
+    })
+
+    await logAudit({
+      userId: user.id,
+      action: "pending_contract.draft_saved",
+      entityType: "pendingContract",
+      entityId: draft.id,
+      metadata: { contractName: data.contractName, facilityId: facility?.id ?? null },
+    })
+    await invalidateVendorAnalytics(vendor.id)
+    return { ok: true, data: { id: draft.id, status: "draft" } }
+  } catch (err) {
+    unstable_rethrow(err)
+    return failAction("[savePendingContractDraft]", err, "The draft could not be saved.", {
+      vendorId: vendor.id,
+    })
+  }
+}
+
+export async function submitPendingContractDraft(
+  id: string,
+): Promise<ActionResult<Awaited<ReturnType<typeof finishPendingSubmission>>>> {
+  const { vendor, user, divisionIds } = await requireVendorDivisionScope()
+  try {
+    await requireCanMutate()
+    const draftWhere: Prisma.PendingContractWhereInput = {
+      id,
+      vendorId: vendor.id,
+      status: "draft",
+      AND: [pendingContractDivisionVisibleWhere(divisionIds), excludeProspectiveProposalRows()],
+    }
+    const draft = await prisma.pendingContract.findFirst({ where: draftWhere })
+    if (!draft) throw new UserFacingError(DRAFT_NOT_FOUND_MESSAGE)
+
+    const problem = pendingDraftSubmitProblem(draft)
+    if (problem) throw new UserFacingError(problem)
+    await assertDraftCategoriesAssignable(draft.terms)
+    if (draft.tieInContractId) {
+      await resolveVendorTieInCapitalReference(prisma, {
+        reference: draft.tieInContractId,
+        vendorId: vendor.id,
+        divisionIds,
+        facilityId: draft.facilityId,
+      })
+    }
+
+    const submittedAt = new Date()
+    const flipped = await prisma.pendingContract.updateMany({
+      where: draftWhere,
+      data: { status: "submitted", submittedAt },
+    })
+    if (flipped.count !== 1) throw new UserFacingError(DRAFT_NOT_FOUND_MESSAGE)
+
+    await logAudit({
+      userId: user.id,
+      action: "pending_contract.draft_submitted",
+      entityType: "pendingContract",
+      entityId: id,
+      metadata: { contractName: draft.contractName, facilityId: draft.facilityId },
+    })
+
+    let submitted: Awaited<ReturnType<typeof finishPendingSubmission>>
+    try {
+      submitted = await finishPendingSubmission(
+        { ...draft, status: "submitted", submittedAt },
+        {
+          vendorId: vendor.id,
+          vendorName: vendor.name,
+          userId: user.id,
+          divisionIds,
+          facilityName: draft.facilityName,
+          tag: "[submitPendingContractDraft]",
+        },
+      )
+    } catch (err) {
+      unstable_rethrow(err)
+      console.error("[submitPendingContractDraft] submitted but not activated", err, {
+        vendorId: vendor.id,
+        pendingId: id,
+      })
+      return { ok: false, error: DRAFT_AUTO_ACTIVATION_FAILED_MESSAGE }
+    }
+    return { ok: true, data: submitted }
+  } catch (err) {
+    unstable_rethrow(err)
+    return failAction("[submitPendingContractDraft]", err, "The draft could not be submitted.", {
+      vendorId: vendor.id,
+      pendingId: id,
+    })
+  }
+}
+
 export async function getFacilityPendingContracts(_facilityId?: string) {
   const { facility } = await requireFacility()
 
   const contracts = await prisma.pendingContract.findMany({
-    where: { facilityId: facility.id },
+    where: facilityVisiblePendingContractWhere(facility.id),
     include: { vendor: { select: { id: true, name: true, logoUrl: true } } },
     orderBy: { submittedAt: "desc" },
   })
@@ -1116,7 +1394,11 @@ export async function approvePendingContract(
   if (denied) return denied
 
   const pending = await prisma.pendingContract.findUniqueOrThrow({
-    where: { id, facilityId: facility.id },
+    where: {
+      id,
+      facilityId: facility.id,
+      AND: [facilityVisiblePendingContractWhere(facility.id)],
+    },
   })
 
   try {
@@ -1151,7 +1433,11 @@ async function recordReviewDecision(
   if (denied) return denied
 
   const pending = await prisma.pendingContract.findUniqueOrThrow({
-    where: { id, facilityId: facility.id },
+    where: {
+      id,
+      facilityId: facility.id,
+      AND: [facilityVisiblePendingContractWhere(facility.id)],
+    },
   })
   try {
     assertReviewedVersion(pending, expectedSubmittedAt)

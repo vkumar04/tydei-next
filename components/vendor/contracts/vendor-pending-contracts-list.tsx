@@ -91,7 +91,7 @@ export function VendorPendingContractsList({ vendorId }: VendorPendingContractsL
                   {pc.facility?.name ?? pc.facilityName ?? "Unassigned facility"}
                   {" · "}
                   <span className="capitalize">{pc.contractType.replace(/_/g, " ")}</span>
-                  {" · Submitted "}
+                  {pc.status === "draft" ? " · Saved " : " · Submitted "}
                   {formatDate(pc.submittedAt)}
                   {pc.totalValue != null ? ` · ${formatCurrency(Number(pc.totalValue))}` : ""}
                 </p>
@@ -109,7 +109,7 @@ export function VendorPendingContractsList({ vendorId }: VendorPendingContractsL
                 <Button asChild variant="outline" size="sm" className="shrink-0">
                   <Link href={`/vendor/contracts/pending/${pc.id}/edit`}>
                     <Pencil className="size-4" />{" "}
-                    {pc.status === "draft" ? "Edit" : "Edit & Resubmit"}
+                    {pc.status === "draft" ? "Continue editing" : "Edit & Resubmit"}
                   </Link>
                 </Button>
               )}

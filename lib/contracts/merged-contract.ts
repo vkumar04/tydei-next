@@ -40,7 +40,6 @@ export function mapPendingStatus(
     case "revision_requested":
       return "revision_requested"
     case "draft":
-      return "draft"
     case "withdrawn":
       return null
   }

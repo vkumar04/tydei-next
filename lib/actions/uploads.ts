@@ -11,6 +11,7 @@ import {
   pendingContractDivisionVisibleWhere,
 } from "@/lib/actions/contracts-vendor-auth"
 import { callerVendorDivisionIds } from "@/lib/divisions/caller-divisions"
+import { facilityVisiblePendingContractWhere } from "@/lib/contracts/pending-facility-visibility"
 import { uploadRequestSchema, type UploadRequest } from "@/lib/validators/uploads"
 import type { SafeResult } from "@/lib/actions/safe-result"
 import { failAction, UserFacingError } from "@/lib/action-result"
@@ -52,7 +53,7 @@ async function assertKeyVisibleToUser(key: string): Promise<void> {
 
   const pendingRows = await prisma.pendingContract.findMany({
     where: facilityId
-      ? { facilityId }
+      ? facilityVisiblePendingContractWhere(facilityId)
       : vendorId
         ? { AND: [{ vendorId }, pendingContractDivisionVisibleWhere(divisionIds)] }
         : { id: "__none__" },

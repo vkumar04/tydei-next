@@ -1,30 +1,5 @@
 import { describe, it, expect } from "vitest"
-import type { MergedContract } from "@/lib/contracts/merged-contract"
-
-function mapPendingStatus(
-  status:
-    | "draft"
-    | "submitted"
-    | "approved"
-    | "rejected"
-    | "revision_requested"
-    | "withdrawn",
-): MergedContract["status"] | null {
-  switch (status) {
-    case "submitted":
-      return "pending"
-    case "approved":
-      return "active"
-    case "rejected":
-      return "rejected"
-    case "revision_requested":
-      return "revision_requested"
-    case "draft":
-      return "draft"
-    case "withdrawn":
-      return null
-  }
-}
+import { mapPendingStatus } from "@/lib/contracts/merged-contract"
 
 describe("mapPendingStatus", () => {
   it("maps submitted → pending", () => {
@@ -39,8 +14,8 @@ describe("mapPendingStatus", () => {
   it("maps revision_requested → revision_requested", () => {
     expect(mapPendingStatus("revision_requested")).toBe("revision_requested")
   })
-  it("maps draft → draft", () => {
-    expect(mapPendingStatus("draft")).toBe("draft")
+  it("maps draft → null (a vendor draft never reaches the facility)", () => {
+    expect(mapPendingStatus("draft")).toBeNull()
   })
   it("maps withdrawn → null (filtered out)", () => {
     expect(mapPendingStatus("withdrawn")).toBeNull()
