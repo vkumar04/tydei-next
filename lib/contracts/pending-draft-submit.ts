@@ -8,6 +8,8 @@ import { missingCategoryScopeTerms } from "@/lib/contracts/term-scope-check"
 import { pendingCapitalScheduleProblem } from "@/lib/contracts/pending-extract"
 import {
   CAPITAL_ON_OTHER_TYPE_MESSAGE,
+  capitalColumnConflicts,
+  capitalColumnsFromItems,
   isCapitalContractType,
   sendsCapitalValues,
 } from "@/lib/contracts/pending-capital-items"
@@ -144,6 +146,14 @@ export function pendingDraftSubmitProblem(row: StoredPendingDraft): string | nul
   const scheduleProblem = pendingCapitalScheduleProblem(parsed)
   if (scheduleProblem) {
     return `The per-period capital amounts were not accepted: ${scheduleProblem}`
+  }
+
+  const itemColumns = capitalColumnsFromItems(parsed.capitalLineItems ?? [])
+  if (itemColumns) {
+    const conflicts = capitalColumnConflicts(itemColumns, parsed)
+    if (conflicts.length > 0) {
+      return `${conflicts.join(", ")} ${conflicts.length === 1 ? "does" : "do"} not match this draft's capital items. Open the draft, check the capital items and save it again before submitting.`
+    }
   }
   return null
 }

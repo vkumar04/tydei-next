@@ -87,7 +87,10 @@ import {
   notifyFacilityOfPendingContract,
   notifyVendorOfPendingDecision,
 } from "@/lib/actions/notifications"
-import { excludeProspectiveProposalRows } from "@/lib/prospective/proposal-rows"
+import {
+  excludeProspectiveProposalRows,
+  isProspectiveProposalPayload,
+} from "@/lib/prospective/proposal-rows"
 import { logAudit } from "@/lib/audit"
 import { revalidatePath } from "next/cache"
 import { normalizeContractNumber } from "@/lib/contracts/contract-number"
@@ -149,9 +152,12 @@ async function resolveDraftDivision(
   }
 }
 
-async function assertDraftCategoriesAssignable(terms: unknown): Promise<void> {
+async function assertDraftCategoriesAssignable(
+  terms: unknown,
+  client: Prisma.TransactionClient = prisma,
+): Promise<void> {
   try {
-    await assertNoPrivateCategoryIds(prisma, pendingTermCategoryIds(terms))
+    await assertNoPrivateCategoryIds(client, pendingTermCategoryIds(terms))
   } catch (err) {
     if (err instanceof CategoryNotAssignableError) throw new UserFacingError(DRAFT_CATEGORY_MESSAGE)
     throw err
@@ -1202,6 +1208,11 @@ export async function savePendingContractDraft(
   try {
     await requireCanMutate()
     const data = draftPendingContractSchema.parse(input)
+    if (isProspectiveProposalPayload(data.pricingData)) {
+      throw new UserFacingError(
+        "This pricing data belongs to a prospective proposal. Save the proposal from Prospective instead.",
+      )
+    }
     const contractType = data.contractType ?? "usage"
     if (!isCapitalContractType(contractType) && sendsCapitalValues(data)) {
       throw new UserFacingError(CAPITAL_ON_OTHER_TYPE_MESSAGE)
@@ -1312,27 +1323,37 @@ export async function submitPendingContractDraft(
       status: "draft",
       AND: [pendingContractDivisionVisibleWhere(divisionIds), excludeProspectiveProposalRows()],
     }
-    const draft = await prisma.pendingContract.findFirst({ where: draftWhere })
-    if (!draft) throw new UserFacingError(DRAFT_NOT_FOUND_MESSAGE)
+    const draft = await prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM pending_contract WHERE id = ${id} FOR UPDATE`
+      if (locked.length === 0) throw new UserFacingError(DRAFT_NOT_FOUND_MESSAGE)
+      const row = await tx.pendingContract.findFirst({ where: draftWhere })
+      if (!row) throw new UserFacingError(DRAFT_NOT_FOUND_MESSAGE)
 
-    const problem = pendingDraftSubmitProblem(draft)
-    if (problem) throw new UserFacingError(problem)
-    await assertDraftCategoriesAssignable(draft.terms)
-    if (draft.tieInContractId) {
-      await resolveVendorTieInCapitalReference(prisma, {
-        reference: draft.tieInContractId,
-        vendorId: vendor.id,
+      const problem = pendingDraftSubmitProblem(row)
+      if (problem) throw new UserFacingError(problem)
+      await assertDraftCategoriesAssignable(row.terms, tx)
+      const vendorDivisionId = await resolveDraftDivision(
+        vendor.id,
         divisionIds,
-        facilityId: draft.facilityId,
+        row.vendorDivisionId,
+      )
+      if (vendorDivisionId !== row.vendorDivisionId) {
+        throw new UserFacingError(DRAFT_DIVISION_MESSAGE)
+      }
+      if (row.tieInContractId) {
+        await resolveVendorTieInCapitalReference(tx, {
+          reference: row.tieInContractId,
+          vendorId: vendor.id,
+          divisionIds,
+          facilityId: row.facilityId,
+        })
+      }
+      return tx.pendingContract.update({
+        where: { id: row.id, vendorId: vendor.id, status: "draft" },
+        data: { status: "submitted", submittedAt: new Date() },
       })
-    }
-
-    const submittedAt = new Date()
-    const flipped = await prisma.pendingContract.updateMany({
-      where: draftWhere,
-      data: { status: "submitted", submittedAt },
     })
-    if (flipped.count !== 1) throw new UserFacingError(DRAFT_NOT_FOUND_MESSAGE)
 
     await logAudit({
       userId: user.id,
@@ -1345,7 +1366,7 @@ export async function submitPendingContractDraft(
     let submitted: Awaited<ReturnType<typeof finishPendingSubmission>>
     try {
       submitted = await finishPendingSubmission(
-        { ...draft, status: "submitted", submittedAt },
+        draft,
         {
           vendorId: vendor.id,
           vendorName: vendor.name,

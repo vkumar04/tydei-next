@@ -126,6 +126,30 @@ describe("pendingDraftSubmitProblem (full validation on submit)", () => {
     expect(problem).toMatch(/^The per-period capital amounts were not accepted:/)
   })
 
+  it("re-checks the capital columns against the capital items", () => {
+    const item = {
+      description: "Robot",
+      contractTotal: 100_000,
+      initialSales: 0,
+      interestRate: 0.05,
+      termMonths: 60,
+      paymentType: "fixed",
+      paymentCadence: "monthly",
+    }
+    const base = {
+      contractType: "capital",
+      amortizationShape: "symmetrical",
+      capitalLineItems: [item],
+      interestRate: 0.05,
+      termMonths: 60,
+      paymentCadence: "monthly",
+    }
+    expect(pendingDraftSubmitProblem(draft({ ...base, capitalCost: 100_000, downPayment: 0 }))).toBeNull()
+    expect(
+      pendingDraftSubmitProblem(draft({ ...base, capitalCost: 250_000, downPayment: 0 })),
+    ).toMatch(/^Capital Cost does not match this draft's capital items/)
+  })
+
   it("reports a structurally invalid row", () => {
     expect(pendingDraftSubmitProblem(draft({ contractType: "not_a_type" }))).toMatch(
       /^Contract data was invalid — contractType/,

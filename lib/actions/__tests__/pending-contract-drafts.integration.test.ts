@@ -229,6 +229,83 @@ d("vendor submission drafts never reach the facility (real Postgres)", () => {
     expect(notify.facility).toHaveBeenCalledTimes(1)
   })
 
+  it("locks the row: an edit that lands between validate and flip cannot produce a submitted row with incomplete terms", async () => {
+    const saved = expectOk(
+      await saveDraft({
+        contractType: "usage",
+        effectiveDate: "2027-01-01",
+        expirationDate: "2029-12-31",
+        terms: [TERM],
+      }),
+    )
+    let submit: ReturnType<typeof pending.submitPendingContractDraft> | null = null
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM pending_contract WHERE id = ${saved.id} FOR UPDATE`
+      submit = pending.submitPendingContractDraft(saved.id)
+      await new Promise((r) => setTimeout(r, 300))
+      await tx.pendingContract.update({
+        where: { id: saved.id },
+        data: { terms: [{ ...TERM, tiers: [] }] },
+      })
+    })
+    const result = await submit!
+    expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/has no tiers/) })
+    const row = await prisma.pendingContract.findUniqueOrThrow({ where: { id: saved.id } })
+    expect(row.status).toBe("draft")
+    expect(notify.facility).not.toHaveBeenCalled()
+  })
+
+  it("auto-activates a submitted draft on a two-way connection once, and refuses a second submit", async () => {
+    await prisma.connection.create({
+      data: {
+        facilityId: ids.facility,
+        facilityName: "Lighthouse Surgical Center",
+        vendorId: ids.vendor,
+        vendorName: "Draft Vendor",
+        status: "accepted",
+        inviteType: "vendor_to_facility",
+        invitedBy: ids.vendorUser,
+        invitedByEmail: "rep@draft-vendor.test",
+        expiresAt: new Date("2030-01-01"),
+        mode: "two_way",
+        autoActivateContracts: true,
+      },
+    })
+    try {
+      const saved = expectOk(
+        await saveDraft({
+          contractType: "usage",
+          effectiveDate: "2027-01-01",
+          expirationDate: "2029-12-31",
+          terms: [TERM],
+        }),
+      )
+      const submitted = expectOk(await pending.submitPendingContractDraft(saved.id))
+      expect(submitted.status).toBe("approved")
+
+      const row = await prisma.pendingContract.findUniqueOrThrow({ where: { id: saved.id } })
+      expect(row.status).toBe("approved")
+      expect(row.approvedContractId).not.toBeNull()
+      expect(
+        await prisma.contract.count({ where: { vendorId: ids.vendor, name: "Draft knee pricing" } }),
+      ).toBe(1)
+      expect(notify.facility).not.toHaveBeenCalled()
+
+      const again = await pending.submitPendingContractDraft(saved.id)
+      expect(again.ok).toBe(false)
+      expect(
+        await prisma.contract.count({ where: { vendorId: ids.vendor, name: "Draft knee pricing" } }),
+      ).toBe(1)
+    } finally {
+      await prisma.connection.deleteMany({ where: { vendorId: ids.vendor } })
+    }
+  })
+
+  it("refuses a draft whose pricing data is a prospective proposal payload", async () => {
+    const result = await saveDraft({ pricingData: { kind: "vendor_proposal" } })
+    expect(result.ok).toBe(false)
+  })
+
   it("never submits a prospective proposal row and resubmit refuses drafts", async () => {
     const proposal = await prisma.pendingContract.create({
       data: {

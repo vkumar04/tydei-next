@@ -33,13 +33,6 @@ export async function getMergedContracts(options?: {
     ],
   }
 
-  const pendingWhere: Prisma.PendingContractWhereInput = {
-    AND: [
-      facilityVisiblePendingContractWhere(facilityFilter ?? facility.id),
-      { status: { in: ["submitted", "revision_requested", "rejected"] } },
-    ],
-  }
-
   const [systemContracts, pendingContracts] = await Promise.all([
     prisma.contract.findMany({
       where: systemWhere,
@@ -50,7 +43,12 @@ export async function getMergedContracts(options?: {
       orderBy: { updatedAt: "desc" },
     }),
     prisma.pendingContract.findMany({
-      where: pendingWhere,
+      where: {
+        AND: [
+          facilityVisiblePendingContractWhere(facilityFilter ?? facility.id),
+          { status: { in: ["submitted", "revision_requested", "rejected"] } },
+        ],
+      },
       include: { vendor: { select: { id: true, name: true } } },
       orderBy: { submittedAt: "desc" },
     }),
