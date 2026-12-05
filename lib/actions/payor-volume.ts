@@ -1,5 +1,6 @@
 "use server"
 
+import { unstable_rethrow } from "next/navigation"
 import { prisma } from "@/lib/db"
 import { ImportValidationError } from "@/lib/imports/import-validation-error"
 import type { Prisma } from "@/lib/generated/prisma/client"
@@ -203,6 +204,7 @@ export async function deletePayorVolumeDataset(
       where: { id: existing.id, vendorId: vendor.id },
     })
   } catch (err) {
+    unstable_rethrow(err)
     return failAction("[deletePayorVolumeDataset]", err, "Failed to delete the payor volume dataset", {
       vendorId: vendor.id,
     })

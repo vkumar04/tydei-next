@@ -1,5 +1,6 @@
 "use server"
 
+import { unstable_rethrow } from "next/navigation"
 import { prisma } from "@/lib/db"
 import { ImportValidationError } from "@/lib/imports/import-validation-error"
 import type { Prisma } from "@/lib/generated/prisma/client"
@@ -214,6 +215,7 @@ export async function deleteProformaStatement(
       where: { id: existing.id, vendorId: vendor.id },
     })
   } catch (err) {
+    unstable_rethrow(err)
     return failAction("[deleteProformaStatement]", err, "Failed to delete the P&L statement", {
       vendorId: vendor.id,
     })

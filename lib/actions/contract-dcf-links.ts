@@ -1,5 +1,6 @@
 "use server"
 
+import { unstable_rethrow } from "next/navigation"
 import { prisma } from "@/lib/db"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
@@ -222,6 +223,7 @@ export async function linkDcfProposalToContract(input: {
       update: {},
     })
   } catch (err) {
+    unstable_rethrow(err)
     return failAction("[linkDcfProposalToContract]", err, "Failed to link the proposal", {
       vendorId: vendor.id,
       contractId,
@@ -249,6 +251,7 @@ export async function unlinkDcfProposalFromContract(input: {
       },
     })
   } catch (err) {
+    unstable_rethrow(err)
     return failAction("[unlinkDcfProposalFromContract]", err, "Failed to unlink the proposal", {
       vendorId: vendor.id,
       contractId,
