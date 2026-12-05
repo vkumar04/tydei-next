@@ -2,10 +2,9 @@ import type { MultiTermTimelineRow } from "@/lib/contracts/accrual"
 import { serialize } from "@/lib/serialize"
 import { resolveOverlayTierRate } from "@/lib/contracts/tier-rebate-label"
 import {
-  anchoredPeriodKeyForEval,
-  evaluationAnchorMonth,
   monthKeyEndOfMonth,
   monthKeyToDate,
+  periodKeyForEval,
 } from "./month-buckets"
 import type { AssembleRowsContext, TimelineRowWithVolume } from "./types"
 
@@ -35,20 +34,8 @@ export function assembleTimelineRows(ctx: AssembleRowsContext) {
   const primaryEval = allSameEval
     ? termConfigs[0].evaluationPeriod
     : ("lifetime" as const)
-  const anchorMonth = evaluationAnchorMonth(
-    primaryEval,
-    termConfigs.map(
-      (c) =>
-        new Date(
-          Math.max(
-            contract.effectiveDate.getTime(),
-            c.effectiveStart?.getTime() ?? -Infinity,
-          ),
-        ),
-    ),
-  )
   function periodKeyFor(month: string): string {
-    return anchoredPeriodKeyForEval(month, primaryEval, anchorMonth)
+    return periodKeyForEval(month, primaryEval)
   }
   let runningCumulative = 0
   let currentPeriodKey: string | null = null

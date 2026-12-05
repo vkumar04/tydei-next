@@ -12,7 +12,6 @@ import {
   type AccrualWindow,
 } from "@/lib/contracts/recompute/accrual-windows"
 import type { AccrualContract, PerTermResult } from "./types"
-import { monthKeyEndOfMonth, monthKeyToDate } from "./month-buckets"
 
 function monthKeyOf(d: Date): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`
@@ -158,47 +157,6 @@ export function applyEvaluationRebudget(ctx: {
         tierSpend: lastBucket.qualifyingSpend,
         coverage: lastBucket.coverage,
         share: paidShare(lastBucket.totalSpend, lastBucket.paidSpend),
-      }
-    }
-    const displayWindows = grid
-      ? grid.openTail
-        ? [...grid.windows, grid.openTail]
-        : grid.windows
-      : []
-    if (spendInRange && grid && displayWindows.length > 0) {
-      const displayWidthMonths =
-        r.config.evaluationPeriod === "quarterly"
-          ? 3
-          : r.config.evaluationPeriod === "semi_annual"
-            ? 6
-            : 12
-      const runEnd = endOfDayUTC(end).getTime()
-      for (let i = 0; i < r.rows.length; i++) {
-        const monthStart = monthKeyToDate(r.rows[i].month).getTime()
-        const monthEnd = endOfDayUTC(monthKeyEndOfMonth(r.rows[i].month)).getTime()
-        const w = displayWindows.findLast(
-          (x) => x.periodStart.getTime() <= monthEnd && x.periodEnd.getTime() >= monthStart,
-        )
-        if (!w) continue
-        const from = Math.max(w.periodStart.getTime(), grid.start.getTime())
-        const to = Math.min(monthEnd, w.periodEnd.getTime(), runEnd)
-        if (to < from) continue
-        const running = spendInRange(new Date(from), new Date(to))
-        const baseline =
-          growthSubtract && r.config.spendBaseline
-            ? r.config.spendBaseline * (displayWidthMonths / 12) * w.coverage
-            : 0
-        const step = payableRebateAtSpend({
-          tierSpend: Math.max(0, running - baseline),
-          tiers: prorateTierLikes(r.config.tiers, w.coverage),
-          method: r.config.method,
-          share: 1,
-        })
-        r.rows[i] = {
-          ...r.rows[i],
-          tierAchieved: step.tierAchieved,
-          rebatePercent: step.rebatePercent,
-        }
       }
     }
     for (let i = 0; i < r.rows.length; i++) {
