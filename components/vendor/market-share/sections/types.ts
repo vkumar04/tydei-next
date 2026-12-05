@@ -21,4 +21,5 @@ export interface MarketShareStats {
   totalVendorSpend: number
   totalMarketSpend: number
   priorSharePct: number | null
+  sharePctDeltaPp: number | null
 }

@@ -14,7 +14,10 @@ import { cogPriceVarianceBand } from "@/lib/contracts/cog-variance-band"
 import {
   PRICE_VARIANCE_SEVERITY_BAND_WHERE as SEVERITY_BAND_WHERE,
 } from "@/lib/reports/price-variance-bands"
-import { reportContractWhere } from "@/lib/reports/report-contract-scope"
+import {
+  reportContractWhere,
+  type ReportContractType,
+} from "@/lib/reports/report-contract-scope"
 import {
   PRICE_DISCREPANCY_SUPPRESSED_WHERE,
   cogRowPriceDiscrepancyReason,
@@ -48,7 +51,7 @@ export async function getContracts(_facilityId?: string) {
 
 export async function getReportData(input: {
   facilityId?: string
-  reportType: "usage" | "service" | "tie_in" | "capital" | "grouped"
+  reportType: ReportContractType
   dateFrom: string
   dateTo: string
 }) {

@@ -128,14 +128,14 @@ export async function getVendorCOGPatterns(
 ): Promise<SpendPatternAnalysis> {
   const { facility } = await requireFacility()
   try {
-  const { start: twelveMonthsAgo } = getTrailing12MonthWindow()
+  const { start: twelveMonthsAgo, end: windowEnd } = getTrailing12MonthWindow()
 
   const [cogRows, pricingRows, facilityCategoryGroups] = await Promise.all([
     prisma.cOGRecord.findMany({
       where: {
         facilityId: facility.id,
         vendorId,
-        transactionDate: { gte: twelveMonthsAgo },
+        transactionDate: { gte: twelveMonthsAgo, lte: windowEnd },
       },
       select: {
         transactionDate: true,
@@ -160,7 +160,7 @@ export async function getVendorCOGPatterns(
       by: ["category"],
       where: {
         facilityId: facility.id,
-        transactionDate: { gte: twelveMonthsAgo },
+        transactionDate: { gte: twelveMonthsAgo, lte: windowEnd },
       },
       _sum: { extendedPrice: true },
     }),
@@ -200,6 +200,7 @@ export async function getVendorCOGPatterns(
     purchases,
     pricingFile,
     categoryTotalSpend12Mo,
+    referenceDate: windowEnd,
   })
 
   return serialize(analysis)

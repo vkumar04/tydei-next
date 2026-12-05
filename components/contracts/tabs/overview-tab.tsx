@@ -13,7 +13,6 @@ import type { getContract } from "@/lib/actions/contracts/get-contract"
 import type { TierProgressResult } from "@/lib/contracts/tier-progress"
 import { formatCurrency, formatCalendarDate, formatPercent } from "@/lib/formatting"
 import { formatTierRebateLabel } from "@/lib/contracts/tier-rebate-label"
-import { toDisplayRebateValue } from "@/lib/contracts/rebate-value-normalize"
 import { ContractTieInCard } from "@/components/contracts/contract-tie-in-card"
 import { ContractBundleMembershipsCard } from "@/components/contracts/contract-bundle-memberships-card"
 import { ContractPerformanceCard } from "@/components/contracts/contract-performance-card"
@@ -196,12 +195,7 @@ export function OverviewTab({
                                 stats.currentTierSourceTier.rebateValue,
                               ),
                             )
-                          : formatPercent(
-                              toDisplayRebateValue(
-                                "percent_of_spend",
-                                currentTier.rebateValue,
-                              ),
-                            )
+                          : formatPercent(currentTier.rebateValue)
                         const firstTermWithTiers = contract.terms?.find(
                           (t) => t.tiers.length > 0,
                         )

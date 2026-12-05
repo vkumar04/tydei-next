@@ -23,7 +23,7 @@ import {
   type MarketShareRange,
 } from "@/lib/vendor/market-share-window"
 import { queryKeys } from "@/lib/query-keys"
-import { marketShareCategoryRows } from "@/lib/vendor/market-share-rows"
+import { marketShareCategoryRows, marketShareDeltaPp } from "@/lib/vendor/market-share-rows"
 
 import { CategoryTableSection } from "./sections/category-table-section"
 import { CategoryBreakdownSection } from "./sections/category-breakdown-section"
@@ -64,6 +64,10 @@ export function MarketShareClient({ vendorId }: MarketShareClientProps) {
       totalVendorSpend,
       totalMarketSpend,
       priorSharePct: data.prior ? Math.round(data.prior.sharePct * 10) / 10 : null,
+      sharePctDeltaPp: marketShareDeltaPp(
+        data.overall.sharePct,
+        data.prior ? data.prior.sharePct : null,
+      ),
     }
   }, [data])
 

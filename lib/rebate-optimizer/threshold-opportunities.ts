@@ -21,6 +21,13 @@ export type ThresholdMetricKey = "complianceRate" | "currentMarketShare"
 
 export const THRESHOLD_PROJECTION_LABEL = "if spend lands this period"
 
+export function isPercentThreshold(value: number): boolean {
+  return Number.isFinite(value) && value >= 0 && value <= 100
+}
+
+export const NON_PERCENT_THRESHOLD_NOTE =
+  "this term's tier thresholds are not percentages. Check the term's tiers"
+
 const PAYOUT_SOURCE = "getThresholdOpportunities"
 
 export interface ThresholdOpportunity {

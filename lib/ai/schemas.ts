@@ -199,7 +199,7 @@ export const extractedContractSchema = z.object({
           ),
           rebateType: coerceOptionalString().describe("Rebate type"),
           rebateValue: coerceOptionalNumber().describe(
-            "Rebate value (percentage or fixed)",
+            "Rebate value. For percent_of_spend: percent units, e.g. 3 for 3%, 0.5 for 0.5% (never a fraction like 0.03). For the other types: dollars.",
           ),
         })
       ),
@@ -299,7 +299,12 @@ export const richContractExtractSchema = z.object({
               rebateType: z
                 .enum(["percent_of_spend", "fixed_rebate", "fixed_rebate_per_unit", "per_procedure_rebate"])
                 .nullable(),
-              rebateValue: z.number().nullable().describe("Rebate percentage or fixed amount"),
+              rebateValue: z
+                .number()
+                .nullable()
+                .describe(
+                  "Rebate value. For percent_of_spend: percent units, e.g. 3 for 3%, 0.5 for 0.5% (never a fraction like 0.03). For the other types: dollars.",
+                ),
               spendBaseline: z.number().nullable(),
               growthBaseline: z.number().nullable(),
             })

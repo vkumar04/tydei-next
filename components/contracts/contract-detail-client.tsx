@@ -31,7 +31,10 @@ import { useMountTime } from "@/hooks/use-mount-time"
 import type { getContract } from "@/lib/actions/contracts/get-contract"
 import { getContractPeriods } from "@/lib/actions/contract-periods"
 import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
-import { calculateTierProgress } from "@/lib/contracts/tier-progress"
+import {
+  calculateTierProgress,
+  tierProgressEngineTiers,
+} from "@/lib/contracts/tier-progress"
 import { projectedRunRateRebate } from "@/lib/contracts/projected-rebate"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
 import type { TierLike, RebateMethodName } from "@/lib/rebates/calculate"
@@ -233,13 +236,7 @@ export function ContractDetailClient({
 
     const firstTermWithTiers = contract.terms?.find((t) => t.tiers.length > 0)
     const tiersForEngine: TierLike[] | null = firstTermWithTiers
-      ? firstTermWithTiers.tiers.map((t) => ({
-          tierNumber: t.tierNumber,
-          tierName: t.tierName ?? null,
-          spendMin: Number(t.spendMin),
-          spendMax: t.spendMax != null ? Number(t.spendMax) : null,
-          rebateValue: Number(t.rebateValue),
-        }))
+      ? tierProgressEngineTiers(firstTermWithTiers.tiers)
       : null
     const tierMethod: RebateMethodName =
       (firstTermWithTiers?.rebateMethod as RebateMethodName | undefined) ??

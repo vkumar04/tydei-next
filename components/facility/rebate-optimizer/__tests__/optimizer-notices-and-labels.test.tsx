@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { ProjectionFailuresNotice } from "@/components/facility/rebate-optimizer/projection-failures-notice"
 import { ContractsTierProgress } from "@/components/facility/rebate-optimizer/contracts-tier-progress"
 import type { RebateOpportunity } from "@/lib/actions/rebate-optimizer"
+import { optimizerHeroStats } from "@/lib/rebate-optimizer/hero-stats"
 import type { DroppedContract } from "@/lib/actions/rebate-optimizer-engine"
 
 const dropped: DroppedContract[] = [
@@ -153,10 +154,9 @@ describe("ContractsTierProgress step with no payable rebate", () => {
   })
 
   it("counts quick wins only among payable steps", () => {
-    const src = readFileSync(join(__dirname, "..", "optimizer-client.tsx"), "utf8")
-    expect(src).toContain(
-      'o.percentToNextTier >= 70 && opportunityStepKind(o) === "payable_step"',
-    )
+    const payable = opportunity({ currentTierFixedAmount: null, nextTierFixedAmount: null })
+    expect(optimizerHeroStats([payable, carved]).highUrgency).toBe(1)
+    expect(optimizerHeroStats([{ ...carved, percentToNextTier: 90 }]).highUrgency).toBe(0)
   })
 })
 
