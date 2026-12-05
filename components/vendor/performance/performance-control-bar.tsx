@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { Calendar, Download, Loader2 } from "lucide-react"
 import { toast } from "sonner"
@@ -55,7 +56,7 @@ export function PerformanceControlBar({
       toast.success("Performance report downloaded")
     } catch (err) {
       toast.error("Could not export the performance report", {
-        description: err instanceof Error ? err.message : undefined,
+        description: clientErrorMessage(err, "The PDF could not be generated."),
       })
     } finally {
       setExporting(false)

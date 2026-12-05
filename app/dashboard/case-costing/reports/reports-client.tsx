@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { placeholderKeys } from "@/lib/utils/keyed-list"
 import { useMemo, useState } from "react"
 import Link from "next/link"
@@ -141,7 +142,7 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
       toast.success("Surgeon report downloaded")
     } catch (err) {
       toast.error("Could not export the surgeon report", {
-        description: err instanceof Error ? err.message : undefined,
+        description: clientErrorMessage(err, "The PDF could not be generated."),
       })
     } finally {
       setExportingPdf(false)
