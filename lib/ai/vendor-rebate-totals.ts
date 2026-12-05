@@ -21,7 +21,7 @@ export interface VendorAiRebateTotals extends AiRebateTotals<VendorAiRebateTotal
 }
 
 const BASIS =
-  "Earned rebates come from the rebate ledger on contracts where your vendor is the primary vendor, in the divisions you can see: rows whose pay period ended in the window. Collected on earned is what was collected against those earned rows (not cash received in the window), outstanding is earned minus collected on those rows, and cash received is every collection dated in the window. Rebates on contracts you are only a grouped secondary vendor on are not included. Open-period projections are not included."
+  "Earned rebates come from the rebate ledger on contracts where your vendor is the primary vendor, in the divisions you can see: rows whose pay period ended in the window. Collected on earned is what was collected against those earned rows (not cash received in the window), outstanding is earned minus collected on those rows, and cash received is every collection dated in the window. Rebates on contracts you are only a grouped secondary vendor on are not included. In the contracts list, earnedYTD and earnedLifetime are per window, and outstandingLifetime is always lifetime, whatever window was asked for. Open-period projections are not included."
 
 export async function loadVendorAiRebateTotals(
   vendorId: string,

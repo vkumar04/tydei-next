@@ -1,7 +1,10 @@
 import { tool } from "ai"
 import { z } from "zod"
 import { prisma } from "@/lib/db"
-import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
+import {
+  CONTRACT_EXPIRING_WINDOW_DAYS,
+  inForceContractWhere,
+} from "@/lib/contracts/lifecycle-status"
 import {
   contractsOwnedByVendor,
   contractsPrimaryOwnedByVendor,
@@ -42,7 +45,7 @@ const listContractsInputSchema = z.object({
     .enum(AI_CONTRACT_LIST_STATUSES)
     .nullable()
     .describe(
-      "Lifecycle status to filter on: active (in force, not ending soon), expiring (in force and ending within the lifecycle window), expired, draft or pending; null for every status",
+      `Lifecycle status to filter on: active (in force, ending more than ${CONTRACT_EXPIRING_WINDOW_DAYS} days out), expiring (in force and ending within ${CONTRACT_EXPIRING_WINDOW_DAYS} days; a contract already marked expiring stays expiring even with more days left), expired, draft or pending; null for every status. For "ending in the next N days" use expiringWithinDays instead`,
     ),
   expiringWithinDays: z
     .number()

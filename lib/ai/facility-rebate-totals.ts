@@ -20,7 +20,7 @@ export interface FacilityAiRebateTotalsContract extends AiRebateTotalsContract {
 export type FacilityAiRebateTotals = AiRebateTotals<FacilityAiRebateTotalsContract>
 
 const BASIS =
-  "Earned rebates come from the rebate ledger: rows whose pay period ended in the window. Collected on earned is what was collected against those earned rows (not cash received in the window), outstanding is earned minus collected on those rows, and cash received is every collection dated in the window. Capital paydown is the part applied to equipment balances on tie-in and capital contracts. These are the dashboard's figures: only rebates recorded for this facility, on contracts it owns or participates in. On a contract shared with other facilities, getContractPerformance covers the whole contract and can show more. Open-period projections are not included."
+  "Earned rebates come from the rebate ledger: rows whose pay period ended in the window. Collected on earned is what was collected against those earned rows (not cash received in the window), outstanding is earned minus collected on those rows, and cash received is every collection dated in the window. Capital paydown is the part applied to equipment balances on tie-in and capital contracts. These are the dashboard's figures: only rebates recorded for this facility, on contracts it owns or participates in. On a contract shared with other facilities, getContractPerformance covers the whole contract and can show more. In the contracts list, earnedYTD and earnedLifetime are per window, and outstandingLifetime is always lifetime, whatever window was asked for. Open-period projections are not included."
 
 export async function loadFacilityAiRebateTotals(
   facilityId: string,

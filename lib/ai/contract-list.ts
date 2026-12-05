@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { contractsPrimaryOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
 import {
+  CONTRACT_EXPIRING_WINDOW_DAYS,
   daysUntilExpiration,
   effectiveContractStatus,
   effectiveStatusWhere,
@@ -59,11 +60,11 @@ export interface AiContractList<Row> {
   contracts: Row[]
 }
 
-const FACILITY_BASIS =
-  "Contracts your facility owns or participates in. Status is the lifecycle status from the contract's dates (expiring means in force and ending within the lifecycle window), not the stored status field. daysLeft counts days to the expiration date; evergreen contracts have no expiration date."
+const STATUS_NOTE = `Status is the lifecycle status from the contract's dates, not the stored status field: expiring means in force and ending within ${CONTRACT_EXPIRING_WINDOW_DAYS} days, active means in force and ending later, so active alone leaves out in-force contracts in that window. A contract already marked expiring stays expiring even with more days left, so for "ending in the next N days" questions filter with expiringWithinDays, not status. Draft and pending contracts are reported as draft or pending whatever their dates, while the contracts page's lifecycle counts can count an in-term draft as active or expiring. With no status filter, in-force contracts come first (soonest expiration first), then the rest. daysLeft counts days to the expiration date; evergreen contracts have no expiration date.`
 
-const VENDOR_BASIS =
-  "Contracts where your vendor is the primary vendor, limited to the divisions you can see. Contracts you are only a grouped secondary vendor on are not listed. Status is the lifecycle status from the contract's dates (expiring means in force and ending within the lifecycle window), not the stored status field. daysLeft counts days to the expiration date; evergreen contracts have no expiration date."
+const FACILITY_BASIS = `Contracts your facility owns or participates in. ${STATUS_NOTE}`
+
+const VENDOR_BASIS = `Contracts where your vendor is the primary vendor, limited to the divisions you can see. Contracts you are only a grouped secondary vendor on are not listed. ${STATUS_NOTE}`
 
 function isoDay(d: Date): string {
   return d.toISOString().slice(0, 10)
@@ -89,6 +90,23 @@ const ORDER_BY: Prisma.ContractOrderByWithRelationInput[] = [
   { expirationDate: "asc" },
   { id: "asc" },
 ]
+
+async function findInForceFirst<T>(
+  where: Prisma.ContractWhereInput,
+  filter: AiContractListFilter,
+  asOf: Date,
+  find: (where: Prisma.ContractWhereInput, take: number) => Promise<T[]>,
+): Promise<T[]> {
+  if (filter.status !== null || filter.expiringWithinDays !== null) {
+    return find(where, AI_CONTRACT_LIST_LIMIT)
+  }
+  const inForce = inForceContractWhere(asOf)
+  const first = await find({ AND: [where, inForce] }, AI_CONTRACT_LIST_LIMIT)
+  const room = AI_CONTRACT_LIST_LIMIT - first.length
+  if (room <= 0) return first
+  const rest = await find({ AND: [where, { NOT: inForce }] }, room)
+  return [...first, ...rest]
+}
 
 interface ContractListRecord {
   id: string
@@ -139,20 +157,22 @@ export async function loadFacilityAiContractList(
   const where = aiContractListWhere(contractsOwnedByFacility(facilityId), filter, asOf)
   const [totalMatching, rows] = await Promise.all([
     prisma.contract.count({ where }),
-    prisma.contract.findMany({
-      where,
-      orderBy: ORDER_BY,
-      take: AI_CONTRACT_LIST_LIMIT,
-      select: {
-        id: true,
-        name: true,
-        contractNumber: true,
-        status: true,
-        effectiveDate: true,
-        expirationDate: true,
-        vendor: { select: { name: true } },
-      },
-    }),
+    findInForceFirst(where, filter, asOf, (w, take) =>
+      prisma.contract.findMany({
+        where: w,
+        orderBy: ORDER_BY,
+        take,
+        select: {
+          id: true,
+          name: true,
+          contractNumber: true,
+          status: true,
+          effectiveDate: true,
+          expirationDate: true,
+          vendor: { select: { name: true } },
+        },
+      }),
+    ),
   ])
   return listResult(
     FACILITY_BASIS,
@@ -176,20 +196,22 @@ export async function loadVendorAiContractList(
   )
   const [totalMatching, rows] = await Promise.all([
     prisma.contract.count({ where }),
-    prisma.contract.findMany({
-      where,
-      orderBy: ORDER_BY,
-      take: AI_CONTRACT_LIST_LIMIT,
-      select: {
-        id: true,
-        name: true,
-        contractNumber: true,
-        status: true,
-        effectiveDate: true,
-        expirationDate: true,
-        facility: { select: { name: true } },
-      },
-    }),
+    findInForceFirst(where, filter, asOf, (w, take) =>
+      prisma.contract.findMany({
+        where: w,
+        orderBy: ORDER_BY,
+        take,
+        select: {
+          id: true,
+          name: true,
+          contractNumber: true,
+          status: true,
+          effectiveDate: true,
+          expirationDate: true,
+          facility: { select: { name: true } },
+        },
+      }),
+    ),
   ])
   return listResult(
     VENDOR_BASIS,

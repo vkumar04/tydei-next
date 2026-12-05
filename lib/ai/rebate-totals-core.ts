@@ -34,7 +34,7 @@ export interface AiRebateTotalsContract {
   contractName: string
   earnedYTD: number
   earnedLifetime: number
-  outstanding: number
+  outstandingLifetime: number
 }
 
 export interface AiRebateTotals<Contract extends AiRebateTotalsContract>
@@ -51,7 +51,7 @@ export interface RankedAiRebateContract {
   contractId: string
   earnedYTD: number
   earnedLifetime: number
-  outstanding: number
+  outstandingLifetime: number
 }
 
 export interface AiRebateTotalsCore {
@@ -108,9 +108,9 @@ export function buildAiRebateTotalsCore(
       contractId,
       earnedYTD: sumEarnedRebatesInWindow(list, ytdStart, asOf),
       earnedLifetime: sumEarnedRebatesLifetime(list, asOf),
-      outstanding: sumOutstandingRebates(list, asOf),
+      outstandingLifetime: sumOutstandingRebates(list, asOf),
     }))
-    .filter((c) => c.earnedLifetime !== 0 || c.outstanding !== 0)
+    .filter((c) => c.earnedLifetime !== 0 || c.outstandingLifetime !== 0)
     .sort((a, b) =>
       window === "lifetime"
         ? b.earnedLifetime - a.earnedLifetime || b.earnedYTD - a.earnedYTD

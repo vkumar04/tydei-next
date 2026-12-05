@@ -172,9 +172,9 @@ describe("getRebateTotals equals the dashboard KPI", () => {
       contractName: "Smith & Nephew Rebate Agreement",
       vendor: "SMITH & NEPHEW INC",
       earnedLifetime: 919_491.36,
-      outstanding: 919_491.36,
+      outstandingLifetime: 919_491.36,
     })
-    expect(ai.contracts[2]!.outstanding).toBeCloseTo(-9_438.37, 2)
+    expect(ai.contracts[2]!.outstandingLifetime).toBeCloseTo(-9_438.37, 2)
     const nameQuery = vi.mocked(prisma.contract.findMany).mock.calls.find(
       (c) => (c[0] as { select?: { name?: boolean } } | undefined)?.select?.name,
     )![0] as { where: { AND: unknown[] } }

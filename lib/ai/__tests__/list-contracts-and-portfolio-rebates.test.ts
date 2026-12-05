@@ -143,13 +143,13 @@ describe("facility listContracts", () => {
   it("lists contracts the facility owns or participates in, never another facility's", async () => {
     const list = await facilityList({})
     expect(ids(list)).toEqual([
-      "c-lapsed",
       "c-expiring",
       "c-secondary",
       "c-participant",
       "c-active",
-      "c-draft",
       "c-evergreen",
+      "c-lapsed",
+      "c-draft",
     ])
     expect(ids(list)).not.toContain("c-other-fac")
     expect(list.totalMatching).toBe(7)
@@ -206,6 +206,20 @@ describe("facility listContracts", () => {
     expect(findMany.take).toBe(AI_CONTRACT_LIST_LIMIT)
   })
 
+  it("puts in-force contracts first when the list is truncated", async () => {
+    state.contracts = [
+      ...Array.from({ length: AI_CONTRACT_LIST_LIMIT + 5 }, (_, i) =>
+        contract(`c-old-${String(i).padStart(3, "0")}`, { status: "expired", expirationDate: day("2020-01-01") }),
+      ),
+      contract("c-live", { expirationDate: day("2027-08-01") }),
+    ]
+    const list = await facilityList({})
+    expect(list.contracts[0]).toMatchObject({ contractId: "c-live", status: "active" })
+    expect(list.returned).toBe(AI_CONTRACT_LIST_LIMIT)
+    expect(list.totalMatching).toBe(AI_CONTRACT_LIST_LIMIT + 6)
+    expect(list.truncated).toBe(true)
+  })
+
   it("logs a tagged error with the facility and returns a safe message", async () => {
     state.fail = true
     const spy = vi.spyOn(console, "error").mockImplementation(() => {})
@@ -224,7 +238,7 @@ describe("facility listContracts", () => {
 describe("vendor listContracts", () => {
   it("lists only contracts where the vendor is primary, never grouped-secondary or other vendors'", async () => {
     const list = await vendorList(undefined)
-    expect(ids(list)).toEqual(["c-lapsed", "c-expiring", "c-participant", "c-active", "c-draft", "c-evergreen"])
+    expect(ids(list)).toEqual(["c-expiring", "c-participant", "c-active", "c-evergreen", "c-lapsed", "c-draft"])
     expect(ids(list)).not.toContain("c-secondary")
     expect(ids(list)).not.toContain("c-other-fac")
     expect(list.contracts.find((c) => c.contractId === "c-participant")).toMatchObject({
@@ -237,11 +251,11 @@ describe("vendor listContracts", () => {
       "c-expiring",
       "c-participant",
       "c-active",
-      "c-draft",
       "c-evergreen",
+      "c-draft",
     ])
     expect(ids(await vendorList(["d-b"]))).not.toContain("c-expiring")
-    expect(ids(await vendorList([]))).toEqual(["c-participant", "c-active", "c-draft", "c-evergreen"])
+    expect(ids(await vendorList([]))).toEqual(["c-participant", "c-active", "c-evergreen", "c-draft"])
   })
 
   it("answers the expiring-within question on the primary scope", async () => {
