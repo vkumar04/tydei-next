@@ -17,10 +17,14 @@ import {
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import { blendConstructsToScenarios } from "@/lib/prospective-analysis/blend-constructs"
 import { recommendationForDealScore } from "@/lib/prospective-analysis/deal-score"
+import { callerVendorDivisionIds } from "@/lib/divisions/caller-divisions"
+import { pendingContractDivisionVisibleWhere } from "@/lib/actions/contracts-vendor-auth"
 import {
-  callerVendorDivisionIds,
-  divisionScopeWhere,
-} from "@/lib/divisions/caller-divisions"
+  assertVendorArtifactEditable,
+  isVendorArtifactEditable,
+} from "@/lib/divisions/vendor-artifact-scope"
+import { failAction, UserFacingError, type ActionFailure } from "@/lib/action-result"
+import { unstable_rethrow } from "next/navigation"
 import {
   divisionCategoryKeySet,
   categoryInDivisionScope,
@@ -84,6 +88,7 @@ export interface VendorProposal {
   status: "draft" | "submitted" | "accepted" | "rejected"
   stage: "draft" | "scored" | "analyzed"
   editable: boolean
+  sharedReadOnly?: boolean
   itemCount: number
   totalProposedCost: number
   dealScore: ProposalDealScore | null
@@ -286,10 +291,31 @@ export async function createProposal(input: {
   aiNotes?: string
   proposalTerms?: ProposalTermSummary[]
   vendorDivisionId?: string | null
-}): Promise<VendorProposal> {
+}): Promise<VendorProposal | ActionFailure> {
   const { vendor, user } = await requireVendor()
-  await requireCanMutate()
-  const creatorDivisionIds = await callerVendorDivisionIds(user.id, vendor.id)
+  try {
+    await requireCanMutate()
+    return await createProposalForVendor(vendor, user.id, input)
+  } catch (err) {
+    unstable_rethrow(err)
+    return failAction("[createProposal]", err, "Failed to create the proposal", {
+      vendorId: vendor.id,
+    })
+  }
+}
+
+const NO_DIVISION_PROPOSAL_MESSAGE =
+  "You are not a member of any division, so you can't create a proposal. Ask an administrator to add you to a division first."
+
+async function createProposalForVendor(
+  vendor: { id: string; name: string },
+  userId: string,
+  input: Parameters<typeof createProposal>[0],
+): Promise<VendorProposal> {
+  const creatorDivisionIds = await callerVendorDivisionIds(userId, vendor.id)
+  if (creatorDivisionIds !== undefined && creatorDivisionIds.length === 0) {
+    throw new UserFacingError(NO_DIVISION_PROPOSAL_MESSAGE)
+  }
   let stampedDivisionId = creatorDivisionIds?.[0] ?? null
   if (input.vendorDivisionId) {
     const inCallerScope =
@@ -301,7 +327,7 @@ export async function createProposal(input: {
           select: { id: true },
         })
       : null
-    if (!division) throw new Error("Division not found")
+    if (!division) throw new UserFacingError("Division not found")
     stampedDivisionId = division.id
   }
 
@@ -407,22 +433,55 @@ export async function updateProposal(input: {
   gpoFee?: number
   aiNotes?: string
   proposalTerms?: ProposalTermSummary[]
-}): Promise<VendorProposal> {
+}): Promise<VendorProposal | ActionFailure> {
   const { vendor, user } = await requireVendor()
-  await requireCanMutate()
-  const divisionScope = await divisionScopeWhere(
-    await callerVendorDivisionIds(user.id, vendor.id),
-  )
-  const existingRow = await prisma.pendingContract.findFirst({
-    where: {
-      id: input.proposalId,
+  try {
+    await requireCanMutate()
+    return await updateProposalForVendor(vendor.id, user.id, input)
+  } catch (err) {
+    unstable_rethrow(err)
+    return failAction("[updateProposal]", err, "Failed to update the proposal", {
       vendorId: vendor.id,
-      ...onlyProspectiveProposalRows(),
-      ...divisionScope,
+    })
+  }
+}
+
+async function findVisibleProposalRow(
+  vendorId: string,
+  proposalId: string,
+  divisionIds: string[] | undefined,
+) {
+  return prisma.pendingContract.findFirst({
+    where: {
+      AND: [
+        { id: proposalId, vendorId },
+        onlyProspectiveProposalRows(),
+        pendingContractDivisionVisibleWhere(divisionIds),
+      ],
     },
-    select: { id: true, submittedAt: true, pricingData: true },
+    select: { id: true, submittedAt: true, pricingData: true, vendorDivisionId: true },
   })
-  if (!existingRow) throw new Error("Proposal not found")
+}
+
+async function findEditableProposalRow(
+  vendorId: string,
+  proposalId: string,
+  divisionIds: string[] | undefined,
+) {
+  const row = await findVisibleProposalRow(vendorId, proposalId, divisionIds)
+  if (!row) throw new UserFacingError("Proposal not found")
+  assertVendorArtifactEditable(divisionIds, row.vendorDivisionId)
+  return row
+}
+
+async function updateProposalForVendor(
+  vendorId: string,
+  userId: string,
+  input: Parameters<typeof updateProposal>[0],
+): Promise<VendorProposal> {
+  const vendor = { id: vendorId }
+  const divisionIds = await callerVendorDivisionIds(userId, vendorId)
+  const existingRow = await findEditableProposalRow(vendorId, input.proposalId, divisionIds)
   const existing = (existingRow.pricingData ?? {}) as Record<string, unknown>
   const totalCost = input.pricingItems.reduce(
     (s, p) => s + p.proposedPrice * (p.quantity ?? 1),
@@ -460,22 +519,29 @@ export async function updateProposal(input: {
   return serialize(payloadToProposal(row.id, vendor.id, row.submittedAt, merged))
 }
 
-export async function deleteProposal(id: string): Promise<void> {
+export async function deleteProposal(id: string): Promise<void | ActionFailure> {
   const { vendor, user } = await requireVendor()
-  await requireCanMutate()
-  const divisionIds = await callerVendorDivisionIds(user.id, vendor.id)
-  const divisionScope = await divisionScopeWhere(divisionIds)
-
-  const pending = await prisma.pendingContract.findFirst({
-    where: {
-      id,
+  try {
+    await requireCanMutate()
+    await deleteProposalForVendor(vendor.id, user.id, id)
+  } catch (err) {
+    unstable_rethrow(err)
+    return failAction("[deleteProposal]", err, "Failed to delete the proposal", {
       vendorId: vendor.id,
-      ...onlyProspectiveProposalRows(),
-      ...divisionScope,
-    },
-    select: { id: true },
-  })
+    })
+  }
+}
+
+async function deleteProposalForVendor(
+  vendorId: string,
+  userId: string,
+  id: string,
+): Promise<void> {
+  const vendor = { id: vendorId }
+  const divisionIds = await callerVendorDivisionIds(userId, vendorId)
+  const pending = await findVisibleProposalRow(vendorId, id, divisionIds)
   if (pending) {
+    assertVendorArtifactEditable(divisionIds, pending.vendorDivisionId)
     // auth-scope-scanner-skip: row authorized via vendor-scoped findFirst above
     await prisma.pendingContract.delete({ where: { id: pending.id } })
     return
@@ -490,7 +556,7 @@ export async function deleteProposal(id: string): Promise<void> {
         })
 
   if (!alert) {
-    throw new Error("Proposal not found")
+    throw new UserFacingError("Proposal not found")
   }
 
   // auth-scope-scanner-skip: row authorized via vendor-scoped findFirst above
@@ -561,6 +627,11 @@ export async function getVendorBenchmarks(): Promise<VendorBenchmarkRow[]> {
       dataDate: b.dataDate ? b.dataDate.toISOString().slice(0, 10) : null,
     })),
   )
+}
+
+function withSharedReadOnly<T extends VendorProposal>(proposal: T, isPendingRow = true): T {
+  if (!isPendingRow || proposal.editable) return proposal
+  return { ...proposal, sharedReadOnly: true }
 }
 
 function payloadToProposal(
@@ -685,16 +756,17 @@ export async function getVendorProposals(
 ): Promise<VendorProposal[]> {
   const { vendor, user } = await requireVendor()
   const divisionIds = await callerVendorDivisionIds(user.id, vendor.id)
-  const divisionScope = await divisionScopeWhere(divisionIds)
 
   const [pendingRows, legacyAlerts] = await Promise.all([
     prisma.pendingContract.findMany({
       where: {
-        vendorId: vendor.id,
-        ...onlyProspectiveProposalRows(),
-        ...divisionScope,
+        AND: [
+          { vendorId: vendor.id },
+          onlyProspectiveProposalRows(),
+          pendingContractDivisionVisibleWhere(divisionIds),
+        ],
       },
-      select: { id: true, submittedAt: true, pricingData: true },
+      select: { id: true, submittedAt: true, pricingData: true, vendorDivisionId: true },
       orderBy: { submittedAt: "desc" },
     }),
     divisionIds === undefined
@@ -712,11 +784,14 @@ export async function getVendorProposals(
 
   const proposals = [
     ...pendingRows.map((p) =>
-      payloadToProposal(
-        p.id,
-        vendor.id,
-        p.submittedAt,
-        (p.pricingData ?? {}) as Record<string, unknown>,
+      withSharedReadOnly(
+        payloadToProposal(
+          p.id,
+          vendor.id,
+          p.submittedAt,
+          (p.pricingData ?? {}) as Record<string, unknown>,
+          isVendorArtifactEditable(divisionIds, p.vendorDivisionId),
+        ),
       ),
     ),
     ...legacyAlerts.map((a) =>
@@ -740,17 +815,8 @@ export async function getVendorProposalDetail(
 ): Promise<VendorProposalDetail> {
   const { vendor, user } = await requireVendor()
   const divisionIds = await callerVendorDivisionIds(user.id, vendor.id)
-  const divisionScope = await divisionScopeWhere(divisionIds)
 
-  const pending = await prisma.pendingContract.findFirst({
-    where: {
-      id,
-      vendorId: vendor.id,
-      ...onlyProspectiveProposalRows(),
-      ...divisionScope,
-    },
-    select: { id: true, submittedAt: true, pricingData: true },
-  })
+  const pending = await findVisibleProposalRow(vendor.id, id, divisionIds)
   const legacy =
     pending || divisionIds !== undefined
       ? null
@@ -765,7 +831,16 @@ export async function getVendorProposalDetail(
   const meta = ((pending ? pending.pricingData : legacy!.metadata) ??
     {}) as Record<string, unknown>
 
-  const base = payloadToProposal(id, vendor.id, createdAt, meta, !!pending)
+  const base = withSharedReadOnly(
+    payloadToProposal(
+      id,
+      vendor.id,
+      createdAt,
+      meta,
+      pending !== null && isVendorArtifactEditable(divisionIds, pending.vendorDivisionId),
+    ),
+    pending !== null,
+  )
 
   const terms = meta.terms as
     | {
@@ -841,24 +916,28 @@ export async function getVendorProposalDetail(
 export async function updateProposalOpportunity(input: {
   proposalId: string
   scenario: ProposalOpportunityScenario
-}): Promise<void> {
+}): Promise<void | ActionFailure> {
   const { vendor, user } = await requireVendor()
-  await requireCanMutate()
-  const parsed = opportunityScenarioSchema.safeParse(input.scenario)
-  if (!parsed.success) throw new Error("Invalid opportunity scenario")
-  const divisionScope = await divisionScopeWhere(
-    await callerVendorDivisionIds(user.id, vendor.id),
-  )
-  const row = await prisma.pendingContract.findFirst({
-    where: {
-      id: input.proposalId,
+  try {
+    await requireCanMutate()
+    await saveProposalOpportunity(vendor.id, user.id, input)
+  } catch (err) {
+    unstable_rethrow(err)
+    return failAction("[updateProposalOpportunity]", err, "Failed to save the opportunity", {
       vendorId: vendor.id,
-      ...onlyProspectiveProposalRows(),
-      ...divisionScope,
-    },
-    select: { id: true, pricingData: true },
-  })
-  if (!row) throw new Error("Proposal not found")
+    })
+  }
+}
+
+async function saveProposalOpportunity(
+  vendorId: string,
+  userId: string,
+  input: Parameters<typeof updateProposalOpportunity>[0],
+): Promise<void> {
+  const parsed = opportunityScenarioSchema.safeParse(input.scenario)
+  if (!parsed.success) throw new UserFacingError("Invalid opportunity scenario")
+  const divisionIds = await callerVendorDivisionIds(userId, vendorId)
+  const row = await findEditableProposalRow(vendorId, input.proposalId, divisionIds)
   const meta = (row.pricingData ?? {}) as Record<string, unknown>
   // auth-scope-scanner-skip: row authorized via the vendor-scoped findFirst above
   await prisma.pendingContract.update({

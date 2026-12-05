@@ -12,4 +12,5 @@ export interface VendorReportsContract {
   vendorName: string
   facilityId: string | null
   facilityName: string
+  isPrimary: boolean
 }

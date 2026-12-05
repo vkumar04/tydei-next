@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import React, { useState, useCallback, useLayoutEffect, useRef } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -210,7 +211,7 @@ export function MassUpload({
           } catch (err) {
             updateDocument(doc.id, {
               status: "error",
-              error: err instanceof Error ? err.message : "Extraction failed",
+              error: clientErrorMessage(err, "Extraction failed"),
               progress: 0,
             })
           }
@@ -223,7 +224,7 @@ export function MassUpload({
       } catch (err) {
         updateDocument(doc.id, {
           status: "error",
-          error: err instanceof Error ? err.message : "Processing failed",
+          error: clientErrorMessage(err, "Processing failed"),
           progress: 0,
         })
         processed++

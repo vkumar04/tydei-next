@@ -80,7 +80,7 @@ export async function getAlerts(input: AlertFilters) {
 export async function getAlert(id: string) {
   const { facility } = await requireFacility()
 
-  const alert = await prisma.alert.findUniqueOrThrow({
+  const alert = await prisma.alert.findFirst({
     where: { id, facilityId: facility.id },
     include: {
       contract: {
@@ -93,6 +93,7 @@ export async function getAlert(id: string) {
       facility: { select: { id: true, name: true } },
     },
   })
+  if (!alert) return null
   return serialize(alert)
 }
 

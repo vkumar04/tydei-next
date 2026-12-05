@@ -20,6 +20,7 @@ import {
   TieInLinkError,
 } from "@/lib/contracts/tie-in-capital-link"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
+import { isAccessDenied } from "@/lib/auth/access-denied"
 import {
   resolveOperatingMode,
   canAutoActivate,
@@ -70,8 +71,10 @@ import {
 } from "@/lib/contracts/pending-capital-items"
 import {
   StaleReviewError,
+  readOnlyRefusal,
   staleReviewResult,
   tieInLinkRefusal,
+  type PendingReviewRefusal,
   type PendingReviewResult,
 } from "@/lib/contracts/pending-review-result"
 import {
@@ -1109,7 +1112,8 @@ export async function approvePendingContract(
   expectedSubmittedAt: string,
 ): Promise<PendingReviewResult<Awaited<ReturnType<typeof materializePending>>>> {
   const { facility, user } = await requireFacility()
-  await requireCanMutate()
+  const denied = await readOnlyReviewRefusal()
+  if (denied) return denied
 
   const pending = await prisma.pendingContract.findUniqueOrThrow({
     where: { id, facilityId: facility.id },
@@ -1126,6 +1130,16 @@ export async function approvePendingContract(
   }
 }
 
+async function readOnlyReviewRefusal(): Promise<PendingReviewRefusal | null> {
+  try {
+    await requireCanMutate()
+    return null
+  } catch (err) {
+    if (isAccessDenied(err)) return readOnlyRefusal(err.message)
+    throw err
+  }
+}
+
 async function recordReviewDecision(
   id: string,
   expectedSubmittedAt: string,
@@ -1133,7 +1147,8 @@ async function recordReviewDecision(
   notes: string,
 ): Promise<PendingReviewResult<null>> {
   const { facility, user } = await requireFacility()
-  await requireCanMutate()
+  const denied = await readOnlyReviewRefusal()
+  if (denied) return denied
 
   const pending = await prisma.pendingContract.findUniqueOrThrow({
     where: { id, facilityId: facility.id },

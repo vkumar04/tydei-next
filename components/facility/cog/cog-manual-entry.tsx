@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: opened only from the CogControlBar and COGRecordsTable Add buttons, both inside ReadOnlyGuard
+
 import { useMountTime } from "@/hooks/use-mount-time"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"

@@ -1,3 +1,4 @@
+import { clientErrorMessage } from "@/lib/action-result"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import type { VendorOption } from "../types"
@@ -200,7 +201,7 @@ export function usePricingAnalysis({
         await joinAndAnalyzePricing(items, file.name, gen)
       } catch (err) {
         if (resetGenRef.current !== gen) return
-        toast.error(err instanceof Error ? err.message : "Price file parse failed")
+        toast.error(clientErrorMessage(err, "Price file parse failed"))
       } finally {
         setPricingAnalyzing(false)
         setPricingPhase(null)
@@ -244,7 +245,7 @@ export function usePricingAnalysis({
       .catch((err) => {
         if (resetGenRef.current !== gen) return
         toast.error(
-          err instanceof Error ? err.message : "Price re-analysis failed",
+          clientErrorMessage(err, "Price re-analysis failed"),
         )
       })
       .finally(() => {

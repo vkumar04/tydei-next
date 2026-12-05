@@ -1,5 +1,8 @@
 "use client"
 
+// read-only-guard-skip: opened only from the contract detail Add Amendment button, which sits inside ReadOnlyGuard
+
+import { clientErrorMessage } from "@/lib/action-result"
 import { keyedBy } from "@/lib/utils/keyed-list"
 import { useState, useRef, useEffect, useCallback } from "react"
 import {
@@ -307,9 +310,7 @@ export function AmendmentExtractor({
       setStage("review")
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Failed to extract amendment. Please try again."
+        clientErrorMessage(err, "Failed to extract amendment. Please try again.")
       )
       setStage("error")
     }
@@ -339,7 +340,7 @@ export function AmendmentExtractor({
             } catch (err) {
               skippedChanges.push({
                 label: change.label,
-                reason: err instanceof Error ? err.message : String(err),
+                reason: clientErrorMessage(err, String(err)),
               })
             }
             break
@@ -350,7 +351,7 @@ export function AmendmentExtractor({
             } catch (err) {
               skippedChanges.push({
                 label: change.label,
-                reason: err instanceof Error ? err.message : String(err),
+                reason: clientErrorMessage(err, String(err)),
               })
             }
             break

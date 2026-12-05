@@ -15,10 +15,3 @@ export async function requireVendorDivisionScope() {
   const divisionIds = await callerVendorDivisionIds(session.user.id, session.vendor.id)
   return { ...session, divisionIds }
 }
-
-export async function divisionScopeWhere(
-  divisionIds: string[] | undefined,
-): Promise<{ vendorDivisionId?: { in: string[] } }> {
-  if (divisionIds === undefined) return {}
-  return { vendorDivisionId: { in: divisionIds } }
-}

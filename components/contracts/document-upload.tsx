@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: opened only from the documents list Upload button, which renders only when useCanMutate() is true
+
 import { useState } from "react"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"

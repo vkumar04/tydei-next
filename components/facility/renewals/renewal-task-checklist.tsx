@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { formatDistanceToNow } from "date-fns"
@@ -45,7 +46,7 @@ export function RenewalTaskChecklist({
       void qc.invalidateQueries({ queryKey: queryKeys.renewals.tasks(contractId) })
     },
     onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : "Failed to update task"
+      const msg = clientErrorMessage(err, "Failed to update task")
       toast.error(msg)
     },
   })

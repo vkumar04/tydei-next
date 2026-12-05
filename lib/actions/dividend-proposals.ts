@@ -1,5 +1,6 @@
 "use server"
 
+import { unstable_rethrow } from "next/navigation"
 import { prisma } from "@/lib/db"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
@@ -160,9 +161,8 @@ export async function saveDividendProposal(
   input: SaveDividendProposalInput,
 ): Promise<DividendProposalListItem | ActionFailure> {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
-  await requireCanMutate()
-
   try {
+    await requireCanMutate()
     const parsed = saveDividendProposalSchema.parse(input)
     const summary = resolveDividendProposalSummary(parsed.payload)
     if (!summary) throw new UserFacingError("Invalid proposal payload")
@@ -234,6 +234,7 @@ export async function saveDividendProposal(
     })
     return serialize(toListItem(created, divisionIds))
   } catch (err) {
+    unstable_rethrow(err)
     return failAction("[saveDividendProposal]", err, "Failed to save the dividend proposal", {
       vendorId: vendor.id,
     })
@@ -242,8 +243,8 @@ export async function saveDividendProposal(
 
 export async function deleteDividendProposal(id: string): Promise<void | ActionFailure> {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
-  await requireCanMutate()
   try {
+    await requireCanMutate()
     const existing = await prisma.dividendProposal.findFirst({
       where: { id, vendorId: vendor.id, ...vendorArtifactDivisionWhere(divisionIds) },
       select: { id: true, vendorDivisionId: true },
@@ -254,6 +255,7 @@ export async function deleteDividendProposal(id: string): Promise<void | ActionF
       where: { id: existing.id, vendorId: vendor.id },
     })
   } catch (err) {
+    unstable_rethrow(err)
     return failAction("[deleteDividendProposal]", err, "Failed to delete the dividend proposal", {
       vendorId: vendor.id,
     })

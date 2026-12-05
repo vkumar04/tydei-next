@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { keyedStrings } from "@/lib/utils/keyed-list"
 import { forwardRef, useImperativeHandle, useMemo, useState } from "react"
 import { clamp } from "@/lib/math/clamp"
@@ -48,6 +49,7 @@ import { cn } from "@/lib/utils"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
 import { queryKeys } from "@/lib/query-keys"
 import { updateProposalOpportunity } from "@/lib/actions/prospective"
+import { useCanMutate } from "@/components/shared/auth/access-context"
 import { useVendorProposalDetail } from "@/hooks/use-prospective"
 import {
   computeOpportunityEngine,
@@ -169,6 +171,7 @@ export const OpportunityEngineSection = forwardRef<
   const [dealCurrentRevenue, setDealCurrentRevenue] = useState<number | null>(null)
   const [dealCurrentSharePct, setDealCurrentSharePct] = useState<number | null>(null)
   const [dealCurrentAsp, setDealCurrentAsp] = useState<number | null>(null)
+  const canMutate = useCanMutate()
   const saveOpportunity = useToastMutation(updateProposalOpportunity, {
     invalidate: [queryKeys.prospective.all],
     success: "Opportunity saved to the proposal",
@@ -456,7 +459,7 @@ export const OpportunityEngineSection = forwardRef<
         audience,
       ),
     saveToProposal: () => {
-      if (!savedProposalId || saveOpportunity.isPending) return false
+      if (!savedProposalId || !canMutate || saveOpportunity.isPending) return false
       saveOpportunity.mutate({
         proposalId: savedProposalId,
         scenario: {
@@ -725,7 +728,7 @@ export const OpportunityEngineSection = forwardRef<
           {aiInsights.error && (
             <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{aiInsights.error.message}</span>
+              <span>{clientErrorMessage(aiInsights.error, "Could not generate insights")}</span>
             </div>
           )}
 

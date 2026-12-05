@@ -1,5 +1,6 @@
 "use client"
 
+import { useCanMutate } from "@/components/shared/auth/access-context"
 import { useState, useMemo } from "react"
 import { useRouter } from "next/navigation"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -49,6 +50,7 @@ export function VendorContractList({ vendorId }: VendorContractListProps) {
     name: string
   } | null>(null)
   const deleteMutation = useDeletePendingContract()
+  const canMutate = useCanMutate()
 
   const { data: pendingData, isLoading: pendingLoading } =
     useVendorPendingContracts(vendorId)
@@ -160,8 +162,9 @@ export function VendorContractList({ vendorId }: VendorContractListProps) {
     if (href) router.push(href)
   }
 
-  const columns = getVendorContractColumns(handleView, (row) =>
-    setDeleteTarget(row),
+  const columns = getVendorContractColumns(
+    handleView,
+    canMutate ? (row) => setDeleteTarget(row) : undefined,
   )
 
   const { totalContracts, totalValue, facilitiesServed, pendingReview } =

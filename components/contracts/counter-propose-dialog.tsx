@@ -1,5 +1,8 @@
 "use client"
 
+// read-only-guard-skip: opened only from the Counter-Propose button in ContractChangeProposalsCard, which sits inside ReadOnlyGuard
+
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -77,7 +80,7 @@ export function CounterProposeDialog({
     },
     onError: (err: unknown) => {
       toast.error(
-        err instanceof Error ? err.message : "Counter-proposal failed",
+        clientErrorMessage(err, "Counter-proposal failed"),
       )
     },
   })

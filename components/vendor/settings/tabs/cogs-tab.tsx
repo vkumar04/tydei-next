@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: rendered only on the vendor settings page, which redirects without settings.view (super tier)
+
 import { placeholderKeys } from "@/lib/utils/keyed-list"
 import { useCallback, useRef } from "react"
 import {

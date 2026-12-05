@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import {
   Card,
@@ -149,7 +150,7 @@ export function ManualEntryTab({
       }
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Couldn't load actuals",
+        clientErrorMessage(err, "Couldn't load actuals"),
       )
     } finally {
       setLoadingActuals(false)

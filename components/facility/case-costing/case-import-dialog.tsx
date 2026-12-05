@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: opened only from the case costing Import button, which sits inside ReadOnlyGuard
+
 import { useState, useRef } from "react"
 import {
   Dialog,

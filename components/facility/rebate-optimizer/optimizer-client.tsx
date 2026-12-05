@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: flag and clear-flag controls render only for writers inside RebateInsightCard (useCanMutate) and AiInsightsPanel (MutateOnly)
+
 import { useId, useMemo, useState } from "react"
 import Link from "next/link"
 import { Sparkles, Zap } from "lucide-react"

@@ -1,5 +1,8 @@
 "use client"
 
+// read-only-guard-skip: Match Pricing, Re-run match, Clear All and the import/mapping openers are in CogControlBar and COGRecordsTable, both inside ReadOnlyGuard
+
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { useSearchParams } from "next/navigation"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -100,7 +103,7 @@ export function COGDataClient({ facilityId }: COGDataClientProps) {
       qc.invalidateQueries({ queryKey: queryKeys.contracts.all })
     },
     onError: (err) => {
-      toast.error(err instanceof Error ? err.message : "Matching failed")
+      toast.error(clientErrorMessage(err, "Matching failed"))
     },
   })
   const backfillMutation = useMutation({
@@ -113,7 +116,7 @@ export function COGDataClient({ facilityId }: COGDataClientProps) {
       qc.invalidateQueries({ queryKey: queryKeys.contracts.all })
     },
     onError: (e) => {
-      toast.error(e instanceof Error ? e.message : "Backfill failed")
+      toast.error(clientErrorMessage(e, "Backfill failed"))
     },
   })
 

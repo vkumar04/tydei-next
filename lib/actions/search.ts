@@ -12,6 +12,7 @@ import {
   purchaseOrderLinesVisibleWhere,
 } from "@/lib/actions/contracts-vendor-auth"
 import { vendorAlertScope } from "@/lib/alerts/vendor-alert-scope"
+import { alertStatusFilterWhere } from "@/lib/alerts/alert-list-filters"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { callerVendorDivisionIds } from "@/lib/divisions/caller-divisions"
 import { serialize } from "@/lib/serialize"
@@ -152,7 +153,10 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
 
     safe(prisma.alert.findMany({
       where: {
-        AND: [...alertScope, { OR: [{ title: search }, { description: search }] }],
+        AND: [
+          ...alertScope,
+          { ...alertStatusFilterWhere("open"), OR: [{ title: search }, { description: search }] },
+        ],
       },
       select: { id: true, title: true, description: true, severity: true, portalType: true },
       take: 5,

@@ -199,7 +199,6 @@ vi.mock("@/lib/db", () => ({
 
 vi.mock("@/lib/divisions/caller-divisions", () => ({
   callerVendorDivisionIds: vi.fn(async () => state.divisionIds),
-  divisionScopeWhere: vi.fn(async () => ({})),
   requireVendorDivisionScope: vi.fn(async () => ({
     vendor: { id: "v1", name: "V1" },
     user: { id: "u1" },
@@ -337,6 +336,7 @@ describe("vendor division isolation", () => {
     state.divisionIds = RESTRICTED
     const rows = await getVendorReportContracts()
     expect(rows.map((r) => r.id).sort()).toEqual(["c-grouped", "c-none", "c-recon"])
+    expect(rows.filter((r) => r.isPrimary).map((r) => r.id).sort()).toEqual(["c-none", "c-recon"])
   })
 
   it("AI chat tools refuse another division's contract", async () => {
@@ -369,7 +369,7 @@ describe("vendor division isolation", () => {
 
   describe("a grouped secondary vendor", () => {
     it("gets 404 on the rebate audit, DCF bundle and renewal-risk detail", async () => {
-      await expect(getVendorRebateCalculationAudit("c-grouped")).rejects.toThrow("Contract not found")
+      await expect(getVendorRebateCalculationAudit("c-grouped")).resolves.toBeNull()
       await expect(getContractDcfBundle("c-grouped")).rejects.toThrow("Contract not found")
       await expect(getVendorRenewalRiskBatch(["c-grouped"])).rejects.toThrow("not accessible")
     })

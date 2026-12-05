@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { Download, Loader2 } from "lucide-react"
 import { toast } from "sonner"
@@ -70,7 +71,7 @@ export function ReportPdfButton({
       URL.revokeObjectURL(url)
       toast.success("PDF downloaded")
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to export PDF")
+      toast.error(clientErrorMessage(err, "Failed to export PDF"))
     } finally {
       setLoading(false)
     }

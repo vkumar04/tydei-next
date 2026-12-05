@@ -25,6 +25,7 @@ import {
 } from "./OpportunityEngineSection"
 import { builderSessionKey } from "@/lib/prospective/builder-session"
 import type { VendorProposal } from "@/lib/actions/prospective"
+import { MutateOnly } from "@/components/shared/auth/can"
 
 interface FacilityOption {
   id: string
@@ -148,18 +149,20 @@ export function ProposalStepper({
             >
               Export CSV — facility proposal
             </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onSelect={() => {
-                if (!exportRef.current?.saveToProposal()) {
-                  toast.error(
-                    "Attach the deal to a saved proposal first (save it above, then Analyze).",
-                  )
-                }
-              }}
-            >
-              Save opportunity to proposal
-            </DropdownMenuItem>
+            <MutateOnly>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onSelect={() => {
+                  if (!exportRef.current?.saveToProposal()) {
+                    toast.error(
+                      "Attach the deal to a saved proposal first (save it above, then Analyze).",
+                    )
+                  }
+                }}
+              >
+                Save opportunity to proposal
+              </DropdownMenuItem>
+            </MutateOnly>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

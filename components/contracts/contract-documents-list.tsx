@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import type { ContractDocument } from "@/lib/generated/prisma/client"
 import { Download, FileText, Loader2, Sparkles, Trash2, Upload } from "lucide-react"
@@ -71,9 +72,7 @@ export function ContractDocumentsList({
       window.location.assign(url)
     } catch (err) {
       toast.error(
-        err instanceof Error && err.message
-          ? `Could not download ${doc.name}: ${err.message}`
-          : `Could not download ${doc.name}`,
+        clientErrorMessage(err, `Could not download ${doc.name}`),
       )
     } finally {
       markDownloading(doc.id, false)
@@ -87,7 +86,7 @@ export function ContractDocumentsList({
       queryClient.invalidateQueries({ queryKey: queryKeys.contracts.all })
       toast.success("Document deleted")
     },
-    onError: (err) => toast.error(err.message || "Failed to delete document"),
+    onError: (err) => toast.error(clientErrorMessage(err, "Failed to delete document")),
   })
 
   async function handleReindex(doc: ContractDocument) {
@@ -121,7 +120,7 @@ export function ContractDocumentsList({
         toast.error(body.error ?? "Re-index failed")
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Re-index failed")
+      toast.error(clientErrorMessage(err, "Re-index failed"))
     } finally {
       setReindexingId(null)
     }

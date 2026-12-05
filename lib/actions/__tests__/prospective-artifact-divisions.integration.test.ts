@@ -14,14 +14,22 @@ const caller = vi.hoisted(() => ({
 
 vi.mock("@/lib/divisions/caller-divisions", () => ({
   callerVendorDivisionIds: vi.fn(async () => caller.divisionIds),
-  divisionScopeWhere: vi.fn(async (ids: string[] | undefined) =>
-    ids === undefined ? {} : { vendorDivisionId: { in: ids } },
-  ),
   requireVendorDivisionScope: vi.fn(async () => ({
     vendor: { id: caller.vendorId, name: "Stryker" },
     user: { id: caller.userId },
     divisionIds: caller.divisionIds,
   })),
+}))
+
+vi.mock("@/lib/actions/auth", () => ({
+  requireVendor: vi.fn(async () => ({
+    vendor: { id: caller.vendorId, name: "Stryker" },
+    user: { id: caller.userId },
+  })),
+}))
+vi.mock("@/lib/actions/auth-permissions", () => ({
+  requireCanMutate: vi.fn(async () => ({ tier: "admin", side: "vendor" })),
+  getCurrentAccessContext: vi.fn(async () => ({ tier: "admin", side: "vendor" })),
 }))
 
 const skip = process.env.RUN_INTEGRATION !== "1"
@@ -68,6 +76,7 @@ let payor: typeof import("@/lib/actions/payor-volume")
 let proposals: typeof import("@/lib/actions/dividend-proposals")
 let dcf: typeof import("@/lib/actions/contract-dcf-links")
 let deleteGuard: typeof import("@/lib/divisions/delete-guard")
+let prospective: typeof import("@/lib/actions/prospective")
 
 const ids = { vendor: "", otherVendor: "", divA: "", divB: "", facility: "", contract: "" }
 
@@ -91,6 +100,7 @@ d("prospective artifacts are scoped by vendor division (real Postgres)", () => {
     proposals = await import("@/lib/actions/dividend-proposals")
     dcf = await import("@/lib/actions/contract-dcf-links")
     deleteGuard = await import("@/lib/divisions/delete-guard")
+    prospective = await import("@/lib/actions/prospective")
 
     const vendor = await prisma.vendor.create({ data: { name: "Stryker Test" } })
     const other = await prisma.vendor.create({ data: { name: "Other Vendor" } })
@@ -651,6 +661,76 @@ d("prospective artifacts are scoped by vendor division (real Postgres)", () => {
       })
       as([ids.divB])
       expect((await dcf.getContractDcfBundle(ids.contract)).linked.map((l) => l.id)).toEqual([legacy.id])
+    })
+  })
+
+  describe("prospective proposals (pending_contract drafts)", () => {
+    async function seedProposal(name: string, vendorDivisionId: string | null) {
+      return prisma.pendingContract.create({
+        data: {
+          vendorId: ids.vendor,
+          vendorName: "Stryker Test",
+          contractName: name,
+          status: "draft",
+          vendorDivisionId,
+          pricingData: { kind: "vendor_proposal", name, facilityIds: [], pricingItems: [], terms: {} },
+        },
+        select: { id: true },
+      })
+    }
+
+    beforeEach(async () => {
+      await prisma.pendingContract.deleteMany({})
+    })
+
+    it("a restricted user with no division sees org-wide proposals read-only and cannot create one", async () => {
+      const shared = await seedProposal("Org-wide", null)
+      await seedProposal("Recon only", ids.divA)
+
+      as([])
+      const rows = await prospective.getVendorProposals()
+      expect(rows.map((r) => [r.name, r.editable])).toEqual([["Org-wide", false]])
+      expect((await prospective.getVendorProposalDetail(shared.id)).name).toBe("Org-wide")
+
+      const del = await prospective.deleteProposal(shared.id)
+      expect(isFailure(del) && del.error).toMatch(/shared across your whole organization/)
+      expect(await prisma.pendingContract.count({ where: { id: shared.id } })).toBe(1)
+
+      const created = await prospective.createProposal({
+        vendorId: ids.vendor,
+        facilityIds: [],
+        pricingItems: [],
+        terms: { contractLength: 12, startDate: "2026-06-01" },
+      })
+      expect(isFailure(created) && created.error).toMatch(/not a member of any division/)
+      expect(await prisma.pendingContract.count()).toBe(2)
+    })
+
+    it("a division member sees its own and org-wide proposals and edits only its own", async () => {
+      const shared = await seedProposal("Org-wide", null)
+      const recon = await seedProposal("Recon only", ids.divA)
+      await seedProposal("Spine only", ids.divB)
+
+      as([ids.divA])
+      const rows = await prospective.getVendorProposals()
+      expect(rows.map((r) => [r.name, r.editable]).sort()).toEqual([
+        ["Org-wide", false],
+        ["Recon only", true],
+      ])
+      expect(isFailure(await prospective.deleteProposal(shared.id))).toBe(true)
+      expect(await prospective.deleteProposal(recon.id)).toBeUndefined()
+      expect(await prisma.pendingContract.count({ where: { id: recon.id } })).toBe(0)
+    })
+
+    it("an unrestricted user sees and edits every proposal", async () => {
+      const shared = await seedProposal("Org-wide", null)
+      await seedProposal("Recon only", ids.divA)
+
+      as(undefined)
+      const rows = await prospective.getVendorProposals()
+      expect(rows.every((r) => r.editable)).toBe(true)
+      expect(rows).toHaveLength(2)
+      expect(await prospective.deleteProposal(shared.id)).toBeUndefined()
     })
   })
 })

@@ -1,5 +1,8 @@
 "use client"
 
+// read-only-guard-skip: opened only from the CogControlBar Vendor Mapping button, which sits inside ReadOnlyGuard
+
+import { clientErrorMessage } from "@/lib/action-result"
 import { useMemo, useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { Check, ChevronDown, Loader2, X } from "lucide-react"
@@ -192,7 +195,7 @@ function MappingRow({
       queryClient.invalidateQueries({ queryKey: queryKeys.contracts.all })
     },
     onError: (err) => {
-      toast.error(err instanceof Error ? err.message : "Re-map failed")
+      toast.error(clientErrorMessage(err, "Re-map failed"))
     },
   })
 

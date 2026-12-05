@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSession } from "@/lib/auth"
@@ -96,7 +97,7 @@ export function AlertsTab() {
     },
     onError: (err: unknown) => {
       const msg =
-        err instanceof Error ? err.message : "Failed to save alert settings"
+        clientErrorMessage(err, "Failed to save alert settings")
       toast.error(msg)
     },
   })

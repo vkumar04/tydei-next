@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useMemo, useState } from "react"
 import {
   Card,
@@ -162,7 +163,7 @@ export function VendorRenewalPipeline({
           setProposalNotes("")
         },
         onError: (e) => {
-          toast.error("Failed to submit proposal", { description: e.message })
+          toast.error("Failed to submit proposal", { description: clientErrorMessage(e, "Please try again.") })
         },
       },
     )
