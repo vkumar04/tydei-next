@@ -231,7 +231,7 @@ export function AlertsInbox({
                   </Button>
                 </>
               ) : null}
-              {onBulkMarkRead ? (
+              {canMutate && onBulkMarkRead ? (
                 <Button
                   size="sm"
                   variant="outline"

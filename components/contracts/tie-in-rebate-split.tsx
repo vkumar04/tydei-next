@@ -16,6 +16,17 @@ import {
 import { queryKeys } from "@/lib/query-keys"
 import { VENDOR_CAPITAL_SPLIT_NOTE } from "@/lib/vendor/contract-header-labels"
 
+export function rebateSplitLabel(
+  contractType: string,
+  split: { capitalPaydown: number; cash: number },
+  linkedTieInCount = 0,
+): string {
+  if (contractType === "capital" && linkedTieInCount > 0) {
+    return `${formatCurrency(split.capitalPaydown)} of collected rebates applied to capital, including linked tie-in contracts · ${formatCurrency(split.cash)} cash rebate`
+  }
+  return `${formatCurrency(split.capitalPaydown)} applied to capital · ${formatCurrency(split.cash)} cash rebate`
+}
+
 interface TieInRebateSplitProps {
   contractId: string
   rebateEarned?: number
@@ -35,14 +46,9 @@ export function TieInRebateSplit({
 
   if (!data || !data.hasSchedule) return null
 
-  const { capitalPaydown, cash } = data.rebateCapitalSplit
-
   return (
     <p className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground">
-      <span>
-        {formatCurrency(capitalPaydown)} applied to capital ·{" "}
-        {formatCurrency(cash)} cash rebate
-      </span>
+      <span>{rebateSplitLabel(data.contractType, data.rebateCapitalSplit, data.linkedTieInCount)}</span>
       <TooltipProvider delayDuration={200}>
         <Tooltip>
           <TooltipTrigger asChild>

@@ -155,9 +155,11 @@ export function VendorInvoiceDetailDialog({
                     </p>
                   </div>
                   <p className="text-sm text-muted-foreground">
-                    {invoice.validated
-                      ? "Reviewed by the facility"
-                      : "Not validated yet"}
+                    {invoice.lineItemCount === 0
+                      ? "No line items to validate"
+                      : invoice.validated
+                        ? "Reviewed by the facility"
+                        : "Not validated yet"}
                   </p>
                 </div>
               )}

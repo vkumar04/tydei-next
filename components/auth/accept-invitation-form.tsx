@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useTransition } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
@@ -49,7 +50,7 @@ export function AcceptInvitationForm({
         invitationId,
       })
       if (error) {
-        toast.error(error.message || "Could not decline this invitation.")
+        toast.error(clientErrorMessage(error, "Could not decline this invitation."))
         return
       }
       toast.success("Invitation declined.")

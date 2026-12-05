@@ -7,6 +7,7 @@ import { requireFacility } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
 import { computeSyntheticContractPeriods } from "@/lib/contracts/synthetic-periods"
 import { getContractCapitalSchedule } from "@/lib/actions/contracts/tie-in"
+import { amortizationCardFigures } from "@/lib/contracts/capital-schedule-types"
 import { buildReportDataRows } from "@/lib/reports/report-data-core"
 import { reportAsOf, withBucketedRebates } from "@/lib/reports/rebate-period-buckets"
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
@@ -106,10 +107,11 @@ export async function getReportData(input: {
       }),
     resolveCapital: async (c) => {
       const sched = await getContractCapitalSchedule(c.id)
+      const figures = amortizationCardFigures(sched)
       return {
         capitalCost: sched.capitalCost,
-        paidToDate: sched.paidToDate,
-        remainingBalance: sched.remainingBalance,
+        paidToDate: figures.paidToDate,
+        remainingBalance: figures.remainingBalance,
       }
     },
   })

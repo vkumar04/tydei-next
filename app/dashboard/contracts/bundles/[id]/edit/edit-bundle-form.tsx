@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: rendered only by the bundle edit page, which redirects read-only users (redirectUnlessCanMutate)
+
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"

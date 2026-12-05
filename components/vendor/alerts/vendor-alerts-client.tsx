@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: Resolve, Dismiss and bulk actions render only when useCanMutate() is true, inside AlertsInbox and AlertsRow
+
 import { useMemo, useState } from "react"
 import { AlertTriangle, Bell, Check, CheckCircle2 } from "lucide-react"
 

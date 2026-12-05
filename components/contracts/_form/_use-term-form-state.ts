@@ -1,11 +1,15 @@
 "use client"
 
-import { useEffect, useMemo } from "react"
+import { useEffect, useMemo, useRef } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { getCategories } from "@/lib/actions/categories"
 import { queryKeys } from "@/lib/query-keys"
 import type { TermFormValues } from "@/lib/validators/contract-terms"
 import { NON_PERCENT_TIER_TERM_TYPES } from "./_term-type-config"
+import {
+  reseedNewTermDates,
+  type NewTermContractDates,
+} from "@/lib/contracts/terms-page-save"
 
 export function useResolvedCategories(
   availableCategories: { id: string; name: string }[],
@@ -112,4 +116,27 @@ export function useTermShapeSelfHeal(
     if (changed) onChange(next)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+}
+
+function termDateKey(value: string | Date | null | undefined): string {
+  if (!value) return ""
+  return value instanceof Date ? value.toISOString() : value
+}
+
+export function useReseedNewTermDates(
+  terms: TermFormValues[],
+  onChange: (terms: TermFormValues[]) => void,
+  contractDates: NewTermContractDates | undefined,
+): void {
+  const startKey = termDateKey(contractDates?.effectiveDate)
+  const endKey = termDateKey(contractDates?.expirationDate)
+  const previousRef = useRef<NewTermContractDates | undefined>(contractDates)
+  useEffect(() => {
+    const previous = previousRef.current
+    const next = { effectiveDate: startKey || null, expirationDate: endKey || null }
+    previousRef.current = next
+    const reseeded = reseedNewTermDates(terms, previous, next)
+    if (reseeded) onChange(reseeded)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startKey, endKey])
 }

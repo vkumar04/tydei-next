@@ -119,6 +119,17 @@ export function buildSeededCapitalLineItem(
   }
 }
 
+export function reseedUntouchedCapitalItem(
+  items: readonly CapitalLineItemDraft[],
+  seeded: CapitalLineItemDraft | null,
+  totalValue: number | null | undefined,
+): CapitalLineItemDraft | null {
+  if (!seeded || items.length !== 1 || items[0] !== seeded) return null
+  const next = Number.isFinite(totalValue) && (totalValue ?? 0) > 0 ? totalValue! : 0
+  if (next === seeded.contractTotal) return null
+  return { ...seeded, contractTotal: next }
+}
+
 interface CapitalLineItemsEditorProps {
   items: CapitalLineItemDraft[]
   onChange: (next: CapitalLineItemDraft[]) => void

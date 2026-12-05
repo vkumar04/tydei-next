@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState, useMemo } from "react"
 import { Download, List } from "lucide-react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -13,6 +14,7 @@ import { queryKeys } from "@/lib/query-keys"
 import { deleteContractPricing } from "@/lib/actions/pricing-files"
 import type { UnifiedPricingRow } from "@/lib/actions/pricing-files"
 import { getPricingColumns } from "@/components/facility/cog/pricing-columns"
+import { useCanMutate } from "@/components/shared/auth/access-context"
 import { DataTable } from "@/components/shared/tables/data-table"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -65,20 +67,21 @@ export function PricingFilesTable({ facilityId }: PricingFilesTableProps) {
       toast.success("Contract pricing row deleted")
     },
     onError: (err) =>
-      toast.error(err instanceof Error ? err.message : "Failed to delete"),
+      toast.error(clientErrorMessage(err, "Failed to delete")),
   })
   const pendingDeleteId = deleteFileMutation.isPending
     ? deleteFileMutation.variables
     : deleteContractPricingMutation.isPending
       ? deleteContractPricingMutation.variables
       : null
+  const canMutate = useCanMutate()
   const columns = useMemo(
     () =>
       getPricingColumns({
-        onDelete: (row) => setPendingDelete(row),
+        onDelete: canMutate ? (row) => setPendingDelete(row) : undefined,
         pendingDeleteId,
       }),
-    [pendingDeleteId],
+    [canMutate, pendingDeleteId],
   )
 
   const files = useMemo(() => data?.files ?? [], [data])

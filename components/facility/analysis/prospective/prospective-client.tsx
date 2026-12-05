@@ -1,5 +1,6 @@
 "use client"
 
+import { useCanMutate } from "@/components/shared/auth/access-context"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import type {
@@ -61,6 +62,7 @@ export function ProspectiveClient({
     () => evaluations ?? [],
     [evaluations],
   )
+  const canMutate = useCanMutate()
   const { mutateAsync: saveEvaluationAsync } = useSaveProposalEvaluation()
   const { mutate: updateEvaluation } = useUpdateProposalEvaluation()
   const { mutate: deleteEvaluation } = useDeleteProposalEvaluation()
@@ -102,6 +104,7 @@ export function ProspectiveClient({
   const handleProposalScored = useCallback(
     (p: ScoredProposal, editingId?: string) => {
       setLastScored(p)
+      if (!canMutate) return
       const payload = {
         vendorName: p.vendorName,
         source: p.source,
@@ -144,7 +147,7 @@ export function ProspectiveClient({
         pendingSaveRef.current = { clientId: p.id, promise }
       }
     },
-    [saveEvaluationAsync, updateEvaluation],
+    [canMutate, saveEvaluationAsync, updateEvaluation],
   )
 
   const handleRerun = useCallback((p: ScoredProposal) => {
@@ -163,6 +166,7 @@ export function ProspectiveClient({
 
   const handleRemoveProposal = useCallback(
     (id: string) => {
+      if (!canMutate) return
       deleteEvaluation(id)
       setComparisonSelection((prev) => prev.filter((x) => x !== id))
       setLastScored((prev) =>
@@ -170,18 +174,18 @@ export function ProspectiveClient({
       )
       setRerunTarget((prev) => (prev?.id === id ? null : prev))
     },
-    [deleteEvaluation],
+    [canMutate, deleteEvaluation],
   )
 
   const handleUploadReset = useCallback(() => {
     const removedIds = new Set(
       scoredProposals.filter((p) => p.source === "upload").map((p) => p.id),
     )
-    deleteEvaluationsBySource("upload")
+    if (canMutate) deleteEvaluationsBySource("upload")
     setComparisonSelection((prev) => prev.filter((id) => !removedIds.has(id)))
     setLastScored((prev) => (prev?.source === "upload" ? null : prev))
     setPhase("idle")
-  }, [scoredProposals, deleteEvaluationsBySource])
+  }, [canMutate, scoredProposals, deleteEvaluationsBySource])
 
   const handlePricingAnalysisComplete = useCallback(
     (record: PricingFileAnalysisRecord) => {

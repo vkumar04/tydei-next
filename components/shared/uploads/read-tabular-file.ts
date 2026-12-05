@@ -1,3 +1,4 @@
+import { clientErrorMessage } from "@/lib/action-result"
 import { matrixToHeadersAndRows } from "@/lib/utils/tabular/detect-headers"
 import { parseCsvRow } from "@/lib/csv/parse-row"
 
@@ -42,7 +43,7 @@ export async function readPricingRows(
   try {
     workbook = XLSX.read(arrayBuffer, { type: "array" })
   } catch (err) {
-    const message = err instanceof Error ? err.message : ""
+    const message = clientErrorMessage(err, "")
     if (message.includes("end of central directory")) {
       throw new Error(
         "This file doesn't look like a valid .xlsx workbook. If it's a CSV, rename the extension to .csv and re-upload.",

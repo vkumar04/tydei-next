@@ -13,7 +13,11 @@ vi.mock("@/lib/db", () => ({
 }))
 
 import { Prisma } from "@/lib/generated/prisma/client"
-import { gateVendorInvoicePricing, type VendorInvoiceSource } from "@/lib/invoices/vendor-rows"
+import {
+  gateVendorInvoicePricing,
+  vendorInvoicePricingVisible,
+  type VendorInvoiceSource,
+} from "@/lib/invoices/vendor-rows"
 
 const VENDOR = "ven-a"
 
@@ -180,5 +184,17 @@ describe("gateVendorInvoicePricing", () => {
         "variancePercent",
       ].sort(),
     )
+  })
+})
+
+describe("an invoice with no line items", () => {
+  it("is never shown as a validated variance", async () => {
+    expect(
+      vendorInvoicePricingVisible(invoice({ lineItems: [] }), {
+        primaryContractIds: new Set(["ctr-own"]),
+      }),
+    ).toBe(false)
+    const [row] = await gateVendorInvoicePricing([invoice({ lineItems: [] })], VENDOR, undefined)
+    expect(row).toMatchObject({ pricingVisible: false, variance: null, variancePercent: null })
   })
 })

@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState, useMemo } from "react"
 import { useSearchParams } from "next/navigation"
 import { Plus, Download, ChevronLeft, ChevronRight, Loader2 } from "lucide-react"
@@ -210,7 +211,7 @@ export function COGRecordsTable({
         toast.success("Export downloaded")
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Export failed")
+      toast.error(clientErrorMessage(err, "Export failed"))
     } finally {
       setExporting(false)
     }

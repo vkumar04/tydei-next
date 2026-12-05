@@ -200,7 +200,6 @@ export function useUpdateContract() {
       queryClient.invalidateQueries({
         queryKey: queryKeys.contracts.detail(variables.id),
       })
-      toast.success("Contract updated successfully")
       if (data.tieInCapitalLinkCleared) toast.warning(TIE_IN_LINK_CLEARED_NOTICE, { duration: 12_000 })
       const unlinkedNotice = tieInLinksUnlinkedNotice(data.tieInLinksUnlinked)
       if (unlinkedNotice) toast.warning(unlinkedNotice, { duration: 12_000 })

@@ -1,5 +1,8 @@
 "use client"
 
+// read-only-guard-skip: rendered only by the vendor new contract page, which redirects read-only users (redirectUnlessCanMutate)
+
+import { clientErrorMessage } from "@/lib/action-result"
 import { listPriceSumHint, sumListPrices } from "@/lib/contracts/list-price-sum"
 import { newRowKey } from "@/hooks/use-row-keys"
 import { useState, useCallback, useTransition } from "react"
@@ -237,9 +240,7 @@ export function VendorContractSubmission({
         parsed = await parsePricingFile(file)
       } catch (err) {
         toast.error(
-          err instanceof Error
-            ? err.message
-            : "Failed to read the pricing file. Please check the format.",
+          clientErrorMessage(err, "Failed to read the pricing file. Please check the format."),
         )
         return
       }
@@ -728,14 +729,17 @@ export function VendorContractSubmission({
         : undefined,
     })
 
-      try {
-        const { results } = await create.mutateAsync({
-          submission: buildPayloadFor(undefined),
-          targets: submitTargets.map((facId) => ({
-            facilityId: facId,
-            facilityName: facId ? facilities.find((f) => f.id === facId)?.name : undefined,
-          })),
-        })
+        const outcome = await create
+          .mutateAsync({
+            submission: buildPayloadFor(undefined),
+            targets: submitTargets.map((facId) => ({
+              facilityId: facId,
+              facilityName: facId ? facilities.find((f) => f.id === facId)?.name : undefined,
+            })),
+          })
+          .catch(() => null)
+        if (!outcome) return
+        const { results } = outcome
         const failures = results
           .map((r, i) =>
             r.status === "rejected"
@@ -786,8 +790,6 @@ export function VendorContractSubmission({
         toast.error(
           `Submitted to ${successes} of ${results.length} facilities. Failed: ${detail}`,
         )
-      } catch {
-      }
     })
   }
 
@@ -851,7 +853,7 @@ export function VendorContractSubmission({
             )
             .catch((err: unknown) => {
               setAdditionalDocs((prev) => prev.filter((d) => d.file !== file))
-              toast.error(err instanceof Error ? err.message : `Upload of ${file.name} failed`)
+              toast.error(clientErrorMessage(err, `Upload of ${file.name} failed`))
             })
         }}
         onRemoveDoc={(i) => {
@@ -966,6 +968,10 @@ export function VendorContractSubmission({
             <ContractTermsCard
               contractTerms={contractTerms}
               onContractTermsChange={setContractTerms}
+              contractDates={{
+                effectiveDate: effectiveDate ? format(effectiveDate, "yyyy-MM-dd") : null,
+                expirationDate: expirationDate ? format(expirationDate, "yyyy-MM-dd") : null,
+              }}
             />
           </div>
 

@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: opened only from the Pricing Files import buttons in UploadedPricingFilesCard, which sit inside ReadOnlyGuard
+
 import { keyedBy } from "@/lib/utils/keyed-list"
 import { useState, useEffect, useRef } from "react"
 import { Loader2, Sparkles } from "lucide-react"

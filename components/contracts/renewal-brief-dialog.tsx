@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { keyedBy } from "@/lib/utils/keyed-list"
 import { useEffect, useRef } from "react"
 import { toast } from "sonner"
@@ -96,9 +97,7 @@ export function RenewalBriefDialog({
         {query.error ? (
           <div className="rounded-md border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
             Failed to generate renewal brief:{" "}
-            {query.error instanceof Error
-              ? query.error.message
-              : "Unknown error"}
+            {clientErrorMessage(query.error, "Unknown error")}
           </div>
         ) : isPending || !brief ? (
           <BriefSkeleton />

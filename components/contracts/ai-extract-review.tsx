@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { keyedBy } from "@/lib/utils/keyed-list"
 import { useMemo, useRef, useState } from "react"
 import {
@@ -171,7 +172,7 @@ export function AIExtractReview({
       setPricingFileName(file.name)
       setPricingCategories(result.categories)
     } catch (err) {
-      setPricingError(err instanceof Error ? err.message : "Failed to parse pricing file")
+      setPricingError(clientErrorMessage(err, "Failed to parse pricing file"))
     } finally {
       setPricingLoading(false)
     }

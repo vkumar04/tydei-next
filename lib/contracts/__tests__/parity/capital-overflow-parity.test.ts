@@ -112,6 +112,7 @@ const OVERFLOW = COLLECTED_IN_GROUP - CAPACITY
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: {
+      count: vi.fn(async () => 0),
       findFirst: vi.fn(async ({ where }: { where: unknown }) =>
         CONTRACTS.find((c) => matches(c, where)) ?? null,
       ),

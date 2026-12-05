@@ -173,6 +173,77 @@ function scanSource(
   return hits
 }
 
+const RESULT_RETURN = /\b(SafeResult|ActionResult|ActionFailure|PendingReviewResult)\b/
+
+function throwingGateFacts(body: ts.Node): { direct: boolean; helperCalls: Set<string> } {
+  const facts = { direct: false, helperCalls: new Set<string>() }
+  const visit = (node: ts.Node, guarded: boolean): void => {
+    if (ts.isTryStatement(node)) {
+      visit(node.tryBlock, true)
+      if (node.catchClause) visit(node.catchClause, guarded)
+      if (node.finallyBlock) visit(node.finallyBlock, guarded)
+      return
+    }
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+      const name = node.expression.text
+      if (name === "toSafeResult") {
+        for (const arg of node.arguments) visit(arg, true)
+        return
+      }
+      if (!guarded) {
+        if (name === "requireCanMutate") facts.direct = true
+        else facts.helperCalls.add(name)
+      }
+    }
+    ts.forEachChild(node, (c) => visit(c, guarded))
+  }
+  visit(body, false)
+  return facts
+}
+
+function scanGateOutsideTry(rel: string, text: string): Hit[] {
+  const sf = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+  const fns = topLevelFunctions(sf)
+  const facts = new Map<string, { direct: boolean; helperCalls: Set<string>; result: boolean }>()
+  for (const f of fns) {
+    if (!f.fn.body) continue
+    const result = f.fn.type ? RESULT_RETURN.test(f.fn.type.getText(sf)) : false
+    facts.set(f.name, { ...throwingGateFacts(f.fn.body), result })
+  }
+  const throwsGate = (name: string, seen: Set<string>): boolean => {
+    const f = facts.get(name)
+    if (!f || seen.has(name)) return false
+    seen.add(name)
+    if (f.direct) return true
+    for (const callee of f.helperCalls) {
+      const helper = facts.get(callee)
+      if (helper && !helper.result && throwsGate(callee, seen)) return true
+    }
+    return false
+  }
+  const hits: Hit[] = []
+  for (const f of fns) {
+    const fact = facts.get(f.name)
+    if (!fact?.result) continue
+    if (!throwsGate(f.name, new Set())) continue
+    const line = sf.getLineAndCharacterOfPosition(f.fn.getStart(sf)).line + 1
+    hits.push({ file: rel, fn: f.name, line })
+  }
+  return hits
+}
+
+async function scanResultActionsForThrownGate(): Promise<Hit[]> {
+  const files: string[] = []
+  await walk(path.join(REPO_ROOT, "lib/actions"), files, (n) => n.endsWith(".ts") || n.endsWith(".tsx"))
+  const hits: Hit[] = []
+  for (const abs of files) {
+    const text = await fs.readFile(abs, "utf8")
+    if (!/^['"]use server['"]/m.test(text)) continue
+    hits.push(...scanGateOutsideTry(path.relative(REPO_ROOT, abs), text))
+  }
+  return hits
+}
+
 async function scanActions(): Promise<Hit[]> {
   const files: string[] = []
   await walk(path.join(REPO_ROOT, "lib/actions"), files, (n) => n.endsWith(".ts") || n.endsWith(".tsx"))
@@ -273,5 +344,74 @@ export async function f() { await write(prisma) }`
 async function gate() { await requireCanMutate() }
 export async function f() { await gate(); await prisma.rebate.create({ data: {} }) }`
     expect(scanSource("x.ts", src, ACTION_GATES, (f) => f.exported)).toEqual([])
+  })
+})
+
+describe("result-returning actions return the read-only refusal", () => {
+  it("every action declaring a result return calls requireCanMutate inside its try", async () => {
+    const hits = await scanResultActionsForThrownGate()
+    const detail = hits.map((h) => `  ${h.file}:${h.line}  →  ${h.fn}()`).join("\n")
+    if (hits.length > 0) {
+      throw new Error(`These actions return SafeResult / ActionFailure / PendingReviewResult but call
+requireCanMutate() outside a try, so a read-only caller gets a thrown error (a digest in
+production) instead of the returned refusal. Move the gate inside the try that returns
+the failure:\n${detail}`)
+    }
+    expect(hits).toEqual([])
+  })
+
+  it("flags a gate before the try", () => {
+    const src = `"use server"
+export async function f(): Promise<void | ActionFailure> {
+  await requireCanMutate()
+  try { await prisma.x.delete({ where: { id: "a" } }) } catch (err) { return failAction("t", err, "f") }
+}`
+    expect(scanGateOutsideTry("x.ts", src)).toHaveLength(1)
+  })
+
+  it("accepts a gate inside the try", () => {
+    const src = `"use server"
+export async function f(): Promise<void | ActionFailure> {
+  try { await requireCanMutate(); await prisma.x.delete({ where: { id: "a" } }) } catch (err) { return failAction("t", err, "f") }
+}`
+    expect(scanGateOutsideTry("x.ts", src)).toEqual([])
+  })
+
+  it("accepts a gate inside toSafeResult", () => {
+    const src = `"use server"
+export async function f(): Promise<SafeResult<void>> {
+  return toSafeResult("t", {}, async () => { await requireCanMutate() })
+}`
+    expect(scanGateOutsideTry("x.ts", src)).toEqual([])
+  })
+
+  it("flags a gate in the catch block", () => {
+    const src = `"use server"
+export async function f(): Promise<SafeResult<void>> {
+  try { return { ok: true, data: undefined } } catch { await requireCanMutate(); return { ok: false, error: "x" } }
+}`
+    expect(scanGateOutsideTry("x.ts", src)).toHaveLength(1)
+  })
+
+  it("follows a throwing gate through a same-file helper", () => {
+    const src = `"use server"
+async function gate() { await requireCanMutate() }
+export async function f(): Promise<PendingReviewResult<null>> { await gate(); return { ok: true, data: null } }`
+    expect(scanGateOutsideTry("x.ts", src)).toHaveLength(1)
+  })
+
+  it("accepts a helper that catches the gate and returns a refusal", () => {
+    const src = `"use server"
+async function denied(): Promise<PendingReviewRefusal | null> {
+  try { await requireCanMutate(); return null } catch (err) { return readOnlyRefusal("x") }
+}
+export async function f(): Promise<PendingReviewResult<null>> { const d = await denied(); if (d) return d; return { ok: true, data: null } }`
+    expect(scanGateOutsideTry("x.ts", src)).toEqual([])
+  })
+
+  it("ignores throw-only actions", () => {
+    const src = `"use server"
+export async function f(): Promise<void> { await requireCanMutate() }`
+    expect(scanGateOutsideTry("x.ts", src)).toEqual([])
   })
 })

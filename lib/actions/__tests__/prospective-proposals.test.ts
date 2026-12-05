@@ -14,6 +14,17 @@ const mocks = vi.hoisted(() => ({
   alertGroupBy: vi.fn(),
   vendorFindUnique: vi.fn(),
   notificationCreateMany: vi.fn(),
+  pendingUpdate: vi.fn(),
+  divisionIds: vi.fn<() => Promise<string[] | undefined>>(async () => undefined),
+}))
+
+vi.mock("@/lib/divisions/caller-divisions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/divisions/caller-divisions")>()),
+  callerVendorDivisionIds: mocks.divisionIds,
+}))
+vi.mock("@/lib/actions/auth-permissions", () => ({
+  requireCanMutate: vi.fn(async () => ({ tier: "admin", side: "vendor" })),
+  getCurrentAccessContext: vi.fn(async () => ({ tier: "super", side: "vendor" })),
 }))
 
 vi.mock("@/lib/db", () => ({
@@ -23,6 +34,7 @@ vi.mock("@/lib/db", () => ({
       findMany: mocks.pendingFindMany,
       findFirst: mocks.pendingFindFirst,
       delete: mocks.pendingDelete,
+      update: mocks.pendingUpdate,
     },
     alert: {
       create: mocks.alertCreate,
@@ -51,11 +63,16 @@ vi.mock("@/lib/actions/auth", () => ({
 import {
   createProposal,
   deleteProposal,
+  getVendorProposalDetail,
   getVendorProposals,
+  updateProposalOpportunity,
 } from "@/lib/actions/prospective"
+import { isActionFailure } from "@/lib/action-result"
+import { SHARED_ARTIFACT_READ_ONLY } from "@/lib/divisions/vendor-artifact-scope"
 import { getVendorAlerts } from "@/lib/actions/vendor-alerts"
 
 beforeEach(() => {
+  mocks.divisionIds.mockResolvedValue(undefined)
   vi.clearAllMocks()
   mocks.pendingFindMany.mockResolvedValue([])
   mocks.alertFindMany.mockResolvedValue([])
@@ -95,6 +112,7 @@ describe("createProposal", () => {
     expect(data.pricingData.facilityIds).toEqual(["f-1", "f-2"])
     expect(mocks.alertCreate).not.toHaveBeenCalled()
 
+    if (isActionFailure(result)) throw new Error(result.error)
     expect(result.id).toBe("pc-1")
     expect(result.itemCount).toBe(2)
     expect(result.totalProposedCost).toBe(250)
@@ -163,12 +181,11 @@ describe("getVendorProposals", () => {
     expect(rows[1].facilityIds).toEqual(["f-2", "f-3"])
 
     const pendingWhere = mocks.pendingFindMany.mock.calls[0][0].where
-    expect(pendingWhere.vendorId).toBe("vend-1")
-    expect(pendingWhere.status).toBe("draft")
-    expect(pendingWhere.pricingData).toEqual({
-      path: ["kind"],
-      equals: "vendor_proposal",
-    })
+    expect(pendingWhere.AND).toEqual([
+      { vendorId: "vend-1" },
+      { status: "draft", pricingData: { path: ["kind"], equals: "vendor_proposal" } },
+      {},
+    ])
     const alertWhere = mocks.alertFindMany.mock.calls[0][0].where
     expect(alertWhere.metadata).toEqual({
       path: ["type"],
@@ -179,15 +196,15 @@ describe("getVendorProposals", () => {
 
 describe("deleteProposal", () => {
   it("deletes the draft PendingContract row when present", async () => {
-    mocks.pendingFindFirst.mockResolvedValue({ id: "pc-1" })
+    mocks.pendingFindFirst.mockResolvedValue({ id: "pc-1", vendorDivisionId: null })
 
     await deleteProposal("pc-1")
 
     expect(mocks.pendingDelete).toHaveBeenCalledWith({ where: { id: "pc-1" } })
     expect(mocks.alertDelete).not.toHaveBeenCalled()
     const where = mocks.pendingFindFirst.mock.calls[0][0].where
-    expect(where.vendorId).toBe("vend-1")
-    expect(where.status).toBe("draft")
+    expect(where.AND[0]).toEqual({ id: "pc-1", vendorId: "vend-1" })
+    expect(where.AND[1].status).toBe("draft")
   })
 
   it("falls back to legacy alert cleanup for pre-split proposals", async () => {
@@ -210,7 +227,7 @@ describe("deleteProposal", () => {
     mocks.pendingFindFirst.mockResolvedValue(null)
     mocks.alertFindFirst.mockResolvedValue(null)
 
-    await expect(deleteProposal("nope")).rejects.toThrow("Proposal not found")
+    await expect(deleteProposal("nope")).resolves.toEqual({ ok: false, error: "Proposal not found" })
     expect(mocks.pendingDelete).not.toHaveBeenCalled()
     expect(mocks.alertDelete).not.toHaveBeenCalled()
   })
@@ -232,5 +249,93 @@ describe("getVendorAlerts", () => {
     expect(countWhere.AND).toEqual(
       expect.arrayContaining([excludeVendorProposalAlerts()]),
     )
+  })
+})
+
+const proposalRow = (id: string, vendorDivisionId: string | null) => ({
+  id,
+  vendorDivisionId,
+  submittedAt: new Date("2026-06-02T00:00:00.000Z"),
+  pricingData: { kind: "vendor_proposal", facilityIds: [], pricingItems: [], terms: {} },
+})
+
+describe("proposals for a restricted vendor user with no division", () => {
+  beforeEach(() => mocks.divisionIds.mockResolvedValue([]))
+
+  it("lists the org-wide (null-division) proposals, read-only", async () => {
+    mocks.pendingFindMany.mockResolvedValue([proposalRow("pc-null", null)])
+    const rows = await getVendorProposals()
+    expect(mocks.pendingFindMany.mock.calls[0][0].where.AND[2]).toEqual({ vendorDivisionId: null })
+    expect(rows.map((r) => [r.id, r.editable, r.sharedReadOnly])).toEqual([["pc-null", false, true]])
+    expect(mocks.alertFindMany).not.toHaveBeenCalled()
+  })
+
+  it("opens an org-wide proposal's detail instead of 'Proposal not found'", async () => {
+    mocks.pendingFindFirst.mockResolvedValue(proposalRow("pc-null", null))
+    const detail = await getVendorProposalDetail("pc-null")
+    expect(detail.id).toBe("pc-null")
+    expect(detail.editable).toBe(false)
+    expect(mocks.pendingFindFirst.mock.calls[0][0].where.AND[2]).toEqual({ vendorDivisionId: null })
+  })
+
+  it("refuses to create a proposal, with a message to get a division", async () => {
+    const result = await createProposal({
+      vendorId: "vend-1",
+      facilityIds: [],
+      pricingItems: [],
+      terms: { contractLength: 12, startDate: "2026-06-01" },
+    })
+    expect(isActionFailure(result) ? result.error : "created").toMatch(/not a member of any division/)
+    expect(mocks.pendingCreate).not.toHaveBeenCalled()
+  })
+
+  it("cannot delete an org-wide proposal", async () => {
+    mocks.pendingFindFirst.mockResolvedValue(proposalRow("pc-null", null))
+    await expect(deleteProposal("pc-null")).resolves.toEqual({ ok: false, error: SHARED_ARTIFACT_READ_ONLY })
+    expect(mocks.pendingDelete).not.toHaveBeenCalled()
+  })
+
+  it("cannot save an opportunity onto an org-wide proposal", async () => {
+    mocks.pendingFindFirst.mockResolvedValue(proposalRow("pc-null", null))
+    const result = await updateProposalOpportunity({
+      proposalId: "pc-null",
+      scenario: {
+        division: "Joint Replacement",
+        facility: "Lighthouse Surgical Center",
+        priceChangePct: 0,
+        targetShare: 50,
+        expectedVolumeGrowthPct: 0,
+        winProbability: 0.5,
+        incrementalRevenue: 0,
+        currentRevenue: 0,
+        targetRevenue: 0,
+        opportunityScore: 50,
+        savedAt: "2026-06-02T00:00:00.000Z",
+      },
+    })
+    expect(result).toEqual({ ok: false, error: SHARED_ARTIFACT_READ_ONLY })
+    expect(mocks.pendingUpdate).not.toHaveBeenCalled()
+  })
+})
+
+describe("proposals for a restricted vendor user with a division", () => {
+  beforeEach(() => mocks.divisionIds.mockResolvedValue(["div-1"]))
+
+  it("sees its division's proposals and the org-wide ones; only its own are editable", async () => {
+    mocks.pendingFindMany.mockResolvedValue([proposalRow("pc-div", "div-1"), proposalRow("pc-null", null)])
+    const rows = await getVendorProposals()
+    expect(mocks.pendingFindMany.mock.calls[0][0].where.AND[2]).toEqual({
+      OR: [{ vendorDivisionId: null }, { vendorDivisionId: { in: ["div-1"] } }],
+    })
+    expect(rows.map((r) => [r.id, r.editable])).toEqual([
+      ["pc-div", true],
+      ["pc-null", false],
+    ])
+  })
+
+  it("deletes its own division's proposal", async () => {
+    mocks.pendingFindFirst.mockResolvedValue(proposalRow("pc-div", "div-1"))
+    await deleteProposal("pc-div")
+    expect(mocks.pendingDelete).toHaveBeenCalledWith({ where: { id: "pc-div" } })
   })
 })

@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: Resolve and Dismiss render only when useCanMutate() is true, inside AlertDetailActions
+
 import { useEffect } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"

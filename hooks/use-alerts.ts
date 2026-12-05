@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import {
   keepPreviousData,
   useMutation,
@@ -39,6 +40,7 @@ export function useAlert(id: string) {
     queryKey: queryKeys.alerts.detail(id),
     queryFn: () => getAlert(id),
     enabled: !!id,
+    retry: false,
   })
 }
 
@@ -102,7 +104,7 @@ export function useBulkUpdateAlerts() {
       const skippedNote = data.skipped > 0 ? ` (${data.skipped} skipped)` : ""
       toast.success(`${data.updated} alert(s) ${verb}${skippedNote}`)
     },
-    onError: (e) => toast.error(e.message || "Failed to update alerts"),
+    onError: (e) => toast.error(clientErrorMessage(e, "Failed to update alerts")),
   })
 }
 

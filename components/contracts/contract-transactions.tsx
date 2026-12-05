@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import type { ContractType } from "@/lib/generated/prisma/client"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -503,7 +504,7 @@ export function ContractTransactions({ contractId, contractType }: ContractTrans
           context.previous,
         )
       }
-      toast.error(err.message || "Failed to delete")
+      toast.error(clientErrorMessage(err, "Failed to delete"))
     },
     onSuccess: () => {
       toast.success("Row deleted")

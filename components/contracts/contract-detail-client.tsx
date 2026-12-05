@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { isContractInForce } from "@/lib/contracts/lifecycle-status"
 import { placeholderKeys } from "@/lib/utils/keyed-list"
 import { useMemo, useState } from "react"
@@ -184,9 +185,7 @@ export function ContractDetailClient({
       URL.revokeObjectURL(url)
     } catch (err) {
       toast.error(
-        err instanceof Error && err.message
-          ? `Contract export failed: ${err.message}`
-          : "Contract export failed",
+        clientErrorMessage(err, "Contract export failed"),
       )
     } finally {
       setExportingPdf(false)
@@ -215,7 +214,7 @@ export function ContractDetailClient({
       setDocDialogOpen(false)
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to upload document",
+        clientErrorMessage(err, "Failed to upload document"),
       )
     }
   }
@@ -709,6 +708,7 @@ export function ContractDetailClient({
             hasCarveOutTerm={
               contract.terms?.some((t) => t.termType === "carve_out") ?? false
             }
+            hasTiers={contract.terms?.some((t) => t.tiers.length > 0) ?? false}
           />
           {(() => {
             const tierTerm = contract.terms?.find((t) =>

@@ -9,6 +9,7 @@ const db = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: {
+      count: vi.fn(async () => 0),
       findFirst: vi.fn(async () => db.contract),
       findMany: vi.fn(async () => (db.contract ? [db.contract] : [])),
     },

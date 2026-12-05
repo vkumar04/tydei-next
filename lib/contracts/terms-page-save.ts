@@ -1,3 +1,4 @@
+import { isEvergreen } from "@/lib/contracts/evergreen"
 import {
   createTermSchema,
   createTermSchemaWithTierCheck,
@@ -8,6 +9,11 @@ import {
 
 export interface TermsPageContractDates {
   effectiveDate: string | Date | null | undefined
+}
+
+export interface NewTermContractDates {
+  effectiveDate?: string | Date | null
+  expirationDate?: string | Date | null
 }
 
 const existingTermSchema = createTermSchema.superRefine((value, ctx) => {
@@ -36,6 +42,68 @@ export function seedTermDates(
 ): TermFormValues[] {
   const start = isoDay(contract?.effectiveDate)
   return terms.map((t) => ({ ...t, effectiveStart: t.effectiveStart || start }))
+}
+
+export function withContractTermDates(
+  term: TermFormValues,
+  contract: NewTermContractDates | null | undefined,
+): TermFormValues {
+  const expiration = contract?.expirationDate
+  return {
+    ...term,
+    effectiveStart: term.effectiveStart || isoDay(contract?.effectiveDate),
+    effectiveEnd: term.effectiveEnd || (isEvergreen(expiration) ? "" : isoDay(expiration)),
+  }
+}
+
+function seededTermWindow(contract: NewTermContractDates | null | undefined): {
+  start: string
+  end: string
+} {
+  const expiration = contract?.expirationDate
+  return {
+    start: isoDay(contract?.effectiveDate),
+    end: isEvergreen(expiration) ? "" : isoDay(expiration),
+  }
+}
+
+export function reseedNewTermDates(
+  terms: readonly TermFormValues[],
+  previous: NewTermContractDates | null | undefined,
+  next: NewTermContractDates | null | undefined,
+): TermFormValues[] | null {
+  const before = seededTermWindow(previous)
+  const after = seededTermWindow(next)
+  if (before.start === after.start && before.end === after.end) return null
+  let changed = false
+  const result = terms.map((term) => {
+    if (term.id) return term
+    if ((term.effectiveStart ?? "") !== before.start || (term.effectiveEnd ?? "") !== before.end) {
+      return term
+    }
+    changed = true
+    return { ...term, effectiveStart: after.start, effectiveEnd: after.end }
+  })
+  return changed ? result : null
+}
+
+export function termsOutsideContractWindow(
+  terms: readonly TermFormValues[],
+  contract: NewTermContractDates | null | undefined,
+): string[] {
+  const window = seededTermWindow(contract)
+  return terms.flatMap((term, index) => {
+    const start = term.effectiveStart ? term.effectiveStart.slice(0, 10) : ""
+    const end = term.effectiveEnd ? term.effectiveEnd.slice(0, 10) : ""
+    const startsEarly = window.start !== "" && start !== "" && start < window.start
+    const endsLate = window.end !== "" && end !== "" && !isEvergreen(term.effectiveEnd) && end > window.end
+    return startsEarly || endsLate ? [term.termName?.trim() || `Term ${index + 1}`] : []
+  })
+}
+
+export function termsOutsideContractWindowWarning(names: readonly string[]): string | null {
+  if (names.length === 0) return null
+  return `${names.join(", ")} ${names.length === 1 ? "runs" : "run"} outside the contract's dates. Check the term dates if that was not intended.`
 }
 
 export function termsSaveProblem(

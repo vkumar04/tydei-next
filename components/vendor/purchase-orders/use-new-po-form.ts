@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useCallback, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
@@ -218,7 +219,7 @@ export function useNewPOForm(vendorId: string) {
       found = await lookupExactProduct(scanned)
     } catch (err) {
       toast.error("Scan lookup failed", {
-        description: err instanceof Error ? err.message : "Unknown error",
+        description: clientErrorMessage(err, "Unknown error"),
       })
       return
     }

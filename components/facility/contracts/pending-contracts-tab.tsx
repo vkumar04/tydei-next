@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: the Approve, Reject and Request Revision buttons sit inside ReadOnlyGuard in PendingReviewDialog
+
 import { placeholderKeys } from "@/lib/utils/keyed-list"
 import { useState } from "react"
 import { Card, CardContent } from "@/components/ui/card"

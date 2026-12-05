@@ -39,7 +39,6 @@ const { callerDivisionIdsMock, divisionKeySetMock } = vi.hoisted(() => ({
 
 vi.mock("@/lib/divisions/caller-divisions", () => ({
   callerVendorDivisionIds: callerDivisionIdsMock,
-  divisionScopeWhere: vi.fn().mockResolvedValue({}),
 }))
 
 vi.mock("@/lib/divisions/category-scope", async (importOriginal) => ({

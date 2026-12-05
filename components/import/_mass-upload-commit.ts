@@ -1,3 +1,4 @@
+import { clientErrorMessage } from "@/lib/action-result"
 import { ingestExtractedContracts } from "@/lib/actions/imports/contract-import"
 import { ingestExtractedInvoices } from "@/lib/actions/imports/invoice-import"
 import { postImportForm } from "@/lib/api/post-import"
@@ -29,7 +30,7 @@ interface CaseCostingResult {
 }
 
 function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err)
+  return clientErrorMessage(err, String(err))
 }
 
 export async function commitCompletedDocuments(

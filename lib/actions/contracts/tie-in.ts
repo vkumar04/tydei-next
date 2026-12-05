@@ -404,6 +404,23 @@ export async function getContractCapitalSchedule(
     currentTierPercent,
     monthsRemaining,
     capitalLineItems: lineItems,
+    linkedTieInCount: isCapital
+      ? await prisma.contract.count({
+          where: { AND: [{ facilityId: facility.id }, tieInSiblingContractWhere(contract)] },
+        })
+      : 0,
+    linkedCapitalContract:
+      isTieIn && contract.tieInCapitalContractId && contract.facilityId
+        ? await prisma.contract.findFirst({
+            where: {
+              AND: [
+                contractOwnershipWhere(contract.tieInCapitalContractId, facility.id),
+                { vendorId: contract.vendorId, facilityId: contract.facilityId },
+              ],
+            },
+            select: { id: true, name: true },
+          })
+        : null,
   }
 }
 
@@ -592,6 +609,33 @@ export async function getVendorContractCapitalSchedule(
       termMonths - elapsedPeriods * monthsPerPeriod(period),
     ),
     capitalLineItems: lineItems,
+    linkedTieInCount: isCapital
+      ? await prisma.contract.count({
+          where: {
+            AND: [
+              { vendorId: vendor.id },
+              tieInSiblingContractWhere(contract),
+              contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
+            ],
+          },
+        })
+      : 0,
+    linkedCapitalContract:
+      isTieIn && contract.tieInCapitalContractId && contract.facilityId
+        ? await prisma.contract.findFirst({
+            where: {
+              AND: [
+                { vendorId: contract.vendorId, facilityId: contract.facilityId },
+                primaryContractOwnershipWhereVendor(
+                  contract.tieInCapitalContractId,
+                  vendor.id,
+                  divisionIds,
+                ),
+              ],
+            },
+            select: { id: true, name: true },
+          })
+        : null,
   })
 }
 

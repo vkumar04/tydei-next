@@ -1,5 +1,8 @@
 "use client"
 
+// read-only-guard-skip: rendered only in the organization settings tabs, shown only with settings.view (super tier)
+
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { Plus, Pencil, Trash2, Building2, Search } from "lucide-react"
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query"
@@ -81,7 +84,7 @@ export function VendorsTab() {
   })
 
   const mutationError = (verb: string) => (err: unknown) =>
-    toast.error(err instanceof Error ? err.message : `Failed to ${verb} vendor`)
+    toast.error(clientErrorMessage(err, `Failed to ${verb} vendor`))
 
   const createMut = useMutation({
     mutationFn: createVendor,

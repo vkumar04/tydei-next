@@ -45,7 +45,7 @@ export function PatientBillingInfo({
         </h4>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="space-y-2">
-            <Label>Patient MRN</Label>
+            <Label>Patient MRN (optional)</Label>
             <Input
               value={patientMRN}
               onChange={(e) => onPatientMRNChange(e.target.value)}
@@ -53,7 +53,7 @@ export function PatientBillingInfo({
             />
           </div>
           <div className="space-y-2">
-            <Label>Patient Initials</Label>
+            <Label>Patient Initials (optional)</Label>
             <Input
               value={patientInitials}
               onChange={(e) => onPatientInitialsChange(e.target.value.toUpperCase())}
@@ -71,7 +71,7 @@ export function PatientBillingInfo({
           </div>
         </div>
         <p className="text-xs text-muted-foreground mt-2">
-          Enter either Patient MRN or Initials for Bill Only PO identification
+          Optional. A Patient MRN or initials helps identify a Bill Only PO; neither is required to save or submit it.
         </p>
       </div>
 

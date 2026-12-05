@@ -56,6 +56,7 @@ import {
   lineItemsToProforma,
 } from "@/lib/financial-analysis/proforma-pnl"
 import { resolveProposalAssumptions } from "@/lib/financial-analysis/dividend-proposal-summary"
+import { ReadOnlyGuard } from "@/components/shared/auth/can"
 
 const GOOD = "text-emerald-600 dark:text-emerald-400"
 const BAD = "text-red-600 dark:text-red-400"
@@ -145,16 +146,18 @@ function LinkedProposalCard({
                 : " (override)"}
             </CardDescription>
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="gap-1 text-muted-foreground"
-            disabled={unlinking}
-            onClick={() => onUnlink(proposal.id)}
-          >
-            <Link2Off className="h-3.5 w-3.5" />
-            Unlink
-          </Button>
+          <ReadOnlyGuard title="Read-only access can't unlink proposals">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="gap-1 text-muted-foreground"
+              disabled={unlinking}
+              onClick={() => onUnlink(proposal.id)}
+            >
+              <Link2Off className="h-3.5 w-3.5" />
+              Unlink
+            </Button>
+          </ReadOnlyGuard>
         </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
@@ -309,15 +312,17 @@ export function ContractDcfTab({ contractId }: { contractId: string }) {
                   : ""}
               </CardDescription>
             </div>
-            <Button
-              size="sm"
-              variant="outline"
-              className="gap-2"
-              onClick={() => setPickerOpen(true)}
-            >
-              <Link2 className="h-4 w-4" />
-              Link a proposal
-            </Button>
+            <ReadOnlyGuard title="Read-only access can't link proposals">
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-2"
+                onClick={() => setPickerOpen(true)}
+              >
+                <Link2 className="h-4 w-4" />
+                Link a proposal
+              </Button>
+            </ReadOnlyGuard>
           </div>
         </CardHeader>
         {linked.length > 0 ? (

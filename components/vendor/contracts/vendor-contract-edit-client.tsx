@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: rendered only by the vendor contract edit page, which redirects read-only users (redirectUnlessCanMutate)
+
 import { useQuery } from "@tanstack/react-query"
 import { useRouter } from "next/navigation"
 import { queryKeys } from "@/lib/query-keys"

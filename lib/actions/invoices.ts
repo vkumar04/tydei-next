@@ -41,7 +41,9 @@ import {
   isDisputeOpen,
   isPaidStatus,
   isVoidStatus,
+  VOID_INVOICE_LOCKED_MESSAGE,
   VOID_STATUS,
+  NO_LINE_ITEMS_APPROVE_MESSAGE,
 } from "@/lib/invoices/status"
 import { openInvoiceFindings, type FindingAcknowledgement } from "@/lib/invoices/findings"
 import { syncPricingErrorAlertsSafely } from "@/lib/alerts/invoice-pricing-alerts"
@@ -353,6 +355,14 @@ export async function revalidateInvoice(
     ctx.facilityId = facility.id
     await requireCanMutate()
 
+    const current = await prisma.invoice.findFirst({
+      where: { id, facilityId: facility.id },
+      select: { status: true },
+    })
+    if (current && isVoidStatus(current.status)) {
+      throw new InvoiceActionError(VOID_INVOICE_LOCKED_MESSAGE)
+    }
+
     const result = await persistInvoiceValidation(id, facility.id)
     await syncPricingErrorAlertsSafely("revalidateInvoice", facility.id)
 
@@ -501,6 +511,9 @@ export async function approveInvoice(
         `Invoice ${invoice.invoiceNumber} has an open dispute. Resolve or reject the dispute before approving.`,
       )
     }
+    if (invoice.lineItems.length === 0) {
+      throw new InvoiceActionError(`Invoice ${invoice.invoiceNumber}: ${NO_LINE_ITEMS_APPROVE_MESSAGE}`)
+    }
     const findings = requireFindingsAcknowledged(invoice, acknowledgement, "approving")
 
     const updated = await prisma.invoice.updateMany({
@@ -619,10 +632,11 @@ async function writeLineFlag(
       invoiceId: true,
       vendorItemNo: true,
       isFlagged: true,
-      invoice: { select: { invoiceNumber: true } },
+      invoice: { select: { invoiceNumber: true, status: true } },
     },
   })
   if (!line) throw new InvoiceActionError("Invoice line not found")
+  if (isVoidStatus(line.invoice.status)) throw new InvoiceActionError(VOID_INVOICE_LOCKED_MESSAGE)
 
   const trimmed = notes?.trim()
   await prisma.invoiceLineItem.update({
@@ -731,6 +745,7 @@ export async function voidInvoice(input: {
         id: true,
         invoiceNumber: true,
         status: true,
+        disputeStatus: true,
         vendorId: true,
         purchaseOrderId: true,
         createdAt: true,
@@ -738,6 +753,7 @@ export async function voidInvoice(input: {
     })
     if (!invoice) throw new InvoiceActionError("Invoice not found")
     if (isVoidStatus(invoice.status)) throw new InvoiceActionError("Invoice is already void")
+    const closesDispute = isDisputeOpen(invoice.disputeStatus)
     if (isPaidStatus(invoice.status)) {
       throw new InvoiceActionError("A paid invoice cannot be voided")
     }
@@ -745,7 +761,7 @@ export async function voidInvoice(input: {
     await prisma.$transaction(async (tx) => {
       const updated = await tx.invoice.updateMany({
         where: { id: invoice.id, facilityId: facility.id, status: invoice.status },
-        data: { status: VOID_STATUS },
+        data: { status: VOID_STATUS, ...(closesDispute ? { disputeStatus: "resolved" as const } : {}) },
       })
       if (updated.count === 0) {
         throw new InvoiceActionError("The invoice changed while it was being voided. Reload and try again.")
@@ -759,6 +775,7 @@ export async function voidInvoice(input: {
           metadata: {
             invoiceNumber: invoice.invoiceNumber,
             previousStatus: invoice.status,
+            ...(closesDispute ? { disputeResolvedByVoid: true } : {}),
             reason: reason.slice(0, 1000),
           },
         },

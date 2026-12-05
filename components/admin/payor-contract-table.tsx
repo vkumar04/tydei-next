@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { keyedBy } from "@/lib/utils/keyed-list"
 import { useDeferredValue, useMemo, useState } from "react"
 import {
@@ -274,7 +275,7 @@ export function PayorContractTable() {
       toast.success("Payor contract created")
     },
     onError: (err: Error) => {
-      toast.error(`Could not create payor contract: ${err.message}`)
+      toast.error(`Could not create payor contract: ${clientErrorMessage(err, "unexpected error")}`)
     },
   })
 
@@ -288,7 +289,7 @@ export function PayorContractTable() {
       toast.success("Payor contract deleted")
     },
     onError: (err: Error) => {
-      toast.error(`Could not delete payor contract: ${err.message}`)
+      toast.error(`Could not delete payor contract: ${clientErrorMessage(err, "unexpected error")}`)
     },
   })
 

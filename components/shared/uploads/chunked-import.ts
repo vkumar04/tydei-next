@@ -1,3 +1,4 @@
+import { clientErrorMessage } from "@/lib/action-result"
 export interface ChunkedImportResult {
   inserted: number
   replaced: number
@@ -32,7 +33,7 @@ export async function importInChunks<T>(opts: {
       inserted += res.inserted
       replaced += res.replaced ?? 0
     } catch (err) {
-      const reason = err instanceof Error ? err.message : "unknown error"
+      const reason = clientErrorMessage(err, "unknown error")
       throw new Error(
         `Imported ${done} of ${total} rows before the error — ` +
           `re-importing is safe (replace semantics). Cause: ${reason}`,

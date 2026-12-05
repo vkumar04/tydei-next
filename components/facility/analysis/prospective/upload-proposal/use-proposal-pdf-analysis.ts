@@ -1,3 +1,4 @@
+import { clientErrorMessage } from "@/lib/action-result"
 import { useCallback, useEffect, useState } from "react"
 import {
   normalizeAIRebateValueChecked,
@@ -241,7 +242,7 @@ export function useProposalPdfAnalysis({
         } catch (err) {
           if (resetGenRef.current !== gen) return
           toast.error(
-            err instanceof Error ? err.message : "12-month lookback failed",
+            clientErrorMessage(err, "12-month lookback failed"),
           )
         } finally {
           setLookbackLoading(false)
@@ -317,7 +318,7 @@ export function useProposalPdfAnalysis({
         }
       } catch (err) {
         if (resetGenRef.current !== gen) return
-        const msg = err instanceof Error ? err.message : "Analysis failed"
+        const msg = clientErrorMessage(err, "Analysis failed")
         toast.error(msg)
         onPhaseChange("error")
       }
@@ -378,7 +379,7 @@ export function useProposalPdfAnalysis({
       .catch((err) => {
         if (resetGenRef.current !== gen) return
         toast.error(
-          err instanceof Error ? err.message : "12-month lookback failed",
+          clientErrorMessage(err, "12-month lookback failed"),
         )
       })
       .finally(() => {

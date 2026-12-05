@@ -4,6 +4,7 @@ type InvoiceRow = {
   id: string
   invoiceNumber: string
   facilityId: string
+  status: string
   disputeStatus: "none" | "disputed" | "resolved" | "rejected"
   disputeNote: string | null
   disputeAt: Date | null
@@ -93,6 +94,7 @@ function seed(row: Partial<InvoiceRow> & { id: string }): InvoiceRow {
     id: row.id,
     invoiceNumber: row.invoiceNumber ?? "INV-0001",
     facilityId: row.facilityId ?? "fac-1",
+    status: row.status ?? "pending",
     disputeStatus: row.disputeStatus ?? "none",
     disputeNote: row.disputeNote ?? null,
     disputeAt: row.disputeAt ?? null,
@@ -277,5 +279,24 @@ describe("resolveInvoiceDispute", () => {
     await expect(
       resolveInvoiceDispute({ invoiceId: "inv-1", resolution: "resolved" })
     ).resolves.toMatchObject({ ok: false, error: expect.stringMatching(/not found/i) })
+  })
+})
+
+describe("a void invoice cannot be disputed", () => {
+  it("refuses to flag a void invoice and writes nothing", async () => {
+    seed({ id: "inv-1", status: "void" })
+    await expect(
+      flagInvoiceAsDisputed({ invoiceId: "inv-1", note: "wrong price" }),
+    ).resolves.toMatchObject({ ok: false, error: expect.stringMatching(/void/i) })
+    expect(update).not.toHaveBeenCalled()
+    expect(logAuditMock).not.toHaveBeenCalled()
+  })
+
+  it("refuses to resolve the dispute of a void invoice", async () => {
+    seed({ id: "inv-1", status: "void", disputeStatus: "disputed" })
+    await expect(
+      resolveInvoiceDispute({ invoiceId: "inv-1", resolution: "resolved" }),
+    ).resolves.toMatchObject({ ok: false, error: expect.stringMatching(/void/i) })
+    expect(update).not.toHaveBeenCalled()
   })
 })

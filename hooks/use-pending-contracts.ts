@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
@@ -47,6 +48,7 @@ export function useCreatePendingContract() {
         queryKeys.contracts.all,
         ...VENDOR_SUBMISSION_TOTALS_KEYS,
       ],
+      error: "Contract submission failed",
     },
   )
 }
@@ -111,7 +113,7 @@ export function useApprovePendingContract() {
       toast.success("Contract approved")
       warnRecomputeFailures("Contract approval", result.data)
     },
-    onError: (e) => toast.error(e.message || "Failed to approve"),
+    onError: (e) => toast.error(clientErrorMessage(e, "Failed to approve")),
   })
 }
 
@@ -137,7 +139,7 @@ export function useRejectPendingContract() {
       await qc.invalidateQueries({ queryKey: queryKeys.pendingContracts.all })
       toast.success("Contract rejected")
     },
-    onError: (e) => toast.error(e.message || "Failed to reject"),
+    onError: (e) => toast.error(clientErrorMessage(e, "Failed to reject")),
   })
 }
 
@@ -163,6 +165,6 @@ export function useRequestRevision() {
       await qc.invalidateQueries({ queryKey: queryKeys.pendingContracts.all })
       toast.success("Revision requested")
     },
-    onError: (e) => toast.error(e.message || "Failed to request revision"),
+    onError: (e) => toast.error(clientErrorMessage(e, "Failed to request revision")),
   })
 }
