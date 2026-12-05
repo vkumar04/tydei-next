@@ -11,6 +11,7 @@ import { VendorReportsControlBar } from "./vendor-reports-control-bar"
 import {
   VendorReportsTabRouter,
   computeAvailableVendorTabs,
+  tabAfterContractChange,
 } from "./vendor-reports-tab-router"
 import { VendorReportsOverviewTab } from "./vendor-reports-overview-tab"
 import { VendorReportsPerTypeTab } from "./vendor-reports-per-type-tab"
@@ -78,11 +79,8 @@ export function VendorReportsHubClient({
     const typeTab = selectedContract
       ? TYPE_TO_TAB[selectedContract.contractType]
       : undefined
-    if (typeTab && availableTabs.includes(typeTab)) {
-      setActiveTab(typeTab)
-    } else if (!availableTabs.includes(activeTab)) {
-      setActiveTab("overview")
-    }
+    const nextTab = tabAfterContractChange(activeTab, availableTabs, typeTab)
+    if (nextTab !== activeTab) setActiveTab(nextTab)
   } else if (!availableTabs.includes(activeTab)) {
     setActiveTab("overview")
   }

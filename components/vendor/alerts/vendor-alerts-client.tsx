@@ -14,6 +14,7 @@ import {
 } from "@/components/shared/alerts/alerts-toolbar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { markAllReadTitle } from "@/lib/alerts/mark-all-read-title"
 import {
   useBulkDismissVendorAlerts,
   useBulkMarkVendorAlertsRead,
@@ -78,16 +79,18 @@ export function VendorAlertsClient() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1.5"
-              disabled={unreadCount === 0 || markAllRead.isPending}
-              onClick={() => markAllRead.mutate()}
-            >
-              <Check className="h-3.5 w-3.5" />
-              Mark all read
-            </Button>
+            <span title={markAllReadTitle(unreadCount)}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                disabled={unreadCount === 0 || markAllRead.isPending}
+                onClick={() => markAllRead.mutate()}
+              >
+                <Check className="h-3.5 w-3.5" />
+                Mark all read
+              </Button>
+            </span>
             {hasAny ? (
               <Badge
                 variant="secondary"
