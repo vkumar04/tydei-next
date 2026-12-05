@@ -11,7 +11,7 @@ import { insensitiveEquals } from "@/lib/db/insensitive-equals"
 import { clearTenantGrants } from "@/lib/auth/tenant-grants"
 import { deliverAuthEmail } from "@/lib/emails/auth-delivery"
 import { ORGANIZATION_INVITATION_EXPIRES_IN_SECONDS } from "@/lib/auth/invitation-expiry"
-import { assertSignUpInvited } from "@/lib/auth/sign-up-gate"
+import { assertUserCreateApproved } from "@/lib/auth/sign-up-gate"
 
 const stripeClient = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY)
@@ -367,8 +367,8 @@ export const auth = betterAuth({
   databaseHooks: {
     user: {
       create: {
-        before: async (user, context) => {
-          await assertSignUpInvited(user.email, context)
+        before: async (user) => {
+          assertUserCreateApproved(user.email)
           return { data: user }
         },
         after: async (user) => {
