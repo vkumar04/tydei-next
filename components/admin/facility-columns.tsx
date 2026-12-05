@@ -104,7 +104,7 @@ export function getFacilityColumns(
             { label: "Edit", icon: Pencil, onClick: () => onEdit(row.original) },
             { label: "Manage Users", icon: Users, onClick: () => onManageUsers(row.original) },
             ...(onAICredits
-              ? [{ label: "AI credits", icon: Sparkles, onClick: () => onAICredits(row.original) }]
+              ? [{ label: "AI usage tier", icon: Sparkles, onClick: () => onAICredits(row.original) }]
               : []),
             { label: "Delete", icon: Trash2, onClick: () => onDelete(row.original), variant: "destructive" },
           ]}

@@ -39,7 +39,11 @@ import {
   useSetVendorOperatingMode,
 } from "@/hooks/use-connections"
 import type { ConnectionMode } from "@/lib/generated/prisma/client"
-import { useCredits, useUsageHistory } from "@/hooks/use-ai-credits"
+import {
+  useCredits,
+  useUsageBreakdown,
+  useUsageHistory,
+} from "@/hooks/use-ai-credits"
 import { toast } from "sonner"
 
 import { ProfileTab } from "@/components/vendor/settings/tabs/profile-tab"
@@ -150,6 +154,7 @@ function VendorOrgSettings({
   const setOperatingMode = useSetVendorOperatingMode(vendorId)
   const creditsQuery = useCredits(vendorId, "vendor")
   const usageQuery = useUsageHistory(creditsQuery.data?.id)
+  const breakdownQuery = useUsageBreakdown(creditsQuery.data?.id)
 
   const displayName = profile.data?.name ?? vendorName
 
@@ -416,7 +421,11 @@ function VendorOrgSettings({
         </TabsContent>
 
         <TabsContent value="ai-credits" className="space-y-6">
-          <AICreditsTab creditsData={creditsQuery.data} usageData={usageQuery.data} />
+          <AICreditsTab
+            creditsData={creditsQuery.data}
+            usageData={usageQuery.data}
+            breakdownData={breakdownQuery.data}
+          />
         </TabsContent>
       </Tabs>
     </div>

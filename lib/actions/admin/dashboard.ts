@@ -62,12 +62,38 @@ export async function getAdminDashboardStats() {
 
 export interface ActivityEntry {
   id: string
-  type: "user_created" | "facility_created" | "contract_created" | "alert"
+  type:
+    | "user_created"
+    | "facility_created"
+    | "vendor_created"
+    | "contract_created"
+    | "alert"
   description: string
   timestamp: string
 }
 
 const MAX_ACTIVITY_LIMIT = 50
+
+function contractActivityDescription(c: {
+  name: string
+  vendor: { name: string }
+  facility: { name: string } | null
+  createdBy: { role: string } | null
+  approvedFromPending: { id: string }[]
+}): string {
+  const parties = c.facility
+    ? `${c.facility.name} with ${c.vendor.name}`
+    : `with ${c.vendor.name}`
+  const origin =
+    c.approvedFromPending.length > 0
+      ? " (approved vendor submission)"
+      : c.createdBy?.role === "facility"
+        ? " (added by facility)"
+        : c.createdBy?.role === "admin"
+          ? " (added by admin)"
+          : ""
+  return `Contract created: ${c.name}, ${parties}${origin}`
+}
 
 export async function getAdminRecentActivity(requested = 10): Promise<ActivityEntry[]> {
   await requireAdmin()
@@ -76,31 +102,70 @@ export async function getAdminRecentActivity(requested = 10): Promise<ActivityEn
     MAX_ACTIVITY_LIMIT,
   )
 
-  const [recentUsers, recentContracts] = await Promise.all([
-    prisma.user.findMany({
-      orderBy: { createdAt: "desc" },
-      take: Math.ceil(limit / 2),
-      select: { id: true, name: true, role: true, createdAt: true },
-    }),
-    prisma.contract.findMany({
-      orderBy: { createdAt: "desc" },
-      take: Math.ceil(limit / 2),
-      include: { vendor: { select: { name: true } } },
-    }),
-  ])
+  const [recentUsers, recentContracts, recentFacilities, recentVendors] =
+    await Promise.all([
+      prisma.user.findMany({
+        orderBy: { createdAt: "desc" },
+        take: limit,
+        select: {
+          id: true,
+          name: true,
+          role: true,
+          createdAt: true,
+          lastLoginAt: true,
+        },
+      }),
+      prisma.contract.findMany({
+        orderBy: { createdAt: "desc" },
+        take: limit,
+        select: {
+          id: true,
+          name: true,
+          createdAt: true,
+          vendor: { select: { name: true } },
+          facility: { select: { name: true } },
+          createdBy: { select: { role: true } },
+          approvedFromPending: { select: { id: true }, take: 1 },
+        },
+      }),
+      prisma.facility.findMany({
+        orderBy: { createdAt: "desc" },
+        take: limit,
+        select: { id: true, name: true, createdAt: true },
+      }),
+      prisma.vendor.findMany({
+        orderBy: { createdAt: "desc" },
+        take: limit,
+        select: { id: true, name: true, createdAt: true },
+      }),
+    ])
 
   const entries: ActivityEntry[] = [
     ...recentUsers.map((u) => ({
-      id: u.id,
+      id: `user-${u.id}`,
       type: "user_created" as const,
-      description: `New ${u.role} user registered: ${u.name}`,
+      description: u.lastLoginAt
+        ? `New ${u.role} user joined: ${u.name}`
+        : `New ${u.role} user added: ${u.name} (not signed in yet)`,
       timestamp: u.createdAt.toISOString(),
     })),
     ...recentContracts.map((c) => ({
-      id: c.id,
+      id: `contract-${c.id}`,
       type: "contract_created" as const,
-      description: `Contract created: ${c.name} with ${c.vendor.name}`,
+      description: contractActivityDescription(c),
       timestamp: c.createdAt.toISOString(),
+    })),
+    ...recentFacilities.map((f) => ({
+      id: `facility-${f.id}`,
+      type: "facility_created" as const,
+      description: `Facility added: ${f.name}`,
+      timestamp: f.createdAt.toISOString(),
+    })),
+    ...recentVendors.map((v) => ({
+      id: `vendor-${v.id}`,
+      type: "vendor_created" as const,
+      description: `Vendor added: ${v.name}`,
+      timestamp: v.createdAt.toISOString(),
     })),
   ]
 

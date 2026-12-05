@@ -198,7 +198,11 @@ export function VendorPurchaseOrdersClient({ vendorId }: VendorPurchaseOrdersCli
             return Number.isFinite(n) ? formatExportDollars(n) : ""
           },
         },
-        { key: "orderDate", label: "Order Date" },
+        {
+          key: "orderDate",
+          label: "Order Date",
+          format: (v) => (v ? String(v).slice(0, 10) : ""),
+        },
       ],
       rows: filteredOrders as unknown as Record<string, unknown>[],
     })
@@ -253,7 +257,7 @@ export function VendorPurchaseOrdersClient({ vendorId }: VendorPurchaseOrdersCli
           />
           <TabTriggerWithCount
             value="fulfilled"
-            label="Fulfilled"
+            label="Completed"
             count={tabCounts.fulfilled}
           />
         </TabsList>

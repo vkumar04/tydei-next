@@ -126,7 +126,7 @@ export function getAdminVendorColumns(
                 ]
               : []),
             ...(onAICredits
-              ? [{ label: "AI credits", icon: Sparkles, onClick: () => onAICredits(row.original) }]
+              ? [{ label: "AI usage tier", icon: Sparkles, onClick: () => onAICredits(row.original) }]
               : []),
             { label: "Delete", icon: Trash2, onClick: () => onDelete(row.original), variant: "destructive" },
           ]}

@@ -15,6 +15,7 @@ import {
 } from "@/lib/actions/admin/categories"
 import { queryKeys } from "@/lib/query-keys"
 import { categoryAlreadyExistsMessage } from "@/lib/categories/duplicate-message"
+import { ConfirmDialog } from "@/components/shared/forms/confirm-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -51,6 +52,7 @@ export function AdminCategoriesClient() {
   const [search, setSearch] = useState("")
   const [newName, setNewName] = useState("")
   const [mergeSource, setMergeSource] = useState<AdminCategoryRow | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<AdminCategoryRow | null>(null)
   const [mergeTargetId, setMergeTargetId] = useState<string>("")
 
   const { data: rows = [], isLoading } = useQuery({
@@ -250,7 +252,7 @@ export function AdminCategoriesClient() {
                           aria-label={`Delete ${r.name}`}
                           title="Delete"
                           disabled={deleteMut.isPending}
-                          onClick={() => deleteMut.mutate(r.id)}
+                          onClick={() => setPendingDelete(r)}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
@@ -297,6 +299,29 @@ export function AdminCategoriesClient() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null)
+        }}
+        title="Delete category"
+        description={
+          pendingDelete
+            ? `Delete ${pendingDelete.facilityId ? "" : "shared "}category "${pendingDelete.name}"${
+                pendingDelete.facilityName ? ` (${pendingDelete.facilityName})` : ""
+              }? This cannot be undone.`
+            : ""
+        }
+        onConfirm={() => {
+          if (!pendingDelete) return
+          deleteMut.mutate(pendingDelete.id, {
+            onSettled: () => setPendingDelete(null),
+          })
+        }}
+        isLoading={deleteMut.isPending}
+        variant="destructive"
+      />
     </>
   )
 }
