@@ -42,6 +42,7 @@ const contract = (
   vendorDivisionId,
   additionalVendorIds,
   facilityId: "fac-1",
+  contractFacilities: [] as { facilityId: string }[],
   contractType: "usage",
   tieInCapitalContractId: null,
   status: "active",
@@ -54,6 +55,7 @@ const CONTRACTS: Row[] = [
   contract("c-2", "v-a", null, 50_000),
   contract("c-div2", "v-a", "div-2", 70_000),
   contract("c-grouped", "v-b", null, 900_000, ["v-a"]),
+  contract("c-lead", "v-a", null, 40_000, ["v-c"]),
 ]
 
 const at = new Date("2026-02-15T00:00:00Z")
@@ -69,6 +71,10 @@ const COG: Row[] = [
   { vendorId: "v-a", facilityId: "fac-1", contractId: "c-2", matchStatus: "on_contract", transactionDate: at, extendedPrice: 4_000 },
   { vendorId: "v-a", facilityId: "fac-1", contractId: null, matchStatus: "pending", transactionDate: at, extendedPrice: 2_000 },
   { vendorId: "v-a", facilityId: "fac-1", contractId: "c-grouped", matchStatus: "on_contract", transactionDate: at, extendedPrice: 30_000 },
+  { vendorId: "v-a", facilityId: "fac-1", contractId: "c-lead", matchStatus: "on_contract", transactionDate: at, extendedPrice: 3_000 },
+  { vendorId: "v-c", facilityId: "fac-1", contractId: "c-lead", matchStatus: "price_variance", transactionDate: at, extendedPrice: 6_000 },
+  { vendorId: "v-c", facilityId: "fac-1", contractId: "c-lead", matchStatus: "pending", transactionDate: at, extendedPrice: 99_000 },
+  { vendorId: "v-c", facilityId: "fac-2", contractId: "c-lead", matchStatus: "on_contract", transactionDate: at, extendedPrice: 77_000 },
 ]
 
 vi.mock("@/lib/divisions/caller-divisions", () => ({
@@ -99,6 +105,16 @@ vi.mock("@/lib/db", () => ({
       findMany: vi.fn(async ({ where }: { where: unknown }) =>
         COG.filter((r) => matches(r, where)),
       ),
+      groupBy: vi.fn(async ({ where }: { where: unknown }) => {
+        const groups = new Map<string, { contractId: unknown; transactionDate: unknown; _sum: { extendedPrice: number } }>()
+        for (const r of COG.filter((x) => matches(x, where))) {
+          const key = `${String(r.contractId)}|${(r.transactionDate as Date).toISOString()}`
+          const g = groups.get(key) ?? { contractId: r.contractId, transactionDate: r.transactionDate, _sum: { extendedPrice: 0 } }
+          g._sum.extendedPrice += r.extendedPrice as number
+          groups.set(key, g)
+        }
+        return [...groups.values()]
+      }),
     },
   },
 }))
@@ -121,8 +137,8 @@ beforeEach(() => {
 describe("vendor Reports Overview contract filter", () => {
   it("totals every primary-owned contract when no contract is picked", async () => {
     const data = await getVendorReportsOverview(range)
-    expect(data.stats.totalContracts).toBe(3)
-    expect(data.stats.totalValue).toBe(220_000)
+    expect(data.stats.totalContracts).toBe(4)
+    expect(data.stats.totalValue).toBe(260_000)
     expect(data.stats.totalRebates).toBe(2_200)
   })
 
@@ -136,7 +152,7 @@ describe("vendor Reports Overview contract filter", () => {
 
   it("treats 'all' as no contract filter", async () => {
     const data = await getVendorReportsOverview({ ...range, contractId: "all" })
-    expect(data.stats.totalContracts).toBe(3)
+    expect(data.stats.totalContracts).toBe(4)
   })
 
   it("shows no financials for a contract the vendor is only a grouped secondary on", async () => {
@@ -153,7 +169,13 @@ describe("vendor Reports Overview contract filter", () => {
     expect(hidden.stats.totalContracts).toBe(0)
     expect(hidden.stats.totalRebates).toBe(0)
     const all = await getVendorReportsOverview(range)
-    expect(all.stats.totalContracts).toBe(2)
+    expect(all.stats.totalContracts).toBe(3)
     expect(all.stats.totalRebates).toBe(1_500)
+  })
+
+  it("counts a grouped secondary vendor's tagged purchases on the primary's picked contract", async () => {
+    const data = await getVendorReportsOverview({ ...range, contractId: "c-lead" })
+    expect(data.stats.totalContracts).toBe(1)
+    expect(spendOf(data.monthlyTrend)).toBe(9_000)
   })
 })

@@ -504,7 +504,11 @@ export function VendorContractOverview({
               ) : (
                 <div className="space-y-3">
                   {contract.changeProposals.map((proposal) => (
-                    <div key={proposal.id} className="flex items-start gap-3 rounded-lg border p-4">
+                    <div
+                      key={proposal.id}
+                      data-testid={`vendor-amendment-${proposal.id}`}
+                      className="flex items-start gap-3 rounded-lg border p-4"
+                    >
                       <div className="rounded-full bg-muted p-2">
                         <ArrowRightLeft className="h-4 w-4 text-muted-foreground" />
                       </div>

@@ -48,7 +48,7 @@ test.describe.serial("vendor withdraws a pending change proposal", () => {
     const page = await context.newPage()
     await page.goto(`/vendor/contracts/${contractId}`)
     await page.getByRole("tab", { name: "Amendments" }).click()
-    const row = page.locator("div.rounded-lg.border").filter({ hasText: "e2e withdraw me" })
+    const row = page.getByTestId(`vendor-amendment-${PROPOSAL_ID}`)
     await expect(row).toBeVisible()
     await expect(row.getByRole("button", { name: "Withdraw" })).toBeDisabled()
     await context.close()
@@ -57,7 +57,7 @@ test.describe.serial("vendor withdraws a pending change proposal", () => {
   test("withdraws through the confirm dialog", async ({ page }) => {
     await page.goto(`/vendor/contracts/${contractId}`)
     await page.getByRole("tab", { name: "Amendments" }).click()
-    const row = page.locator("div.rounded-lg.border").filter({ hasText: "e2e withdraw me" })
+    const row = page.getByTestId(`vendor-amendment-${PROPOSAL_ID}`)
     await expect(row).toBeVisible()
 
     await row.getByRole("button", { name: "Withdraw" }).click()

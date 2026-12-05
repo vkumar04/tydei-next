@@ -22,7 +22,10 @@ export function WithdrawProposalButton({
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const withdraw = useToastMutation((id: string) => withdrawChangeProposal(id), {
-    invalidate: [queryKeys.changeProposals.byContract(contractId)],
+    invalidate: [
+      queryKeys.changeProposals.byContract(contractId),
+      queryKeys.vendorContracts.detail(contractId),
+    ],
     success: "Change proposal withdrawn",
     error: "Could not withdraw the change proposal.",
     onSuccess: () => {

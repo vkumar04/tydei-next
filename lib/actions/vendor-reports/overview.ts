@@ -8,7 +8,7 @@ import {
   primaryContractOwnershipWhereVendor,
   scopeContractWhereToFacility,
 } from "@/lib/actions/contracts-vendor-auth"
-import { contractTaggedSpendWhere } from "@/lib/contracts/accrual-spend-filter"
+import { loadContractsMatchedDailySpend } from "@/lib/contracts/contract-matched-spend"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { serialize } from "@/lib/serialize"
 import { buildReportOverview } from "@/lib/reports/overview-core"
@@ -34,14 +34,16 @@ export async function getVendorReportsOverview(input?: {
   const contractRows = await prisma.contract.findMany({
     where: contractScope,
     select: {
+      id: true,
       status: true,
       expirationDate: true,
       totalValue: true,
+      facilityId: true,
+      contractFacilities: { select: { facilityId: true } },
     },
   })
 
   const cogWhere: Prisma.COGRecordWhereInput = { vendorId: vendor.id }
-  if (contractId) Object.assign(cogWhere, contractTaggedSpendWhere(contractId))
   if (input?.facilityId && input.facilityId !== "all")
     cogWhere.facilityId = input.facilityId
   if (input?.dateFrom || input?.dateTo) {
@@ -51,13 +53,12 @@ export async function getVendorReportsOverview(input?: {
     }
   }
 
-  const cogRows =
-    contractId && contractRows.length === 0
-      ? []
-      : await prisma.cOGRecord.findMany({
-          where: cogWhere,
-          select: { transactionDate: true, extendedPrice: true },
-        })
+  const cogRows = contractId
+    ? await pickedContractSpendRows(contractRows, input?.dateFrom, input?.dateTo)
+    : await prisma.cOGRecord.findMany({
+        where: cogWhere,
+        select: { transactionDate: true, extendedPrice: true },
+      })
 
   const rebateWhere: Prisma.RebateWhereInput = { contract: contractScope }
   if (input?.dateFrom || input?.dateTo) {
@@ -80,4 +81,16 @@ export async function getVendorReportsOverview(input?: {
   return serialize(
     buildReportOverview({ contractRows, cogRows, rebateRows, referenceDate }),
   )
+}
+
+async function pickedContractSpendRows(
+  contracts: { id: string; facilityId: string | null; contractFacilities: { facilityId: string }[] }[],
+  from: Date | undefined,
+  to: Date | undefined,
+): Promise<{ transactionDate: Date; extendedPrice: number }[]> {
+  if (contracts.length === 0) return []
+  const daily = await loadContractsMatchedDailySpend(contracts, { from, to })
+  return [...daily.values()]
+    .flat()
+    .map((d) => ({ transactionDate: d.day, extendedPrice: d.spend }))
 }

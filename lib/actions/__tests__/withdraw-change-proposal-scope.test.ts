@@ -50,16 +50,27 @@ vi.mock("@/lib/actions/auth-permissions", () => ({
   }),
 }))
 
+const auditMock = vi.hoisted(() => vi.fn(async (_args: Record<string, unknown>) => {}))
+vi.mock("@/lib/audit", () => ({ logAudit: auditMock }))
+
+function visible(p: Record<string, unknown>, where: Row & { contract: unknown }): boolean {
+  const { contract: contractWhere, ...rest } = where
+  const contract = CONTRACTS.find((c) => c.id === p.contractId)
+  return contract !== undefined && matches(p, rest) && matches(contract, contractWhere)
+}
+
 vi.mock("@/lib/db", () => ({
   prisma: {
     contractChangeProposal: {
+      findFirst: vi.fn(async ({ where }: { where: Row & { contract: unknown } }) => {
+        const p = state.proposals.find((x) => visible(x, where))
+        return p ? { contractId: p.contractId } : null
+      }),
       updateMany: vi.fn(
         async ({ where, data }: { where: Row & { contract: unknown }; data: Row }) => {
-          const { contract: contractWhere, ...rest } = where
           let count = 0
           for (const p of state.proposals) {
-            const contract = CONTRACTS.find((c) => c.id === p.contractId)
-            if (!contract || !matches(p, rest) || !matches(contract, contractWhere)) continue
+            if (!visible(p, where)) continue
             Object.assign(p, data)
             count++
           }
@@ -82,6 +93,7 @@ const proposal = (id: string, contractId: string, vendorId = "v-a", status = "pe
 beforeEach(() => {
   state.caller = { vendorId: "v-a", divisionIds: undefined }
   state.canMutate = true
+  auditMock.mockClear()
   state.proposals = [
     proposal("p-own", "c-own"),
     proposal("p-div2", "c-div2"),
@@ -98,12 +110,22 @@ describe("withdrawChangeProposal", () => {
     const res = await withdrawChangeProposal("p-own")
     expect(res).toEqual({ ok: true, data: { id: "p-own" } })
     expect(statusOf("p-own")).toBe("withdrawn")
+    expect(auditMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: "u-1",
+        action: "contract_change_proposal.withdrawn",
+        entityType: "contract_change_proposal",
+        entityId: "p-own",
+        metadata: expect.objectContaining({ contractId: "c-own" }),
+      }),
+    )
   })
 
   it("refuses a proposal on a contract the vendor is only a grouped secondary on", async () => {
     const res = await withdrawChangeProposal("p-grouped")
     expect(res.ok).toBe(false)
     expect(statusOf("p-grouped")).toBe("pending")
+    expect(auditMock).not.toHaveBeenCalled()
   })
 
   it("refuses a proposal on another division's contract", async () => {

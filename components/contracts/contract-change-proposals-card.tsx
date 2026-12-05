@@ -20,6 +20,7 @@ import { CounterProposeDialog } from "@/components/contracts/counter-propose-dia
 import { queryKeys } from "@/lib/query-keys"
 import { proposalChangeRows, proposedTermRows } from "@/lib/contracts/proposal-display"
 import { ReadOnlyGuard } from "@/components/shared/auth/can"
+import type { ProposalDecisionResult } from "@/lib/contracts/proposal-decision-result"
 
 type ProposalRow = Awaited<
   ReturnType<typeof getPendingProposalsForContract>
@@ -48,8 +49,15 @@ export function ContractChangeProposalsCard({
       queryKey: queryKeys.contracts.proposals(contractId),
     })
 
+  const settle = (result: ProposalDecisionResult) => {
+    if (!result.ok) {
+      invalidate()
+      throw new Error(result.error)
+    }
+  }
+
   const approve = useMutation({
-    mutationFn: (id: string) => approveContractChangeProposal(id),
+    mutationFn: async (id: string) => settle(await approveContractChangeProposal(id)),
     onSuccess: () => {
       toast.success("Proposal approved")
       invalidate()
@@ -60,8 +68,8 @@ export function ContractChangeProposalsCard({
   })
 
   const reject = useMutation({
-    mutationFn: ({ id, notes }: NotesMutationInput) =>
-      rejectContractChangeProposal(id, notes),
+    mutationFn: async ({ id, notes }: NotesMutationInput) =>
+      settle(await rejectContractChangeProposal(id, notes)),
     onSuccess: () => {
       toast.success("Proposal rejected")
       invalidate()
@@ -72,8 +80,8 @@ export function ContractChangeProposalsCard({
   })
 
   const revise = useMutation({
-    mutationFn: ({ id, notes }: NotesMutationInput) =>
-      requestProposalRevision(id, notes),
+    mutationFn: async ({ id, notes }: NotesMutationInput) =>
+      settle(await requestProposalRevision(id, notes)),
     onSuccess: () => {
       toast.success("Revision requested")
       invalidate()
