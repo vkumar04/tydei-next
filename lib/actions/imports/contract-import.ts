@@ -9,6 +9,7 @@ import { serialize } from "@/lib/serialize"
 import type { ImportableContractExtract } from "@/lib/ai/contract-extract-mapper"
 import {
   normalizeAIRebateValueChecked,
+  subOnePercentRebateMessage,
   rejectedRebateValueMessage,
 } from "@/lib/contracts/rebate-value-normalize"
 import {
@@ -317,6 +318,15 @@ export async function ingestExtractedContracts(
                                     term.termName,
                                     tier.tierNumber,
                                     checked.rejected,
+                                  ),
+                                )
+                              }
+                              if (checked.subOnePercent !== null) {
+                                warnings.push(
+                                  subOnePercentRebateMessage(
+                                    term.termName,
+                                    tier.tierNumber,
+                                    checked.subOnePercent,
                                   ),
                                 )
                               }

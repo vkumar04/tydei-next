@@ -3,6 +3,10 @@ import {
   toDisplayRebateValue,
   fromDisplayRebateValue,
   normalizeAIRebateValue,
+  normalizeAIRebateValueChecked,
+  extractedTierRebateType,
+  aiTierRebateTypeForTerm,
+  subOnePercentRebateMessage,
   isPercentRebateType,
 } from "@/lib/contracts/rebate-value-normalize"
 
@@ -63,10 +67,50 @@ describe("rebate-value-normalize", () => {
       expect(normalizeAIRebateValue("percent_of_spend", 6)).toBe(0.06)
     })
 
-    it("passes through when AI already returns fraction (≤1)", () => {
-      expect(normalizeAIRebateValue("percent_of_spend", 0.03)).toBe(0.03)
-      expect(normalizeAIRebateValue("percent_of_spend", 1)).toBe(1)
+    it("always reads percent units, including 1% and sub-1% rates", () => {
+      expect(normalizeAIRebateValue("percent_of_spend", 1)).toBe(0.01)
+      expect(normalizeAIRebateValue("percent_of_spend", 0.5)).toBe(0.005)
+      expect(normalizeAIRebateValue("percent_of_spend", 4)).toBe(0.04)
+      expect(normalizeAIRebateValue("percent_of_spend", 100)).toBe(1)
       expect(normalizeAIRebateValue("percent_of_spend", 0)).toBe(0)
+    })
+
+    it("rejects a percent above 100", () => {
+      expect(normalizeAIRebateValueChecked("percent_of_spend", 150)).toEqual({
+        value: 0,
+        rejected: 150,
+        subOnePercent: null,
+      })
+    })
+
+    it("flags a rate between 0 and 1 percent for review", () => {
+      expect(normalizeAIRebateValueChecked("percent_of_spend", 0.5)).toEqual({
+        value: 0.005,
+        rejected: null,
+        subOnePercent: 0.5,
+      })
+      expect(normalizeAIRebateValueChecked("percent_of_spend", 1).subOnePercent).toBeNull()
+      expect(normalizeAIRebateValueChecked("percent_of_spend", 0).subOnePercent).toBeNull()
+      expect(normalizeAIRebateValueChecked("fixed_rebate", 0.5).subOnePercent).toBeNull()
+      expect(subOnePercentRebateMessage("Spend", 1, 0.5)).toContain("0.5%")
+    })
+
+    it("keeps a fixed-dollar tier on a spend term as dollars", () => {
+      expect(aiTierRebateTypeForTerm("spend_rebate", "fixed_rebate")).toBe("fixed_rebate")
+      expect(aiTierRebateTypeForTerm("spend_rebate", "percent_of_spend")).toBe("percent_of_spend")
+      expect(aiTierRebateTypeForTerm("spend_rebate", undefined)).toBe("percent_of_spend")
+      expect(aiTierRebateTypeForTerm("volume_rebate", "percent_of_spend")).toBe("per_procedure_rebate")
+      expect(aiTierRebateTypeForTerm("market_share", "percent_of_spend")).toBe("fixed_rebate")
+      expect(
+        normalizeAIRebateValueChecked(aiTierRebateTypeForTerm("spend_rebate", "fixed_rebate"), 5000),
+      ).toEqual({ value: 5000, rejected: null, subOnePercent: null })
+    })
+
+    it("reads the extracted tier's own rebate type", () => {
+      expect(extractedTierRebateType("fixed_rebate")).toBe("fixed_rebate")
+      expect(extractedTierRebateType("per_procedure_rebate")).toBe("per_procedure_rebate")
+      expect(extractedTierRebateType("percentage")).toBe("percent_of_spend")
+      expect(extractedTierRebateType(null)).toBe("percent_of_spend")
     })
 
     it("handles null/undefined gracefully", () => {

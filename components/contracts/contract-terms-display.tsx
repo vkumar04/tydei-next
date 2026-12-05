@@ -23,12 +23,11 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
 import { DefinitionTooltip } from "@/components/shared/definition-tooltip"
-import { calculateTierProgress } from "@/lib/contracts/tier-progress"
 import {
-  scaleRebateValueForEngine,
-  type TierLike,
-  type RebateMethodName,
-} from "@/lib/rebates/calculate"
+  calculateTierProgress,
+  tierProgressEngineTiers,
+} from "@/lib/contracts/tier-progress"
+import type { TierLike, RebateMethodName } from "@/lib/rebates/calculate"
 import {
   pickThresholdMetric,
   computeTierBarProgress,
@@ -65,13 +64,7 @@ function TierProgressCard({
 }) {
   if (term.tiers.length === 0) return null
 
-  const tiersForEngine: TierLike[] = term.tiers.map((t) => ({
-    tierNumber: t.tierNumber,
-    tierName: t.tierName ?? null,
-    spendMin: Number(t.spendMin),
-    spendMax: t.spendMax ? Number(t.spendMax) : null,
-    rebateValue: scaleRebateValueForEngine(t.rebateValue, t.rebateType),
-  }))
+  const tiersForEngine: TierLike[] = tierProgressEngineTiers(term.tiers)
   const method = (term.rebateMethod ?? "cumulative") as RebateMethodName
 
   const metric = pickThresholdMetric(term.termType, {

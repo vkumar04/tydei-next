@@ -13,7 +13,11 @@ import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatCalendarDate, formatCurrency } from "@/lib/formatting"
 import { getThresholdOpportunities } from "@/lib/actions/contracts/threshold-optimizer"
-import { THRESHOLD_PROJECTION_LABEL } from "@/lib/rebate-optimizer/threshold-opportunities"
+import {
+  isPercentThreshold,
+  NON_PERCENT_THRESHOLD_NOTE,
+  THRESHOLD_PROJECTION_LABEL,
+} from "@/lib/rebate-optimizer/threshold-opportunities"
 import Link from "next/link"
 import { queryKeys } from "@/lib/query-keys"
 
@@ -51,8 +55,12 @@ export function ThresholdOpportunitiesCard({ facilityId }: { facilityId: string 
       <CardContent className="space-y-4">
         {data.map((row) => {
           const atTopTier = row.metricGap == null
+          const thresholdIsPercent =
+            row.nextTierThreshold == null || isPercentThreshold(row.nextTierThreshold)
           const progressPct =
-            row.nextTierThreshold != null
+            row.nextTierThreshold != null && !thresholdIsPercent
+              ? 0
+              : row.nextTierThreshold != null
               ? Math.min(
                   100,
                   (row.currentMetricValue / row.nextTierThreshold) * 100,
@@ -91,7 +99,13 @@ export function ThresholdOpportunitiesCard({ facilityId }: { facilityId: string 
                     {row.currentMetricValue.toFixed(1)}%
                   </span>
                 </span>
-                {row.nextTierThreshold != null && (
+                {row.nextTierThreshold != null && !thresholdIsPercent && (
+                  <span className="text-amber-700 dark:text-amber-400">
+                    Next tier threshold is {formatCurrency(row.nextTierThreshold)}:{" "}
+                    {NON_PERCENT_THRESHOLD_NOTE}.
+                  </span>
+                )}
+                {row.nextTierThreshold != null && thresholdIsPercent && (
                   <span>
                     Next tier at:{" "}
                     <span className="font-medium">
@@ -109,7 +123,7 @@ export function ThresholdOpportunitiesCard({ facilityId }: { facilityId: string 
                   </span>{" "}
                   this period so far
                 </span>
-                {row.nextTierNumber != null && row.projection.judgeable ? (
+                {!thresholdIsPercent ? null : row.nextTierNumber != null && row.projection.judgeable ? (
                   row.projectedAnnualUplift != null && row.projectedAnnualUplift > 0 && (
                     <span className="text-emerald-600">
                       Unlocks:{" "}

@@ -7,7 +7,9 @@ import {
   prepareExtractedTerms,
 } from "@/lib/ai/extracted-terms"
 import {
+  aiTierRebateTypeForTerm,
   normalizeAIRebateValueChecked,
+  subOnePercentRebateMessage,
   rejectedRebateValueMessage,
 } from "@/lib/contracts/rebate-value-normalize"
 
@@ -146,13 +148,20 @@ export function findContractWarnings(
   }
   for (const term of prepared.rebateTerms) {
     for (const tier of term.tiers ?? []) {
-      const rebateType = tier.rebateType ?? "percent_of_spend"
+      const rebateType = aiTierRebateTypeForTerm(term.mappedTermType, tier.rebateType)
       const checked = normalizeAIRebateValueChecked(rebateType, tier.rebateValue)
       if (checked.rejected !== null) {
         warnings.push({
           path: ["terms"],
           severity: "warning",
           message: rejectedRebateValueMessage(term.termName, tier.tierNumber, checked.rejected),
+        })
+      }
+      if (checked.subOnePercent !== null) {
+        warnings.push({
+          path: ["terms"],
+          severity: "warning",
+          message: subOnePercentRebateMessage(term.termName, tier.tierNumber, checked.subOnePercent),
         })
       }
     }

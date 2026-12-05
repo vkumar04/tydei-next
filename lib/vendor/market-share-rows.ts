@@ -29,3 +29,11 @@ export function marketShareCategoryRows(
     }))
     .sort((a, b) => b.sharePct - a.sharePct)
 }
+
+export function marketShareDeltaPp(
+  currentSharePct: number,
+  priorSharePct: number | null,
+): number | null {
+  if (priorSharePct === null) return null
+  return Math.round((currentSharePct - priorSharePct) * 10) / 10
+}

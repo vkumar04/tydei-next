@@ -76,6 +76,22 @@ describe("getVendorLookbackComparison", () => {
     expect(r.predicted!.annualRebate).toBeCloseTo(100_000)
   })
 
+  it("reads a 1% and a 0.5% extracted tier as percent units", async () => {
+    vendorFindUnique.mockResolvedValueOnce({ id: "v-1", name: "Arthrex" })
+    cogAggregate.mockResolvedValue({ _sum: { extendedPrice: 2_000_000 } })
+
+    const r = await getVendorLookbackComparison({
+      vendorId: "v-1",
+      extractedTiers: [
+        { tierNumber: 1, spendMin: 0, rebateValue: 0.5 },
+        { tierNumber: 2, spendMin: 1_000_000, rebateValue: 1 },
+      ],
+    })
+    expect(r.predicted!.tierAchieved).toBe(2)
+    expect(r.predicted!.rebatePercent).toBeCloseTo(1)
+    expect(r.predicted!.annualRebate).toBeCloseTo(20_000)
+  })
+
   it("returns predicted=null when spend misses the lowest tier", async () => {
     vendorFindUnique.mockResolvedValueOnce({ id: "v-1", name: "Arthrex" })
     cogAggregate.mockResolvedValue({ _sum: { extendedPrice: 100_000 } })

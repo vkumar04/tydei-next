@@ -107,7 +107,12 @@ export function opportunityTierRateLabel(
   if (fixedAmount !== null) {
     return `${formatCurrency(fixedAmount)} flat`
   }
-  return `${ratePercent}%`
+  return formatOpportunityRatePercent(ratePercent)
+}
+
+export function formatOpportunityRatePercent(ratePercent: number): string {
+  const rate = Number.isFinite(ratePercent) ? ratePercent : 0
+  return `${rate.toLocaleString("en-US", { maximumFractionDigits: 2 })}%`
 }
 
 export interface AdditionalSpendProjection {
@@ -174,4 +179,13 @@ export function summarizeRebateUtilization(
     utilizationPct: maxPossibleRebate > 0 ? (actualRebate / maxPossibleRebate) * 100 : 0,
     spendToReachCeiling,
   }
+}
+
+export function nextTierRebateLabel(opportunity: {
+  nextTierNumber: number
+  nextRebateRate: number
+  whatIf: OpportunityWhatIf
+}): string {
+  const tier = opportunity.whatIf.tiers.find((t) => t.tierNumber === opportunity.nextTierNumber)
+  return `${opportunityTierRateLabel(opportunity.nextRebateRate, tier?.fixedRebateAmount ?? null)} rebate`
 }
