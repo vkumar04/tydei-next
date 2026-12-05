@@ -2,7 +2,7 @@
 
 // read-only-guard-skip: the create dialog opens only from the PO control bar New button, which sits inside ReadOnlyGuard
 
-import { clientErrorMessage } from "@/lib/action-result"
+import { isActionFailure, clientErrorMessage } from "@/lib/action-result"
 import { useCallback, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
@@ -75,7 +75,11 @@ export function VendorPurchaseOrdersClient({ vendorId }: VendorPurchaseOrdersCli
   })
 
   const createMutation = useMutation({
-    mutationFn: createVendorPurchaseOrder,
+    mutationFn: async (input: Parameters<typeof createVendorPurchaseOrder>[0]) => {
+      const result = await createVendorPurchaseOrder(input)
+      if (isActionFailure(result)) throw new Error(result.error)
+      return result
+    },
     onSuccess: (result) => {
       qc.invalidateQueries({ queryKey: queryKeys.vendorPurchaseOrders.listBase(vendorId) })
       toast.success("Purchase Order Submitted", {
@@ -194,7 +198,11 @@ export function VendorPurchaseOrdersClient({ vendorId }: VendorPurchaseOrdersCli
             return Number.isFinite(n) ? formatExportDollars(n) : ""
           },
         },
-        { key: "orderDate", label: "Order Date" },
+        {
+          key: "orderDate",
+          label: "Order Date",
+          format: (v) => (v ? String(v).slice(0, 10) : ""),
+        },
       ],
       rows: filteredOrders as unknown as Record<string, unknown>[],
     })
@@ -249,7 +257,7 @@ export function VendorPurchaseOrdersClient({ vendorId }: VendorPurchaseOrdersCli
           />
           <TabTriggerWithCount
             value="fulfilled"
-            label="Fulfilled"
+            label="Completed"
             count={tabCounts.fulfilled}
           />
         </TabsList>

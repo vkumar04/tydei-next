@@ -80,14 +80,20 @@ export function ReportsByRebateTypeTab({
                         {termTypeLabel(row.termType)}
                       </span>
                       {row.inferred && row.termType !== "manual" && (
-                        <Badge variant="outline" className="ml-2 text-[10px]">
-                          type estimated
-                        </Badge>
+                        <>
+                          {" "}
+                          <Badge variant="outline" className="ml-2 text-[10px]">
+                            Type inferred
+                          </Badge>
+                        </>
                       )}
                       {row.termType === "manual" && (
-                        <Badge variant="outline" className="ml-2 text-[10px]">
-                          entered by users
-                        </Badge>
+                        <>
+                          {" "}
+                          <Badge variant="outline" className="ml-2 text-[10px]">
+                            entered by users
+                          </Badge>
+                        </>
                       )}
                     </td>
                     <td className="py-2 pr-3 text-right tabular-nums">

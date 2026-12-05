@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { contractsPrimaryOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
 import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
-import { formatDate } from "@/lib/formatting"
+import { formatCalendarDate } from "@/lib/formatting"
 import { isEvergreen } from "@/lib/contracts/evergreen"
 import { renewalReminderEmail } from "@/lib/emails/render"
 import {
@@ -158,7 +158,7 @@ function toJob(
         {
           contractName: contract.name,
           contractId: contract.id,
-          expirationDate: formatDate(contract.expirationDate),
+          expirationDate: formatCalendarDate(contract.expirationDate),
           ...(portal === "facility"
             ? { vendorName: contract.counterpartyName, contractPath: `/dashboard/contracts/${contract.id}` }
             : { facilityName: contract.counterpartyName, contractPath: `/vendor/contracts/${contract.id}` }),

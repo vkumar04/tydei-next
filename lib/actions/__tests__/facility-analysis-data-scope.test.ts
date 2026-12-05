@@ -94,6 +94,25 @@ describe("getFacilityAnalysisData — scope", () => {
     expect(d.availableCategories.length).toBe(3)
   })
 
+  it("shows each category under a name from the data, never its canonical key", async () => {
+    cogFindManyMock.mockResolvedValue([
+      cogRow({ category: "Sports Medicine", extendedPrice: 600 }),
+      cogRow({ category: "sports  medicine", extendedPrice: 200 }),
+      cogRow({ category: "Trauma", extendedPrice: 100 }),
+    ])
+    const d = await getFacilityAnalysisData()
+    expect(d.categories.map((c) => c.category)).toEqual([
+      "Sports Medicine",
+      "Trauma",
+    ])
+    expect(d.categories[0].spendShare).toBeCloseTo(800 / 900, 6)
+    expect(d.availableCategories).toEqual(["Sports Medicine", "Trauma"])
+    const filtered = await getFacilityAnalysisData({
+      categories: ["Sports Medicine"],
+    })
+    expect(filtered.currentVendorSpend).toBe(800)
+  })
+
   it("no filter: uncategorized spend joins the '(uncategorized)' bucket", async () => {
     const d = await getFacilityAnalysisData()
     expect(d.currentVendorSpend).toBe(1400)

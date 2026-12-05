@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { Layers } from "lucide-react"
 import { getBundleMembershipsForContract } from "@/lib/actions/bundles"
 import { queryKeys } from "@/lib/query-keys"
+import { bundleModeLabel } from "@/lib/contracts/bundle-labels"
 
 export function ContractBundleMembershipsCard({
   contractId,
@@ -51,7 +52,7 @@ export function ContractBundleMembershipsCard({
                   {b.primaryContract.name}
                 </span>
                 <Badge variant="outline" className="text-xs">
-                  {b.complianceMode}
+                  {bundleModeLabel(b.complianceMode)}
                 </Badge>
                 <Badge
                   variant={b.role === "primary" ? "default" : "secondary"}

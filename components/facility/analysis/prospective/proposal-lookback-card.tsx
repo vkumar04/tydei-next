@@ -17,7 +17,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Loader2, TrendingUp } from "lucide-react"
-import { formatCurrency, formatDate } from "@/lib/formatting"
+import { formatCalendarDate, formatCurrency } from "@/lib/formatting"
 import type { VendorLookbackComparison } from "@/lib/actions/prospective-analysis"
 
 export function ProposalLookbackCard({
@@ -145,7 +145,7 @@ export function ProposalLookbackCard({
                         </TableCell>
                         <TableCell className="text-right">
                           {c.expirationDate
-                            ? formatDate(c.expirationDate)
+                            ? formatCalendarDate(c.expirationDate)
                             : "—"}
                         </TableCell>
                       </TableRow>

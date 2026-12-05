@@ -1,6 +1,8 @@
 "use server"
 
 import { prisma } from "@/lib/db"
+import { unstable_rethrow } from "next/navigation"
+import { failAction, UserFacingError, type ActionFailure } from "@/lib/action-result"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { requireVendor } from "@/lib/actions/auth"
@@ -212,21 +214,18 @@ export async function getFacilityActualsForVendor(
 
 export async function getVendorProspectiveAnalysis(
   input: VendorProspectiveAnalysisInput,
-): Promise<VendorProspectiveAnalysisResult> {
+): Promise<VendorProspectiveAnalysisResult | ActionFailure> {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
-  await requireCanMutate()
-  const divisionCategoryKeys = await divisionCategoryKeySet(divisionIds)
-
   try {
+    await requireCanMutate()
+    const divisionCategoryKeys = await divisionCategoryKeySet(divisionIds)
     return await runAnalysis(vendor, input, divisionIds, divisionCategoryKeys)
   } catch (err) {
-    console.error("[getVendorProspectiveAnalysis]", err, {
+    unstable_rethrow(err)
+    return failAction("[getVendorProspectiveAnalysis]", err, "Deal analysis failed. Please try again.", {
       vendorId: vendor.id,
       facilityId: input.facilityId,
     })
-    const reason = err instanceof Error ? err.message : "unknown error"
-    if (reason.startsWith("Deal analysis failed:")) throw err
-    throw new Error(`Deal analysis failed: ${reason}`)
   }
 }
 
@@ -269,7 +268,7 @@ async function runAnalysis(
     select: { id: true, name: true, type: true },
   })
   if (!facility) {
-    throw new Error(
+    throw new UserFacingError(
       "Deal analysis failed: Facility not found or not related to your organization",
     )
   }

@@ -49,7 +49,7 @@ test.describe("vendor portal surfaces render their own content", () => {
     {
       path: "/vendor/purchase-orders",
       shell: (page) => page.getByRole("heading", { name: "Purchase Orders" }),
-      loaded: (page) => page.getByRole("tab", { name: /^Fulfilled/ }),
+      loaded: (page) => page.getByRole("tab", { name: /^Completed/ }),
     },
     {
       path: "/vendor/alerts",

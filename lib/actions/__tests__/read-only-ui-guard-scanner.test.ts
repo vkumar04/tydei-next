@@ -90,17 +90,6 @@ function calledNames(node: ts.Node): Set<string> {
   return out
 }
 
-function referencedNames(node: ts.Node): Set<string> {
-  const out = new Set<string>()
-  const visit = (n: ts.Node): void => {
-    if (ts.isImportDeclaration(n)) return
-    if (ts.isIdentifier(n)) out.add(n.text)
-    ts.forEachChild(n, visit)
-  }
-  visit(node)
-  return out
-}
-
 function importedNames(sf: ts.SourceFile): Set<string> {
   const out = new Set<string>()
   for (const stmt of sf.statements) {
@@ -110,6 +99,50 @@ function importedNames(sf: ts.SourceFile): Set<string> {
       for (const el of bindings.elements) out.add(el.name.text)
     }
   }
+  return out
+}
+
+interface ImportBindings {
+  named: Map<string, string>
+  namespaces: Set<string>
+}
+
+function importBindings(sf: ts.SourceFile): ImportBindings {
+  const named = new Map<string, string>()
+  const namespaces = new Set<string>()
+  for (const stmt of sf.statements) {
+    if (!ts.isImportDeclaration(stmt) || !stmt.importClause || stmt.importClause.isTypeOnly) continue
+    const bindings = stmt.importClause.namedBindings
+    if (bindings && ts.isNamedImports(bindings)) {
+      for (const el of bindings.elements) {
+        if (!el.isTypeOnly) named.set(el.name.text, (el.propertyName ?? el.name).text)
+      }
+    } else if (bindings && ts.isNamespaceImport(bindings)) {
+      namespaces.add(bindings.name.text)
+    }
+  }
+  return { named, namespaces }
+}
+
+function importedReferences(node: ts.Node, bindings: ImportBindings, skip: Set<ts.Node> = new Set()): Set<string> {
+  const out = new Set<string>()
+  const visit = (n: ts.Node): void => {
+    if (ts.isImportDeclaration(n) || ts.isTypeQueryNode(n) || skip.has(n)) return
+    if (
+      ts.isPropertyAccessExpression(n) &&
+      ts.isIdentifier(n.expression) &&
+      bindings.namespaces.has(n.expression.text)
+    ) {
+      out.add(n.name.text)
+      return
+    }
+    if (ts.isIdentifier(n)) {
+      const original = bindings.named.get(n.text)
+      if (original) out.add(original)
+    }
+    ts.forEachChild(n, visit)
+  }
+  visit(node)
   return out
 }
 
@@ -136,11 +169,10 @@ function gatedHooks(files: SourceFile[], actions: Set<string>): Set<string> {
   const hooks = new Set<string>()
   const candidates: { name: string; refs: Set<string> }[] = []
   for (const file of files) {
-    const imported = importedNames(file.sf)
+    const bindings = importBindings(file.sf)
     for (const f of topLevelFunctions(file.sf)) {
       if (!f.exported || !/^use[A-Z]/.test(f.name)) continue
-      const refs = new Set([...referencedNames(f.body)].filter((n) => imported.has(n)))
-      candidates.push({ name: f.name, refs })
+      candidates.push({ name: f.name, refs: importedReferences(f.body, bindings) })
     }
   }
   let grew = true
@@ -164,16 +196,9 @@ function exportedHookBodies(sf: ts.SourceFile): ts.Node[] {
 }
 
 function gatedCallsOutsideHooks(file: SourceFile, gated: Set<string>): string[] {
-  const imported = importedNames(file.sf)
   const hookBodies = new Set(exportedHookBodies(file.sf))
-  const out = new Set<string>()
-  const visit = (n: ts.Node): void => {
-    if (ts.isImportDeclaration(n) || ts.isTypeQueryNode(n) || hookBodies.has(n)) return
-    if (ts.isIdentifier(n) && imported.has(n.text) && gated.has(n.text)) out.add(n.text)
-    ts.forEachChild(n, visit)
-  }
-  visit(file.sf)
-  return [...out].sort()
+  const refs = importedReferences(file.sf, importBindings(file.sf), hookBodies)
+  return [...refs].filter((name) => gated.has(name)).sort()
 }
 
 function usesGuard(file: SourceFile): boolean {
@@ -335,5 +360,28 @@ import { saveThing } from "@/lib/actions/x"
 type R = Awaited<ReturnType<typeof saveThing>>
 export function A(_: { r: R }) { return null }`)
     expect(analyseFiles([action], [hook, page]).unguarded).toEqual([])
+  })
+
+  it("follows an aliased import", () => {
+    const page = source("components/a.tsx", `"use client"
+import { saveThing as persist } from "@/lib/actions/x"
+export function A() { return <button onClick={() => persist()}>Save</button> }`)
+    expect(analyseFiles([action], [hook, page]).unguarded.map((u) => u.calls)).toEqual([["saveThing"]])
+  })
+
+  it("follows a namespace import, in a page and in a hook", () => {
+    const page = source("components/a.tsx", `"use client"
+import * as actions from "@/lib/actions/x"
+export function A() { return <button onClick={() => actions.saveThing()}>Save</button> }`)
+    const nsHook = source("hooks/use-ns.ts", `"use client"
+import * as actions from "@/lib/actions/x"
+export function useNsSave() { return useMutation({ mutationFn: actions.saveThing }) }`)
+    const nsPage = source("components/b.tsx", `"use client"
+import { useNsSave } from "@/hooks/use-ns"
+export function B() { const m = useNsSave(); return <button onClick={() => m.mutate()}>Save</button> }`)
+    expect(analyseFiles([action], [hook, page, nsHook, nsPage]).unguarded.map((u) => u.file)).toEqual([
+      "components/a.tsx",
+      "components/b.tsx",
+    ])
   })
 })

@@ -1,3 +1,5 @@
+import { toCSV } from "@/lib/reports/csv-export"
+
 export interface ExportRow {
   name: string
   vendorName: string
@@ -10,42 +12,29 @@ export interface ExportRow {
   rebateEarned: number
 }
 
-const HEADERS = [
-  "Contract Name",
-  "Vendor",
-  "Type",
-  "Status",
-  "Effective Date",
-  "Expiration Date",
-  "Total Value",
-  "Spend",
-  "Rebate Earned",
-]
-
-function quote(v: string | number): string {
-  const s = String(v)
-  if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`
-  return s
+function cents(value: number): string {
+  if (!Number.isFinite(value)) return ""
+  const rounded = Math.round(value * 100) / 100
+  return Object.is(rounded, -0) ? "0" : rounded.toFixed(2)
 }
 
 export function buildContractsCSV(rows: ExportRow[]): string {
-  const lines = [HEADERS.join(",")]
-  for (const r of rows) {
-    lines.push(
-      [
-        r.name,
-        r.vendorName,
-        r.contractType.replace(/_/g, " "),
-        r.status,
-        r.effectiveDate,
-        r.expirationDate,
-        r.totalValue,
-        r.spend,
-        r.rebateEarned,
-      ]
-        .map(quote)
-        .join(","),
-    )
-  }
-  return lines.join("\n")
+  return toCSV<ExportRow & Record<string, unknown>>({
+    columns: [
+      { key: "name", label: "Contract Name" },
+      { key: "vendorName", label: "Vendor" },
+      {
+        key: "contractType",
+        label: "Type",
+        format: (v) => String(v).replace(/_/g, " "),
+      },
+      { key: "status", label: "Status" },
+      { key: "effectiveDate", label: "Effective Date" },
+      { key: "expirationDate", label: "Expiration Date" },
+      { key: "totalValue", label: "Total Value", format: (v) => cents(Number(v)) },
+      { key: "spend", label: "Spend", format: (v) => cents(Number(v)) },
+      { key: "rebateEarned", label: "Rebate Earned", format: (v) => cents(Number(v)) },
+    ],
+    rows: rows.map((r) => ({ ...r })),
+  })
 }

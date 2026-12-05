@@ -15,6 +15,7 @@ import { AlertTriangle } from "lucide-react"
 import { getFacilityBundleShortfalls } from "@/lib/actions/bundles-shortfalls"
 import { formatCurrency } from "@/lib/formatting"
 import { queryKeys } from "@/lib/query-keys"
+import { bundleModeLabel } from "@/lib/contracts/bundle-labels"
 
 export function DashboardBundleShortfallsCard({ facilityId }: { facilityId: string }) {
   const { data, isLoading } = useQuery({
@@ -60,7 +61,7 @@ export function DashboardBundleShortfallsCard({ facilityId }: { facilityId: stri
               <div className="flex items-center gap-2">
                 <span className="text-sm font-medium">{row.bundleLabel}</span>
                 <Badge variant="outline" className="text-xs">
-                  {row.complianceMode}
+                  {bundleModeLabel(row.complianceMode)}
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground">

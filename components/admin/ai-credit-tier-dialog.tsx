@@ -101,7 +101,7 @@ function AICreditTierForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>AI credits: {target.name}</DialogTitle>
+        <DialogTitle>AI usage tier: {target.name}</DialogTitle>
         <DialogDescription>
           Saving sets the monthly allowance to the tier&apos;s limit. Credits already used this
           period are kept.
