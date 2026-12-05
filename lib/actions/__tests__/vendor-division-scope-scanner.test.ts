@@ -99,8 +99,6 @@ const WIDE_SITE_ALLOWLIST: Record<string, string> = {
     "relationship count before a vendor writes its own invoice",
   "lib/actions/vendor-purchase-orders.ts#createVendorPurchaseOrder#contract.count{}:where.AND=contractsOwnedByVendor":
     "relationship count before a vendor writes its own PO",
-  "lib/actions/vendor-purchase-orders.ts#createVendorPurchaseOrder#contract.findFirst{select(contractFacilities,facilityId)}:where=contractOwnershipWhereVendor":
-    "facility ids for the vendor's own PO",
   "lib/actions/vendor-purchase-orders.ts#getVendorFacilities#contract.findMany{include(contractFacilities,facility);orderBy}:where.AND=contractsOwnedByVendor":
     "facility picker; maps to facility and contract names",
   "lib/actions/vendor-purchase-orders.ts#getVendorPurchaseOrders#purchaseOrder.count{}:where=where":

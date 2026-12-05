@@ -103,8 +103,8 @@ describe("getVendorRebateCalculationAudit", () => {
     expect(loadFeedDatesMock).not.toHaveBeenCalled()
     const [, , asOf, feedDate] = tierProgressMock.mock.calls[0]!
     expect(feedDate).toBe(asOf)
-    expect(audit.openPeriod?.reachUnjudgeableReason).toBeNull()
-    expect(audit.openPeriod?.latestFeedDate).toBeNull()
+    expect(audit?.openPeriod?.reachUnjudgeableReason).toBeNull()
+    expect(audit?.openPeriod?.latestFeedDate).toBeNull()
   })
 
   it("reports earned, collected and outstanding from the contract's Rebate rows, not purchase orders", async () => {
@@ -121,10 +121,10 @@ describe("getVendorRebateCalculationAudit", () => {
     ])
     const audit = await getVendorRebateCalculationAudit("c-1")
     expect(poLineFindManyMock).not.toHaveBeenCalled()
-    expect(audit.ledger.earnedToDate).toBeCloseTo(578_860.67, 2)
-    expect(audit.ledger.collectedToDate).toBeCloseTo(578_860.67, 2)
-    expect(audit.ledger.outstanding).toBeCloseTo(0, 2)
-    expect(audit.ledger.rows).toHaveLength(2)
+    expect(audit?.ledger.earnedToDate).toBeCloseTo(578_860.67, 2)
+    expect(audit?.ledger.collectedToDate).toBeCloseTo(578_860.67, 2)
+    expect(audit?.ledger.outstanding).toBeCloseTo(0, 2)
+    expect(audit?.ledger.rows).toHaveLength(2)
   })
 
   it("reads Rebate rows only for this contract inside the caller's primary, division scope", async () => {
@@ -159,9 +159,9 @@ describe("getVendorRebateCalculationAudit", () => {
     expect(matchesWhere(line({ transactionDate: new Date("2026-01-01T00:00:00Z") }), where)).toBe(false)
   })
 
-  it("throws when the contract is not primary-owned in the caller's divisions", async () => {
+  it("returns null when the contract is not primary-owned in the caller's divisions", async () => {
     contractFindFirstMock.mockResolvedValueOnce(null)
-    await expect(getVendorRebateCalculationAudit("c-1")).rejects.toThrow("Contract not found")
+    await expect(getVendorRebateCalculationAudit("c-1")).resolves.toBeNull()
     expect(rebateFindManyMock).not.toHaveBeenCalled()
   })
 })

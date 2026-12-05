@@ -28,7 +28,7 @@ const VENDOR_AUDIT_LINE_QUERY_CAP = 5_000
 
 export async function getVendorRebateCalculationAudit(
   contractId: string,
-): Promise<LedgerRebateCalcAudit & { openPeriod: OpenPeriodTierProgress | null }> {
+): Promise<(LedgerRebateCalcAudit & { openPeriod: OpenPeriodTierProgress | null }) | null> {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
 
   const contract = await prisma.contract.findFirst({
@@ -46,9 +46,7 @@ export async function getVendorRebateCalculationAudit(
     },
   })
 
-  if (!contract) {
-    throw new Error("Contract not found")
-  }
+  if (!contract) return null
 
   const asOf = new Date()
   const [projection, carveOut, rebates] = await Promise.all([

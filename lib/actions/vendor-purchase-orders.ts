@@ -22,8 +22,8 @@ import {
 import type { POStatus, Prisma } from "@/lib/generated/prisma/client"
 import {
   contractsOwnedByVendor,
-  contractOwnershipWhereVendor,
   contractsPrimaryOwnedByVendor,
+  primaryContractOwnershipWhereVendor,
   optionalContractVisibleWhere,
   purchaseOrderLinesVisibleWhere,
   purchaseOrderPrimaryVisibleWhere,
@@ -340,7 +340,12 @@ export async function getVendorFacilities(_vendorId?: string): Promise<VendorFac
 
   const seen = new Set<string>()
   const results: VendorFacilityRow[] = []
-  for (const c of contracts) {
+  const primaryFirst = [
+    ...contracts.filter((c) => c.vendorId === vendor.id),
+    ...contracts.filter((c) => c.vendorId !== vendor.id),
+  ]
+  for (const c of primaryFirst) {
+    const isPrimary = c.vendorId === vendor.id
     const members: { id: string; name: string }[] = []
     if (c.facilityId && c.facility) {
       members.push({ id: c.facilityId, name: c.facility.name })
@@ -354,8 +359,8 @@ export async function getVendorFacilities(_vendorId?: string): Promise<VendorFac
       results.push({
         id: m.id,
         name: m.name,
-        contractId: c.id,
-        contractName: c.name,
+        contractId: isPrimary ? c.id : null,
+        contractName: isPrimary ? c.name : null,
       })
     }
   }
@@ -471,7 +476,7 @@ export async function createVendorPurchaseOrder(rawInput: CreateVendorPOInput) {
 
   if (input.contractId) {
     const contract = await prisma.contract.findFirst({
-      where: contractOwnershipWhereVendor(input.contractId, vendor.id, divisionIds),
+      where: primaryContractOwnershipWhereVendor(input.contractId, vendor.id, divisionIds),
       select: {
         facilityId: true,
         contractFacilities: { select: { facilityId: true } },
