@@ -1,6 +1,8 @@
 "use client"
 
 import { missingCategoryScopeTerms } from "@/lib/contracts/term-scope-check"
+import { seedTermDates, termsSaveProblem } from "@/lib/contracts/terms-page-save"
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState, useCallback, useMemo } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
@@ -127,33 +129,45 @@ export function ContractTermsPageClient({ contractId }: ContractTermsPageClientP
   }
 
   const handleSave = async () => {
-    const missingScope = missingCategoryScopeTerms(editTerms)
+    const termsToSave = seedTermDates(editTerms, contract)
+    const missingScope = missingCategoryScopeTerms(termsToSave)
     if (missingScope.length > 0) {
       toast.error(
         `Choose a category for ${missingScope.map((n) => `"${n}"`).join(", ")}, or set the Product Scope to All Products, before saving.`,
       )
       return
     }
+    const problem = termsSaveProblem(termsToSave, contractId)
+    if (problem) {
+      toast.error(`${problem}. Nothing was saved.`)
+      return
+    }
+    setEditTerms(termsToSave)
     setSaving(true)
+    const saved = [...termsToSave]
+    let wrote = false
     try {
-      const existingIds = new Set((terms ?? []).map((t) => t.id))
-      const editIds = new Set(editTerms.filter((t) => t.id).map((t) => t.id!))
+      const editIds = new Set(termsToSave.filter((t) => t.id).map((t) => t.id!))
 
       for (const term of terms ?? []) {
         if (!editIds.has(term.id)) {
           await deleteContractTerm(term.id)
+          wrote = true
         }
       }
 
-      for (const term of editTerms) {
-        if (term.id && existingIds.has(term.id)) {
+      for (const [index, term] of termsToSave.entries()) {
+        if (term.id) {
           const { id, tiers, ...rest } = term
-          await updateContractTerm(id!, rest)
-          await upsertContractTiers(id!, tiers)
+          await updateContractTerm(id, rest)
+          wrote = true
+          await upsertContractTiers(id, tiers)
         } else {
           const { id: _id, ...rest } = term
-          await createContractTerm({ ...rest, contractId })
+          const created = await createContractTerm({ ...rest, contractId })
+          saved[index] = { ...term, id: created.id }
         }
+        wrote = true
       }
 
       await invalidateContractLedgerQueries(queryClient, contractId)
@@ -163,7 +177,16 @@ export function ContractTermsPageClient({ contractId }: ContractTermsPageClientP
       toast.success("Terms saved successfully")
       setEditing(false)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to save terms")
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.contractTerms.list(contractId),
+      })
+      setEditTerms(saved)
+      const reason = clientErrorMessage(error, "Failed to save terms").replace(/\.+$/, "")
+      toast.error(
+        wrote
+          ? `${reason}. Changes before the failure were saved; fix the problem and save again.`
+          : `${reason}. Nothing was saved.`,
+      )
     } finally {
       setSaving(false)
     }

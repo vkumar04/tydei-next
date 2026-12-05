@@ -78,7 +78,7 @@ test.describe("facility dashboard home", () => {
       "On-contract spend (YTD)",
       "Off-contract spend (YTD)",
       "On-contract share",
-      "Rebate yield",
+      "Rebate yield (YTD)",
     ]) {
       await expect(content(page).getByText(label, { exact: true })).toBeVisible({
         timeout: LOAD,

@@ -37,6 +37,7 @@ import { CogCategoryMappingDialog } from "@/components/facility/cog/cog-category
 import { PricingCategoryRemapDialog } from "@/components/pricing/pricing-category-remap-dialog"
 import { Tags } from "lucide-react"
 import { queryKeys } from "@/lib/query-keys"
+import { carveOutTermNotRecreatedNotice } from "@/lib/contracts/carve-out-term-notice"
 import {
   Select,
   SelectContent,
@@ -69,6 +70,7 @@ export function ContractPricingTab({
   const [pendingItems, setPendingItems] = useState<ContractPricingItem[]>([])
   const [detectedCategories, setDetectedCategories] = useState<string[]>([])
   const [importMode, setImportMode] = useState<"replace" | "merge">("replace")
+  const [carveOutNotice, setCarveOutNotice] = useState<string | null>(null)
 
   const pricingQueryKey = queryKeys.contracts.pricing(contractId)
   const { data: pricing, isLoading } = useQuery({
@@ -101,6 +103,11 @@ export function ContractPricingTab({
     )
     warnRecomputeFailures("Pricing import", result.data)
     await queryClient.invalidateQueries({ queryKey: pricingQueryKey })
+    const skippedNotice = result.data.carveOutTermDeletedAt
+      ? carveOutTermNotRecreatedNotice(result.data.carveOutTermDeletedAt)
+      : null
+    setCarveOutNotice(skippedNotice)
+    if (skippedNotice) toast.warning(skippedNotice)
     if (result.data.carveOutTermCreated) {
       toast.info("Added a carve-out term for the items priced with a carve-out rate")
       await queryClient.invalidateQueries({ queryKey: queryKeys.contracts.all })
@@ -277,6 +284,14 @@ export function ContractPricingTab({
             ? "Upload mode: add or update. Items in the file are added, or replace the item with the same vendor item number. Items not in the file stay."
             : "Upload mode: replace. The file becomes the whole price list. Items not in the file are removed."}
         </p>
+        {carveOutNotice ? (
+          <p
+            className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
+            data-testid="pricing-carve-out-notice"
+          >
+            {carveOutNotice}
+          </p>
+        ) : null}
         {isLoading ? (
           <p className="text-sm text-muted-foreground">Loading...</p>
         ) : rows.length === 0 ? (

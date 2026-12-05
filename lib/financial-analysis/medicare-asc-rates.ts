@@ -31,7 +31,7 @@ const RATES: MedicareAscRate[] = [
   { group: "Knee Meniscus Repair", code: "CPT 29882", medicareRate: 1644.87 },
   { group: "AC Joint Repair", code: "CPT 29824", medicareRate: 1644.87 },
   { group: "Ankle Fracture", code: "CPT 27792", medicareRate: 4813.11 },
-  { group: "Hand", code: "CPT 26720", medicareRate: 135.54 },
+  { group: "Hand", code: "CPT 26615", medicareRate: 1644.87 },
   { group: "Wrist", code: "CPT 25607", medicareRate: 4970.99 },
   { group: "Hand Wrist Recon", code: "CPT 25447", medicareRate: 1644.87 },
   { group: "Repair of Forearm/Wrist", code: "CPT 25545", medicareRate: 4653.0 },

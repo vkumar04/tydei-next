@@ -436,6 +436,8 @@ export async function importContractPricing(input: {
   const auditImport = async (extra: {
     imported: number
     carveOutTermCreated: boolean
+    carveOutTermSkipped?: "deleted_by_user"
+    carveOutTermDeletedAt?: string
     postProcessed: boolean
   }) => {
     const userId = session.user?.id
@@ -551,6 +553,7 @@ export async function importContractPricing(input: {
       imported,
       carveOutLinked: 0,
       carveOutTermCreated: false,
+      carveOutTermDeletedAt: null,
       recomputeFailures: [],
     }
   }
@@ -559,9 +562,11 @@ export async function importContractPricing(input: {
 
   let carveOutLinked = 0
   let carveOutTermCreated = false
+  let carveOutTermDeletedAt: string | null = null
   try {
     const ensured = await ensureCarveOutTermFromPricing(input.contractId)
     carveOutTermCreated = ensured.created
+    carveOutTermDeletedAt = ensured.carveOutTermDeletedAt?.toISOString() ?? null
   } catch (err) {
     console.warn(
       "[importContractPricing] carve-out term auto-create failed:",
@@ -603,6 +608,9 @@ export async function importContractPricing(input: {
   await auditImport({
     imported,
     carveOutTermCreated,
+    ...(carveOutTermDeletedAt
+      ? { carveOutTermSkipped: "deleted_by_user", carveOutTermDeletedAt }
+      : {}),
     postProcessed: true,
   })
 
@@ -610,6 +618,7 @@ export async function importContractPricing(input: {
     imported,
     carveOutLinked,
     carveOutTermCreated,
+    carveOutTermDeletedAt,
     recomputeFailures: accrualRecomputeWarnings(accrualReport),
   }
 }

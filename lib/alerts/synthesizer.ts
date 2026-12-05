@@ -172,6 +172,7 @@ export const OFF_CONTRACT_MAX_METADATA_ITEMS = 20
 export const OFF_CONTRACT_COUNT_THRESHOLD = 3
 export const TIER_THRESHOLD_PERCENT = 0.2
 export const PAYMENT_DUE_LEAD_DAYS = 14
+export const REBATE_DUE_MIN_OUTSTANDING = 1
 
 function daysBetween(a: Date, b: Date): number {
   return Math.ceil((a.getTime() - b.getTime()) / (24 * 60 * 60 * 1000))
@@ -467,7 +468,7 @@ function synthRebateDue(input: SynthInput, now: Date): {
   }
 
   for (const [contractId, c] of byContract) {
-    if (Math.round(c.outstanding * 100) <= 0) continue
+    if (!(c.outstanding >= REBATE_DUE_MIN_OUTSTANDING)) continue
     const dedupeKey = dedupeKeyFor("rebate_due", contractId)
     keepKeys.add(dedupeKey)
 
@@ -486,7 +487,7 @@ function synthRebateDue(input: SynthInput, now: Date): {
       portalType: "facility",
       alertType: "rebate_due",
       title: `Rebate due on "${c.contractName}"`,
-      description: `$${Math.round(c.outstanding).toLocaleString()} in earned rebates pending collection from ${c.vendorName}${n > 1 ? ` across ${n} periods` : ""}.`,
+      description: `${dollars(c.outstanding)} in earned rebates pending collection from ${c.vendorName}${n > 1 ? ` across ${n} periods` : ""}.`,
       severity: "medium",
       facilityId: input.facilityId,
       contractId,
