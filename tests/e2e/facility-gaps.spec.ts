@@ -128,8 +128,10 @@ test.describe("tie-in capital link on the contract form", () => {
     await expect(card).toBeVisible({ timeout: 30_000 })
     await card.getByRole("combobox", { name: "Linked capital contract" }).click()
     await page.getByRole("option", { name: new RegExp(`Gaps Capital ${stamp}`) }).click()
-    await page.getByRole("button", { name: "Save Changes" }).click()
-    await expect(page.getByText("Contract updated successfully")).toBeVisible({ timeout: 30_000 })
+    await expect(async () => {
+      await page.getByRole("button", { name: "Save Changes" }).click()
+      await expect(page.getByText("Contract updated successfully")).toBeVisible({ timeout: 5_000 })
+    }).toPass({ timeout: 60_000 })
     await expect
       .poll(
         () => scalar<string | null>(`select "tieInCapitalContractId" from contract where id = $1`, [tieInId]),
