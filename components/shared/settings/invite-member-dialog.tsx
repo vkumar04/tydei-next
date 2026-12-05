@@ -20,13 +20,17 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { emailSchema } from "@/lib/validators/email"
+import { ACCESS_TIERS, ACCESS_TIER_LABELS, type AccessTier } from "@/lib/auth/permissions"
+
+export const DEFAULT_INVITE_ACCESS_TIER: AccessTier = "user"
 
 interface InviteMemberDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  onInvite: (email: string, role: string) => Promise<boolean>
+  onInvite: (email: string, role: string, accessTier?: AccessTier) => Promise<boolean>
   roles: { value: string; label: string }[]
   defaultRole: string
+  accessTierChoice?: boolean
 }
 
 export function InviteMemberDialog({
@@ -35,16 +39,19 @@ export function InviteMemberDialog({
   onInvite,
   roles,
   defaultRole,
+  accessTierChoice = false,
 }: InviteMemberDialogProps) {
   const [email, setEmail] = useState("")
   const [emailError, setEmailError] = useState<string | null>(null)
   const [role, setRole] = useState(defaultRole)
+  const [accessTier, setAccessTier] = useState<AccessTier>(DEFAULT_INVITE_ACCESS_TIER)
   const [isPending, startTransition] = useTransition()
 
   function reset() {
     setEmail("")
     setEmailError(null)
     setRole(defaultRole)
+    setAccessTier(DEFAULT_INVITE_ACCESS_TIER)
   }
 
   function handleOpenChange(next: boolean) {
@@ -60,7 +67,9 @@ export function InviteMemberDialog({
     }
     setEmailError(null)
     startTransition(async () => {
-      const sent = await onInvite(parsed.data, role)
+      const sent = accessTierChoice
+        ? await onInvite(parsed.data, role, accessTier)
+        : await onInvite(parsed.data, role)
       if (sent) handleOpenChange(false)
     })
   }
@@ -110,6 +119,33 @@ export function InviteMemberDialog({
               </SelectContent>
             </Select>
           </div>
+          {accessTierChoice ? (
+            <div className="space-y-2">
+              <Label htmlFor="invite-access">Access</Label>
+              <Select
+                value={accessTier}
+                onValueChange={(v) => {
+                  const tier = ACCESS_TIERS.find((t) => t === v)
+                  if (tier) setAccessTier(tier)
+                }}
+              >
+                <SelectTrigger id="invite-access">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ACCESS_TIERS.map((t) => (
+                    <SelectItem key={t} value={t}>
+                      {ACCESS_TIER_LABELS[t]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                Access is separate from role. A User (read-only) can view everything but cannot
+                change anything.
+              </p>
+            </div>
+          ) : null}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={isPending}>

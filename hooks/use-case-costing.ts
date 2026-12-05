@@ -6,7 +6,6 @@ import { queryKeys } from "@/lib/query-keys"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
 import {
   getCases,
-  getCase,
   importCases,
   importCaseSupplies,
   getCPTAnalysis,
@@ -22,6 +21,8 @@ import { getSurgeonRebateContribution } from "@/lib/actions/case-costing/surgeon
 import { getSurgeonVendorSpend } from "@/lib/actions/case-costing/surgeon-vendor-spend"
 import type { CaseInput, CaseSupplyInput } from "@/lib/validators/cases"
 import { postImportJson } from "@/lib/api/post-import"
+import { setCasePayorContract } from "@/lib/actions/case-costing/payor-link"
+import { caseCostingQueries } from "@/components/facility/case-costing/case-costing-queries"
 
 export function useCases(facilityId: string, filters?: Record<string, unknown>) {
   return useQuery({
@@ -31,11 +32,26 @@ export function useCases(facilityId: string, filters?: Record<string, unknown>) 
 }
 
 export function useCaseDetail(id: string) {
-  return useQuery({
-    queryKey: queryKeys.cases.detail(id),
-    queryFn: () => getCase(id),
-    enabled: !!id,
-  })
+  return useQuery({ ...caseCostingQueries.caseDetail(id), enabled: !!id })
+}
+
+export function useSetCasePayorContract() {
+  return useToastMutation(
+    async (input: { caseId: string; payorContractId: string | null }) => {
+      const result = await setCasePayorContract(input.caseId, input.payorContractId)
+      return result.ok ? result.data : result
+    },
+    {
+      invalidate: [
+        queryKeys.cases.all,
+        queryKeys.cases.payorMarginOptions(),
+        queryKeys.cases.payorMarginSummaryBase,
+      ],
+      success: (r) =>
+        r.payorContractId ? "Case linked to the payor contract" : "Payor contract link cleared",
+      error: "Could not change the case's payor contract",
+    },
+  )
 }
 
 export function useImportCases() {

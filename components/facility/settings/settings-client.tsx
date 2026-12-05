@@ -276,9 +276,9 @@ function OrgSettingsTabContents({
   )
 
   const handleInviteMember = useCallback(
-    async (email: string, role: string): Promise<boolean> => {
+    async (email: string, role: string, accessTier?: string): Promise<boolean> => {
       try {
-        await inviteMember.mutateAsync({ email, role })
+        await inviteMember.mutateAsync({ email, role, accessTier })
         toast.success(`Invitation sent to ${email}`)
         return true
       } catch (err) {

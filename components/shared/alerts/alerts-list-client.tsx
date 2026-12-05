@@ -10,6 +10,7 @@ import {
   useBulkUpdateAlerts,
   useDismissAlert,
   useMarkAllAlertsRead,
+  useMarkAlertsUnread,
   useResolveAlert,
 } from "@/hooks/use-alerts"
 import { ALERT_TYPES, isKnownAlertType } from "@/lib/alerts/alert-types"
@@ -68,6 +69,7 @@ export function AlertsListClient({ facilityId }: AlertsListClientProps) {
   const dismiss = useDismissAlert()
   const bulkUpdate = useBulkUpdateAlerts()
   const markAllRead = useMarkAllAlertsRead()
+  const markUnread = useMarkAlertsUnread()
 
   const alerts = useMemo(
     () => (data?.alerts ?? []) as AlertRowItem[],
@@ -124,7 +126,8 @@ export function AlertsListClient({ facilityId }: AlertsListClientProps) {
         onBulkMarkRead={(ids) =>
           bulkUpdate.mutate({ alertIds: ids, action: "mark_read" })
         }
-        isBulkPending={bulkUpdate.isPending || dismiss.isPending}
+        onBulkMarkUnread={(ids) => markUnread.mutate(ids)}
+        isBulkPending={bulkUpdate.isPending || dismiss.isPending || markUnread.isPending}
         onNavigate={(id) => router.push(`/dashboard/alerts/${id}`)}
         detailHrefFor={(a) => `/dashboard/alerts/${a.id}`}
         serverFilters={{

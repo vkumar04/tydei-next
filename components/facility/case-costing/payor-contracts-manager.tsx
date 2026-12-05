@@ -50,6 +50,7 @@ import {
   CheckCircle2,
   Building2,
   Calendar,
+  Pencil,
 } from "lucide-react"
 import { toast } from "sonner"
 import { usePayorContracts } from "@/hooks/use-case-costing"
@@ -59,7 +60,11 @@ import {
   useImportPayorRates,
   useUpdatePayorContract,
 } from "@/hooks/use-payor-contracts-manager"
-import type { CreatePayorContractInput } from "@/lib/validators/payor-contracts"
+import type {
+  CreatePayorContractInput,
+  UpdatePayorContractInput,
+} from "@/lib/validators/payor-contracts"
+import type { FacilityPayorContract } from "@/lib/actions/payor-contracts"
 import { ConfirmDialog } from "@/components/shared/forms/confirm-dialog"
 import { MultiProcedureRuleFields } from "@/components/shared/payor-contracts/multi-procedure-rule-fields"
 import {
@@ -121,6 +126,7 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
   const [uploadTab, setUploadTab] = useState<"new" | "add-rates">("new")
   const [showPreviewDialog, setShowPreviewDialog] = useState(false)
   const [previewContractId, setPreviewContractId] = useState<string | null>(null)
+  const [editTermContractId, setEditTermContractId] = useState<string | null>(null)
 
   const [payorName, setPayorName] = useState("")
   const [contractNumber, setContractNumber] = useState("")
@@ -145,6 +151,7 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
   const [selectedContractId, setSelectedContractId] = useState("")
 
   const previewContract = contracts?.find((c) => c.id === previewContractId)
+  const editTermContract = contracts?.find((c) => c.id === editTermContractId)
 
   const resetForm = useCallback(() => {
     setPayorName("")
@@ -299,8 +306,9 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
     resetForm()
   }
 
+  const pricingContracts = contracts?.filter((c) => c.pricesCases) ?? []
   const activeContracts = contracts?.filter((c) => c.inTermToday) ?? []
-  const totalCptRates = contracts?.reduce((sum, c) => sum + c.cptRates.length, 0) ?? 0
+  const totalCptRates = pricingContracts.reduce((sum, c) => sum + c.cptRates.length, 0)
 
   return (
     <div className="space-y-6">
@@ -323,7 +331,12 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
         <Card>
           <CardContent className="pt-6">
             <p className="text-sm text-muted-foreground">Total Contracts</p>
-            <p className="text-2xl font-bold">{contracts?.length ?? 0}</p>
+            <p className="text-2xl font-bold">{pricingContracts.length}</p>
+            {contracts && contracts.length > pricingContracts.length ? (
+              <p className="text-xs text-muted-foreground">
+                plus {contracts.length - pricingContracts.length} not pricing cases
+              </p>
+            ) : null}
           </CardContent>
         </Card>
         <Card>
@@ -384,6 +397,9 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
                       >
                         {contract.status}
                       </Badge>
+                      {!contract.pricesCases ? (
+                        <Badge variant="outline">Not pricing cases</Badge>
+                      ) : null}
                     </div>
                     <div className="flex items-center gap-3 text-sm text-muted-foreground">
                       <span>{contract.contractNumber}</span>
@@ -407,6 +423,16 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
                   >
                     <Eye className="h-4 w-4" />
                   </Button>
+                  {canMutate && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Edit term and status of ${contract.payorName}`}
+                      onClick={() => setEditTermContractId(contract.id)}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                  )}
                   {canMutate && (
                     <Button
                       variant="ghost"
@@ -716,6 +742,21 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
         </DialogContent>
       </Dialog>
 
+      {canMutate && editTermContract ? (
+        <PayorTermStatusDialog
+          key={`${editTermContract.id}:${editTermContract.storedStatus}:${editTermContract.effectiveDate}:${editTermContract.expirationDate}`}
+          contract={editTermContract}
+          saving={updateMutation.isPending}
+          onOpenChange={(open) => {
+            if (!open) setEditTermContractId(null)
+          }}
+          onSave={async (input) => {
+            await updateMutation.mutateAsync({ id: editTermContract.id, input })
+            setEditTermContractId(null)
+          }}
+        />
+      ) : null}
+
       <Dialog open={showPreviewDialog} onOpenChange={setShowPreviewDialog}>
         <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
@@ -864,5 +905,148 @@ function PreviewRuleEditor({
         </Button>
       </div>
     </div>
+  )
+}
+
+const PAYOR_CONTRACT_STATUSES = ["active", "expired", "pending", "draft"] as const
+
+const PAYOR_CONTRACT_STATUS_LABELS: Record<string, string> = {
+  active: "Active (prices cases)",
+  expired: "Expired (prices cases in term)",
+  pending: "Pending (does not price cases)",
+  draft: "Draft (does not price cases)",
+}
+
+export function payorContractStatusLabel(status: string): string {
+  return (
+    PAYOR_CONTRACT_STATUS_LABELS[status] ??
+    status.charAt(0).toUpperCase() + status.slice(1).replace(/_/g, " ")
+  )
+}
+
+export interface PayorTermStatusForm {
+  effectiveDate: string
+  expirationDate: string
+  status: string
+}
+
+export function payorTermStatusInitial(
+  contract: Pick<FacilityPayorContract, "effectiveDate" | "expirationDate" | "storedStatus">,
+): PayorTermStatusForm {
+  return {
+    effectiveDate: contract.effectiveDate.slice(0, 10),
+    expirationDate: contract.expirationDate.slice(0, 10),
+    status: contract.storedStatus,
+  }
+}
+
+export function payorTermStatusProblem(form: PayorTermStatusForm): string | null {
+  if (!form.effectiveDate || !form.expirationDate) {
+    return "Enter both an effective and an expiration date."
+  }
+  if (form.expirationDate < form.effectiveDate) {
+    return "The expiration date is before the effective date."
+  }
+  return null
+}
+
+export function payorTermStatusPayload(
+  initial: PayorTermStatusForm,
+  form: PayorTermStatusForm,
+): UpdatePayorContractInput {
+  const payload: UpdatePayorContractInput = {}
+  if (form.effectiveDate !== initial.effectiveDate) payload.effectiveDate = form.effectiveDate
+  if (form.expirationDate !== initial.expirationDate) payload.expirationDate = form.expirationDate
+  if (form.status !== initial.status) payload.status = form.status
+  return payload
+}
+
+function PayorTermStatusDialog({
+  contract,
+  saving,
+  onOpenChange,
+  onSave,
+}: {
+  contract: FacilityPayorContract
+  saving: boolean
+  onOpenChange: (open: boolean) => void
+  onSave: (input: UpdatePayorContractInput) => Promise<void>
+}) {
+  const initial = payorTermStatusInitial(contract)
+  const [form, setForm] = useState<PayorTermStatusForm>(initial)
+  const problem = payorTermStatusProblem(form)
+  const payload = payorTermStatusPayload(initial, form)
+  const changed = Object.keys(payload).length > 0
+  const statusOptions = (PAYOR_CONTRACT_STATUSES as readonly string[]).includes(initial.status)
+    ? [...PAYOR_CONTRACT_STATUSES]
+    : [...PAYOR_CONTRACT_STATUSES, initial.status]
+
+  return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Edit term and status</DialogTitle>
+          <DialogDescription>
+            {contract.payorName} — {contract.contractNumber}. Only active and expired contracts
+            price cases, and a linked case is priced only when its surgery date is inside the
+            term.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="payor-term-effective">Effective date</Label>
+            <Input
+              id="payor-term-effective"
+              type="date"
+              value={form.effectiveDate}
+              onChange={(e) => setForm({ ...form, effectiveDate: e.target.value })}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="payor-term-expiration">Expiration date</Label>
+            <Input
+              id="payor-term-expiration"
+              type="date"
+              value={form.expirationDate}
+              onChange={(e) => setForm({ ...form, expirationDate: e.target.value })}
+            />
+          </div>
+          <div className="space-y-2 sm:col-span-2">
+            <Label htmlFor="payor-term-status">Stored status</Label>
+            <Select value={form.status} onValueChange={(v) => setForm({ ...form, status: v })}>
+              <SelectTrigger id="payor-term-status">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {statusOptions.map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {payorContractStatusLabel(s)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        {problem ? (
+          <p className="text-xs text-destructive" role="alert">
+            {problem}
+          </p>
+        ) : null}
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
+            Cancel
+          </Button>
+          <Button
+            disabled={!changed || problem !== null || saving}
+            onClick={() => {
+              void onSave(payload).catch(() => undefined)
+            }}
+          >
+            {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            Save
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

@@ -1,6 +1,6 @@
 "use client"
 
-// read-only-guard-skip: Resolve and Dismiss render only when useCanMutate() is true, inside AlertDetailActions
+// read-only-guard-skip: Resolve, Dismiss and Mark as Unread render only when useCanMutate() is true, inside AlertDetailActions
 
 import { useEffect } from "react"
 import { useRouter } from "next/navigation"
@@ -14,6 +14,7 @@ import {
   useAlert,
   useDismissAlert,
   useMarkAlertRead,
+  useMarkAlertsUnread,
   useResolveAlert,
 } from "@/hooks/use-alerts"
 import { isKnownAlertType } from "@/lib/alerts/alert-types"
@@ -35,6 +36,7 @@ export function AlertDetailClient({ alertId }: AlertDetailClientProps) {
 
   const resolve = useResolveAlert()
   const dismiss = useDismissAlert()
+  const markUnread = useMarkAlertsUnread()
 
   if (isLoading) {
     return (
@@ -58,7 +60,7 @@ export function AlertDetailClient({ alertId }: AlertDetailClientProps) {
   }
 
   const metadata = (alert.metadata ?? {}) as Record<string, unknown>
-  const isPending = resolve.isPending || dismiss.isPending
+  const isPending = resolve.isPending || dismiss.isPending || markUnread.isPending
   const destination = alertDestination({
     alertType,
     actionLink: alert.actionLink,
@@ -75,6 +77,12 @@ export function AlertDetailClient({ alertId }: AlertDetailClientProps) {
 
   const handleDismiss = () => {
     dismiss.mutate(alert.id, {
+      onSuccess: () => router.push("/dashboard/alerts"),
+    })
+  }
+
+  const handleMarkUnread = () => {
+    markUnread.mutate([alert.id], {
       onSuccess: () => router.push("/dashboard/alerts"),
     })
   }
@@ -126,20 +134,33 @@ export function AlertDetailClient({ alertId }: AlertDetailClientProps) {
             isPending={isPending}
             onResolve={handleResolve}
             onDismiss={handleDismiss}
+            onMarkUnread={handleMarkUnread}
           />
         </div>
       </div>
 
-      <MarkReadOnView alertId={alert.id} status={alert.status} />
+      <MarkReadOnView
+        alertId={alert.id}
+        status={alert.status}
+        paused={markUnread.isPending || markUnread.isSuccess}
+      />
     </div>
   )
 }
 
-function MarkReadOnView({ alertId, status }: { alertId: string; status: string }) {
+function MarkReadOnView({
+  alertId,
+  status,
+  paused,
+}: {
+  alertId: string
+  status: string
+  paused: boolean
+}) {
   const { mutate } = useMarkAlertRead()
   useEffect(() => {
-    if (status === "new_alert") mutate(alertId)
-  }, [alertId, status, mutate])
+    if (!paused && status === "new_alert") mutate(alertId)
+  }, [alertId, status, paused, mutate])
   return null
 }
 

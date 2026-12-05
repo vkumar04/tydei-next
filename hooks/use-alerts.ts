@@ -20,6 +20,7 @@ import {
   bulkDismissAlerts,
   bulkUpdateAlerts,
   markAllAlertsRead,
+  markAlertsUnread,
 } from "@/lib/actions/alerts"
 import type { AlertFilters } from "@/lib/validators/alerts"
 import type { BulkAlertAction } from "@/lib/alerts/bulk-actions"
@@ -114,5 +115,14 @@ export function useMarkAllAlertsRead() {
     success: (d) =>
       d.updated > 0 ? `${d.updated} alert(s) marked read` : "No unread alerts",
     error: "Failed to mark all read",
+  })
+}
+
+export function useMarkAlertsUnread() {
+  return useAlertMutation(markAlertsUnread, {
+    invalidate: INVALIDATE,
+    success: (d) =>
+      d.updated > 0 ? `${d.updated} alert(s) marked unread` : "No read alerts selected",
+    error: "Failed to mark unread",
   })
 }

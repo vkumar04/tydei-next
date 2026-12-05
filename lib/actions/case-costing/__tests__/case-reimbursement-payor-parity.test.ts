@@ -95,11 +95,12 @@ vi.mock("@/lib/db", () => ({
   prisma: {
     case: {
       findMany: vi.fn(async () => state.cases),
-      findUniqueOrThrow: vi.fn(async ({ where }: { where: { id: string } }) => {
-        const row = (state.cases as Array<{ id: string }>).find((c) => c.id === where.id)
-        if (!row) throw new Error("No Case found")
-        return row
-      }),
+      findFirst: vi.fn(
+        async ({ where }: { where: { id: string; facilityId: string } }) =>
+          (state.cases as Array<{ id: string; facilityId: string }>).find(
+            (c) => c.id === where.id && c.facilityId === where.facilityId,
+          ) ?? null,
+      ),
       count: vi.fn(async () => state.cases.length),
     },
     payorContract: {
@@ -203,8 +204,8 @@ describe("case reimbursement is pooled across the facility's contracts the same 
 
   it("the case detail reads the same reimbursement and margin as the list", async () => {
     const details = await Promise.all(caseRows.map((c) => getCase(c.id)))
-    expect(details.map((d) => d.totalReimbursement)).toEqual(CASES.map((c) => c.expected))
-    expect(details.map((d) => d.margin)).toEqual(CASES.map((c) => c.expected - 1000))
+    expect(details.map((d) => d!.totalReimbursement)).toEqual(CASES.map((c) => c.expected))
+    expect(details.map((d) => d!.margin)).toEqual(CASES.map((c) => c.expected - 1000))
   })
 
   it("payor mix reimbursement sums to the same total, bucketed by the case's payor", async () => {
@@ -705,7 +706,7 @@ describe("every surface agrees on how each case was priced", () => {
     expect(byId.get("unrated-cpt")?.reimbursementContractName).toBeNull()
     expect(byId.get("unrated-cpt")?.totalReimbursement).toBe(0)
     for (const r of list) {
-      const detail = await getCase(r.id)
+      const detail = (await getCase(r.id))!
       expect(
         [detail.totalReimbursement, detail.reimbursementBasis, detail.reimbursementContractName],
         `${r.id}`,

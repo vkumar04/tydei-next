@@ -1,5 +1,6 @@
 "use server"
 
+import { z } from "zod"
 import { prisma } from "@/lib/db"
 import { invalidateFacilityAnalytics } from "@/lib/actions/analytics/_cache"
 import { requireFacility } from "@/lib/actions/auth"
@@ -260,6 +261,33 @@ export async function bulkUpdateAlerts(input: {
     updated: plan.toUpdate.length,
     skipped: plan.skipped.length + (input.alertIds.length - rows.length),
   }
+}
+
+const alertIdsSchema = z.array(z.string().min(1).max(64)).max(500)
+
+export async function markAlertsUnread(ids: string[]): Promise<{ updated: number }> {
+  const session = await requireFacility()
+  await requireCanMutate()
+  const alertIds = alertIdsSchema.parse(ids)
+  if (alertIds.length === 0) return { updated: 0 }
+  const patch = buildTransitionPatch("new_alert")
+  const result = await prisma.alert.updateMany({
+    where: {
+      id: { in: alertIds },
+      facilityId: session.facility.id,
+      portalType: "facility",
+      status: "read",
+    },
+    data: { status: patch.status, readAt: null },
+  })
+  await logAudit({
+    userId: session.user.id,
+    action: "alerts.mark_unread",
+    entityType: "alert",
+    metadata: { updated: result.count, requested: alertIds.length },
+  })
+  await invalidateFacilityAnalytics(session.facility.id)
+  return { updated: result.count }
 }
 
 export async function markAllAlertsRead(): Promise<{ updated: number }> {

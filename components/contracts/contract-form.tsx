@@ -6,6 +6,7 @@ import type { CreateContractInput } from "@/lib/validators/contracts"
 import { computeContractMetrics } from "@/lib/actions/contracts/derived-metrics"
 import { getFacilities } from "@/lib/actions/facilities"
 import { getVendors } from "@/lib/actions/vendors"
+import { getTieInCapitalLinkOptions } from "@/lib/actions/contracts/tie-in-capital-options"
 import { FacilityMultiSelect } from "@/components/contracts/facility-multi-select"
 import { useQuery } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
@@ -255,6 +256,8 @@ export function ContractFormBasicInfo({
       />
 
       <ContractDatesCard form={form} />
+
+      <TieInCapitalLinkCard form={form} contractId={contractId} />
 
       {contractType === "grouped" && (
         <Card className="border-primary/20 bg-primary/5">
@@ -545,5 +548,98 @@ export function ContractFormBasicInfo({
         </CardContent>
       </Card>
     </div>
+  )
+}
+
+const NO_TIE_IN_CAPITAL_LINK = "__none__"
+
+export function showTieInCapitalLinkField(
+  contractType: string | undefined,
+  tieInCapitalContractId: string | null | undefined,
+): boolean {
+  return contractType === "tie_in" || Boolean(tieInCapitalContractId)
+}
+
+function TieInCapitalLinkCard({
+  form,
+  contractId,
+}: {
+  form: UseFormReturn<CreateContractInput>
+  contractId?: string
+}) {
+  const { control, setValue } = form
+  const contractType = useWatch({ control, name: "contractType" })
+  const vendorId = useWatch({ control, name: "vendorId" })
+  const linkedId = useWatch({ control, name: "tieInCapitalContractId" })
+  const facilityId = useWatch({ control, name: "facilityId" })
+  const visible = showTieInCapitalLinkField(contractType, linkedId)
+  const { data: options, isFetched } = useQuery({
+    queryKey: queryKeys.contracts.tieInCapitalLinkOptions(
+      facilityId ?? "",
+      vendorId ?? "",
+      contractId ?? null,
+    ),
+    queryFn: () => getTieInCapitalLinkOptions(vendorId!, contractId ?? null),
+    enabled: visible && Boolean(vendorId),
+  })
+  if (!visible) return null
+  const list = options ?? []
+  const stale = Boolean(linkedId) && isFetched && !list.some((o) => o.id === linkedId)
+
+  return (
+    <Card data-testid="tie-in-capital-link-card">
+      <CardHeader>
+        <CardTitle className="text-sm">Capital contract paid down by this tie-in</CardTitle>
+        <CardDescription>
+          Rebates on this contract pay down the equipment balance of the linked capital
+          contract. Only capital contracts this facility owns with the same vendor can be
+          linked.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        <Field label="Linked capital contract">
+          <Select
+            value={linkedId ?? NO_TIE_IN_CAPITAL_LINK}
+            onValueChange={(v) =>
+              setValue(
+                "tieInCapitalContractId",
+                v === NO_TIE_IN_CAPITAL_LINK ? null : v,
+                { shouldDirty: true },
+              )
+            }
+            disabled={!vendorId}
+          >
+            <SelectTrigger aria-label="Linked capital contract">
+              <SelectValue placeholder="Choose a capital contract" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NO_TIE_IN_CAPITAL_LINK}>No linked capital contract</SelectItem>
+              {list.map((o) => (
+                <SelectItem key={o.id} value={o.id}>
+                  {o.contractNumber ? `${o.name} (${o.contractNumber})` : o.name}
+                </SelectItem>
+              ))}
+              {stale && linkedId ? (
+                <SelectItem value={linkedId}>Current link (not a valid choice)</SelectItem>
+              ) : null}
+            </SelectContent>
+          </Select>
+        </Field>
+        {!vendorId ? (
+          <p className="text-xs text-muted-foreground">Choose the vendor first.</p>
+        ) : isFetched && list.length === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            This facility owns no capital contract with this vendor.
+          </p>
+        ) : null}
+        {stale ? (
+          <p className="text-xs text-destructive" role="alert">
+            The linked contract is not a capital contract this facility owns with this vendor.
+            Choose another or clear the link; saving will otherwise be refused or the link
+            cleared.
+          </p>
+        ) : null}
+      </CardContent>
+    </Card>
   )
 }

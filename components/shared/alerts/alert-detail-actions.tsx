@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import { CheckCircle, ExternalLink, XCircle } from "lucide-react"
+import { CheckCircle, ExternalLink, MailOpen, XCircle } from "lucide-react"
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -16,6 +16,7 @@ interface AlertDetailActionsProps {
   isPending: boolean
   onResolve: () => void
   onDismiss: () => void
+  onMarkUnread?: () => void
 }
 
 export function AlertDetailActions({
@@ -24,6 +25,7 @@ export function AlertDetailActions({
   isPending,
   onResolve,
   onDismiss,
+  onMarkUnread,
 }: AlertDetailActionsProps) {
   const canMutate = useCanMutate()
   const [confirmDismiss, setConfirmDismiss] = useState(false)
@@ -54,6 +56,18 @@ export function AlertDetailActions({
           >
             <CheckCircle className="mr-2 h-4 w-4" />
             Mark as Resolved
+          </Button>
+        ) : null}
+
+        {canMutate && onMarkUnread && status === "read" ? (
+          <Button
+            variant="outline"
+            className="w-full"
+            disabled={isPending}
+            onClick={onMarkUnread}
+          >
+            <MailOpen className="mr-2 h-4 w-4" />
+            Mark as Unread
           </Button>
         ) : null}
 

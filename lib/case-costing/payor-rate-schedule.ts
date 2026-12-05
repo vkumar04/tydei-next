@@ -58,6 +58,15 @@ export async function loadPayorRateSchedule(
   return buildCptRateSchedule(contracts)
 }
 
+export async function loadPayorRateScheduleWithContracts(facilityId: string) {
+  const contracts = await prisma.payorContract.findMany({
+    where: payorRateEligibleWhere(facilityId),
+    select: { ...payorRateContractSelect, contractNumber: true },
+    orderBy: [{ payorName: "asc" }, { effectiveDate: "desc" }],
+  })
+  return { schedule: buildCptRateSchedule(contracts), contracts }
+}
+
 export async function loadPayorContractRateSchedule(
   facilityId: string,
   payorContractId: string,
