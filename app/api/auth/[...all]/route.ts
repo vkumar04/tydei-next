@@ -21,7 +21,7 @@ export async function POST(request: Request) {
   const headers = new Headers(request.headers)
   headers.delete("content-length")
   headers.delete("transfer-encoding")
-  return handlers.POST(
+  const response = await handlers.POST(
     new Request(request.url, {
       method: request.method,
       headers,
@@ -29,4 +29,21 @@ export async function POST(request: Request) {
       signal: request.signal,
     }),
   )
+  return isSignOut(request.url) && response.ok ? withClearedCache(response) : response
+}
+
+const SIGN_OUT_CLEAR_SITE_DATA = '"cache"'
+
+function isSignOut(url: string): boolean {
+  return new URL(url).pathname.endsWith("/sign-out")
+}
+
+function withClearedCache(response: Response): Response {
+  const headers = new Headers(response.headers)
+  headers.set("Clear-Site-Data", SIGN_OUT_CLEAR_SITE_DATA)
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  })
 }

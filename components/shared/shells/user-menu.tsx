@@ -1,6 +1,5 @@
 "use client"
 
-import { useRouter } from "next/navigation"
 import { useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { LogOut, Settings, ChevronDown } from "lucide-react"
@@ -24,7 +23,6 @@ interface UserMenuProps {
 }
 
 export function UserMenu({ user, portal, canViewSettings = false }: UserMenuProps) {
-  const router = useRouter()
   const queryClient = useQueryClient()
 
   const initials = user.name
@@ -43,13 +41,9 @@ export function UserMenu({ user, portal, canViewSettings = false }: UserMenuProp
 
   async function handleSignOut() {
     await queryClient.cancelQueries()
-    await authClient.signOut({
-      fetchOptions: {
-        onSuccess: () => {
-          router.push("/login")
-        },
-      },
-    })
+    await authClient.signOut()
+    queryClient.clear()
+    window.location.replace("/login")
   }
 
   return (
