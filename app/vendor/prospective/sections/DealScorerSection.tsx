@@ -1,6 +1,6 @@
 "use client"
 
-import { clientErrorMessage } from "@/lib/action-result"
+import { clientErrorMessage, isActionFailure } from "@/lib/action-result"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import {
@@ -225,8 +225,11 @@ export function DealScorerSection({ facilities, proposals, vendorId, onDealAnaly
   })
 
   const mutation = useMutation({
-    mutationFn: (input: VendorProspectiveAnalysisInput) =>
-      getVendorProspectiveAnalysis(input),
+    mutationFn: async (input: VendorProspectiveAnalysisInput) => {
+      const result = await getVendorProspectiveAnalysis(input)
+      if (isActionFailure(result)) throw new Error(result.error)
+      return result
+    },
     onSuccess: (_result, input) => {
       if (input.proposalRowId) {
         queryClient.invalidateQueries({ queryKey: queryKeys.prospective.all })

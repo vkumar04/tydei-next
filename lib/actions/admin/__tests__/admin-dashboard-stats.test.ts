@@ -2,8 +2,10 @@ import { describe, expect, it, vi, beforeEach } from "vitest"
 import { readFileSync } from "node:fs"
 import path from "node:path"
 
-const { userCount, userFindMany, contractFindMany, contractCount, facilityCount, vendorCount, alertCount, loadRecurringRevenue } =
+const { userCount, userFindMany, contractFindMany, contractCount, facilityCount, vendorCount, alertCount, loadRecurringRevenue, facilityFindMany, vendorFindMany } =
   vi.hoisted(() => ({
+    facilityFindMany: vi.fn(),
+    vendorFindMany: vi.fn(),
     userCount: vi.fn(),
     userFindMany: vi.fn(),
     contractFindMany: vi.fn(),
@@ -18,8 +20,8 @@ vi.mock("@/lib/db", () => ({
   prisma: {
     user: { count: userCount, findMany: userFindMany },
     contract: { count: contractCount, findMany: contractFindMany },
-    facility: { count: facilityCount },
-    vendor: { count: vendorCount },
+    facility: { count: facilityCount, findMany: facilityFindMany },
+    vendor: { count: vendorCount, findMany: vendorFindMany },
     alert: { count: alertCount },
   },
 }))
@@ -43,6 +45,8 @@ beforeEach(() => {
   alertCount.mockResolvedValue(3)
   userFindMany.mockResolvedValue([])
   contractFindMany.mockResolvedValue([])
+  facilityFindMany.mockResolvedValue([])
+  vendorFindMany.mockResolvedValue([])
   loadRecurringRevenue.mockResolvedValue({ mrr: 1200, billableSubscriptions: 4 })
 })
 
@@ -67,15 +71,16 @@ describe("getAdminDashboardStats", () => {
 describe("getAdminRecentActivity", () => {
   it("clamps the limit so a client cannot pull the whole user table", async () => {
     await getAdminRecentActivity(1_000_000)
-    expect(userFindMany.mock.calls[0][0].take).toBe(25)
-    expect(contractFindMany.mock.calls[0][0].take).toBe(25)
+    for (const findMany of [userFindMany, contractFindMany, facilityFindMany, vendorFindMany]) {
+      expect(findMany.mock.calls[0][0].take).toBe(50)
+    }
   })
 
   it("floors nonsense limits to one", async () => {
     await getAdminRecentActivity(-5)
     expect(userFindMany.mock.calls[0][0].take).toBe(1)
     await getAdminRecentActivity(Number.NaN)
-    expect(userFindMany.mock.calls[1][0].take).toBe(5)
+    expect(userFindMany.mock.calls[1][0].take).toBe(10)
   })
 })
 
