@@ -102,7 +102,9 @@ beforeEach(() => {
   state.rebates = rows()
 })
 
-async function totals(): Promise<FacilityAiRebateTotals> {
+type BothWindows = FacilityAiRebateTotals & Required<Pick<FacilityAiRebateTotals, "yearToDate" | "lifetime">>
+
+async function windowed(window: "ytd" | "lifetime" | null): Promise<FacilityAiRebateTotals> {
   const tools = buildFacilityChatTools({ facilityId: "fac-1", userId: "u1" })
   const exec = (tools.getRebateTotals as unknown as {
     execute: (a: Record<string, unknown>, o: Record<string, unknown>) => Promise<FacilityAiRebateTotals>
@@ -110,10 +112,16 @@ async function totals(): Promise<FacilityAiRebateTotals> {
   vi.useFakeTimers({ toFake: ["Date"] })
   vi.setSystemTime(REF)
   try {
-    return await exec({}, { toolCallId: "t", messages: [] })
+    return await exec({ window }, { toolCallId: "t", messages: [] })
   } finally {
     vi.useRealTimers()
   }
+}
+
+async function totals(): Promise<BothWindows> {
+  const r = await windowed(null)
+  if (!r.yearToDate || !r.lifetime) throw new Error("expected both windows")
+  return { ...r, yearToDate: r.yearToDate, lifetime: r.lifetime }
 }
 
 describe("getRebateTotals equals the dashboard KPI", () => {
@@ -173,5 +181,23 @@ describe("getRebateTotals equals the dashboard KPI", () => {
     expect(nameQuery.where.AND[0]).toEqual({
       OR: [{ facilityId: "fac-1" }, { contractFacilities: { some: { facilityId: "fac-1" } } }],
     })
+  })
+
+  it("returns only the window asked for, with the same figures", async () => {
+    const both = await totals()
+    const ytd = await windowed("ytd")
+    const lifetime = await windowed("lifetime")
+    expect(ytd.window).toBe("ytd")
+    expect(ytd.lifetime).toBeUndefined()
+    expect(ytd.yearToDate).toEqual(both.yearToDate)
+    expect(lifetime.window).toBe("lifetime")
+    expect(lifetime.yearToDate).toBeUndefined()
+    expect(lifetime.lifetime).toEqual(both.lifetime)
+    expect(both.window).toBe("both")
+    expect(lifetime.contracts.map((c) => c.contractId)).toEqual(["c-usage", "c-tie-in", "c-arthrex"].sort(
+      (a, b) =>
+        both.contracts.find((c) => c.contractId === b)!.earnedLifetime -
+        both.contracts.find((c) => c.contractId === a)!.earnedLifetime,
+    ))
   })
 })
