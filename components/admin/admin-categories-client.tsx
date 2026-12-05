@@ -55,7 +55,7 @@ export function AdminCategoriesClient() {
   const [newName, setNewName] = useState("")
   const [mergeSource, setMergeSource] = useState<AdminCategoryRow | null>(null)
   const [mergeTargetId, setMergeTargetId] = useState<string>("")
-  const [deleting, setDeleting] = useState<AdminCategoryRow | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<AdminCategoryRow | null>(null)
 
   const { data: rows = [], isLoading } = useQuery({
     queryKey: queryKeys.admin.categories(),
@@ -138,7 +138,6 @@ export function AdminCategoriesClient() {
     },
     onSuccess: () => {
       refresh()
-      setDeleting(null)
       toast.success("Category deleted")
     },
     onError: (err) => toast.error(clientErrorMessage(err, "Could not delete the category")),
@@ -265,7 +264,7 @@ export function AdminCategoriesClient() {
                             aria-label={`Delete ${r.name}`}
                             title="Delete"
                             disabled={deleteMut.isPending}
-                            onClick={() => setDeleting(r)}
+                            onClick={() => setPendingDelete(r)}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
@@ -314,14 +313,23 @@ export function AdminCategoriesClient() {
         </Dialog>
 
         <ConfirmDialog
-          open={deleting !== null}
+          open={pendingDelete !== null}
           onOpenChange={(open) => {
-            if (!open) setDeleting(null)
+            if (!open) setPendingDelete(null)
           }}
           title="Delete category"
-          description={`Delete the category "${deleting?.name ?? ""}"?`}
-          onConfirm={async () => {
-            if (deleting) await deleteMut.mutateAsync(deleting.id).catch(() => undefined)
+          description={
+            pendingDelete
+              ? `Delete ${pendingDelete.facilityId ? "" : "shared "}category "${pendingDelete.name}"${
+                  pendingDelete.facilityName ? ` (${pendingDelete.facilityName})` : ""
+                }? This cannot be undone.`
+              : ""
+          }
+          onConfirm={() => {
+            if (!pendingDelete) return
+            deleteMut.mutate(pendingDelete.id, {
+              onSettled: () => setPendingDelete(null),
+            })
           }}
           isLoading={deleteMut.isPending}
           variant="destructive"

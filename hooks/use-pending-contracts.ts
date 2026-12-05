@@ -11,13 +11,17 @@ import {
   approvePendingContract,
   rejectPendingContract,
   requestRevision,
+  submitPendingContractDraft,
 } from "@/lib/actions/pending-contracts"
 import { toast } from "sonner"
 import { warnRecomputeFailures } from "@/hooks/recompute-failures-toast"
 import { renewalsQueries } from "@/hooks/vendor-renewals-queries"
 import { contractQueries } from "@/hooks/contracts-queries"
 import { postImportJson } from "@/lib/api/post-import"
-import type { CreatePendingContractInput } from "@/lib/validators/pending-contracts"
+import type {
+  CreatePendingContractInput,
+  DraftPendingContractInput,
+} from "@/lib/validators/pending-contracts"
 
 export const VENDOR_SUBMISSION_TOTALS_KEYS = [
   queryKeys.vendorContracts.all,
@@ -51,6 +55,44 @@ export function useCreatePendingContract() {
       error: "Contract submission failed",
     },
   )
+}
+
+export function useSavePendingContractDraft() {
+  return useToastMutation(
+    (submission: DraftPendingContractInput) =>
+      postImportJson<{ draft: { id: string; status: "draft" } }>(
+        "/api/import-pending-contract",
+        { draft: true, submission },
+      ),
+    {
+      invalidate: [queryKeys.pendingContracts.all, ...VENDOR_SUBMISSION_TOTALS_KEYS],
+      success: "Draft saved. Continue editing it from Pending Submissions.",
+      error: "The draft could not be saved",
+    },
+  )
+}
+
+export function useSubmitPendingContractDraft() {
+  return useToastMutation(submitPendingContractDraft, {
+    invalidate: [
+      queryKeys.pendingContracts.all,
+      queryKeys.contracts.all,
+      ...VENDOR_SUBMISSION_TOTALS_KEYS,
+    ],
+    success: (result) =>
+      result.data.status === "approved"
+        ? "Contract created and activated"
+        : "Draft submitted for review",
+    onSuccess: (result) => {
+      if ("refreshIncomplete" in result.data && result.data.refreshIncomplete) {
+        toast.warning(
+          "The contract was activated, but the facility's rebate figures could not be refreshed. The facility can recompute them.",
+          { duration: 12_000 },
+        )
+      }
+    },
+    error: "The draft could not be submitted",
+  })
 }
 
 export function useWithdrawPendingContract() {

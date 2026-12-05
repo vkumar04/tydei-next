@@ -23,11 +23,11 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center gap-4">
-        <Link href="/admin/dashboard">
-          <Button variant="ghost" size="icon">
+        <Button asChild variant="ghost" size="icon" aria-label="Back to dashboard">
+          <Link href="/admin/dashboard">
             <ArrowLeft className="h-4 w-4" />
-          </Button>
-        </Link>
+          </Link>
+        </Button>
         <div>
           <h1 className="text-2xl font-bold tracking-tight">User Management</h1>
           <p className="text-muted-foreground">

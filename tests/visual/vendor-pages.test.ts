@@ -128,7 +128,7 @@ test("vendor purchase orders page loads", async ({ page }) => {
     "Total POs",
     "Total Value",
     "Pending Approval",
-    "Fulfillment Rate",
+    "Completion Rate",
   ])
 })
 

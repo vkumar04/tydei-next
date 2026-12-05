@@ -85,11 +85,11 @@ export function VendorPOHero({
           skeleton={<Skeleton className="h-9 w-28" />}
         />
         <HeroStat
-          label="Fulfillment Rate"
+          label="Completion Rate"
           value={isLoading ? null : `${fulfillmentRate}%`}
           sublabel={
             eligibleForRate > 0
-              ? `${fulfilled} of ${eligibleForRate} fulfilled`
+              ? `${fulfilled} of ${eligibleForRate} marked completed by the facility`
               : "No completed orders"
           }
           tone={fulfillmentRate >= 80 ? "positive" : "muted"}

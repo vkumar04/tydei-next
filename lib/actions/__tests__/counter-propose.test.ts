@@ -23,22 +23,27 @@ vi.mock("@/lib/db", () => ({
           return row
         },
       ),
-      update: vi.fn(
+      updateMany: vi.fn(
         async ({
           where,
           data,
         }: {
-          where: { id: string }
+          where: { id: string; status: string; contract: { facilityId: string } }
           data: Record<string, unknown>
         }) => {
           lastUpdate = { where, data }
-          const idx = proposalRows.findIndex((p) => p.id === where.id)
-          if (idx < 0) throw new Error("not found")
+          const idx = proposalRows.findIndex(
+            (p) =>
+              p.id === where.id &&
+              p.status === where.status &&
+              p.contract.facilityId === where.contract.facilityId,
+          )
+          if (idx < 0) return { count: 0 }
           proposalRows[idx] = {
             ...proposalRows[idx],
             ...(data as Partial<ProposalRow>),
           }
-          return proposalRows[idx]
+          return { count: 1 }
         },
       ),
     },
@@ -94,7 +99,11 @@ describe("counterContractChangeProposal", () => {
       "We propose a 2-year term at 3% rebate instead.",
     )
 
-    expect(lastUpdate?.where).toEqual({ id: "prop-1" })
+    expect(lastUpdate?.where).toEqual({
+      id: "prop-1",
+      status: "pending",
+      contract: { facilityId: "fac-1" },
+    })
     expect(lastUpdate?.data.status).toBe("countered")
     expect(lastUpdate?.data.reviewNotes).toBe(
       "We propose a 2-year term at 3% rebate instead.",
@@ -129,12 +138,11 @@ describe("counterContractChangeProposal", () => {
   it("rejects a non-pending proposal", async () => {
     seedProposal({ status: "approved" })
 
-    await expect(
-      counterContractChangeProposal(
-        "prop-1",
-        "Counter-terms that are long enough",
-      ),
-    ).rejects.toThrow(/cannot counter-propose/i)
+    const res = await counterContractChangeProposal(
+      "prop-1",
+      "Counter-terms that are long enough",
+    )
+    expect(res).toMatchObject({ ok: false, code: "proposal_not_pending" })
 
     expect(lastUpdate).toBeNull()
   })

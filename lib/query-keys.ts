@@ -183,8 +183,13 @@ export const queryKeys = {
       dateRange: DateRange,
     ) =>
       ["vendorReports", "data", vendorId, reportType, facilityId, dateRange] as const,
-    overview: (vendorId: string, facilityId: string, dateRange: DateRange) =>
-      ["vendorReports", "overview", vendorId, facilityId, dateRange] as const,
+    overview: (
+      vendorId: string,
+      facilityId: string,
+      dateRange: DateRange,
+      contractId: string = "all",
+    ) =>
+      ["vendorReports", "overview", vendorId, facilityId, dateRange, contractId] as const,
     byRebateType: (vendorId: string, facilityId: string) =>
       ["vendorReports", "byRebateType", vendorId, facilityId] as const,
     audit: (vendorId: string, contractId: string) =>

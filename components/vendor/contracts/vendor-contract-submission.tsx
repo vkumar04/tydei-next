@@ -12,10 +12,14 @@ import { useQuery } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { getAssignableVendorDivisions } from "@/lib/actions/vendor-divisions"
 import { getUploadUrl } from "@/lib/actions/uploads"
-import { useCreatePendingContract } from "@/hooks/use-pending-contracts"
+import {
+  useCreatePendingContract,
+  useSavePendingContractDraft,
+} from "@/hooks/use-pending-contracts"
 import {
   MAX_SUBMISSION_FACILITIES,
   type CreatePendingContractInput,
+  type DraftPendingContractInput,
 } from "@/lib/validators/pending-contracts"
 import type { TermFormValues } from "@/lib/validators/contract-terms"
 import type { ContractPricingItem } from "@/lib/actions/pricing-files"
@@ -91,6 +95,7 @@ export function VendorContractSubmission({
 }: VendorContractSubmissionProps) {
   const router = useRouter()
   const create = useCreatePendingContract()
+  const saveDraft = useSavePendingContractDraft()
 
   const [entryMode, setEntryMode] = useState<"ai" | "pdf" | "manual">("ai")
   const [contractName, setContractName] = useState("")
@@ -572,6 +577,130 @@ export function VendorContractSubmission({
     setEntryMode("manual")
   }
 
+  const buildPayloadFor = (
+    facId: string | undefined,
+    facilityCount: number,
+  ): CreatePendingContractInput => ({
+    vendorId,
+    vendorName,
+    contractName,
+    contractType: contractType as CreatePendingContractInput["contractType"],
+    facilityId: facId,
+    facilityName: facId
+      ? facilities.find((f) => f.id === facId)?.name
+      : undefined,
+    effectiveDate: effectiveDate ? effectiveDate.toISOString().split("T")[0] : undefined,
+    expirationDate: expirationDate ? expirationDate.toISOString().split("T")[0] : undefined,
+    totalValue: contractTotal ? parseFloat(contractTotal) : undefined,
+    terms: contractTerms.length > 0 ? contractTerms : undefined,
+    documents: uploadedDocs.length > 0 ? uploadedDocs : undefined,
+    notes: description || undefined,
+    division: division || undefined,
+    ...(showDivisionSelect && { vendorDivisionId: vendorDivisionId || null }),
+    tieInContractId:
+      isMultiFacility && facilityCount > 1
+        ? undefined
+        : tieInRef || undefined,
+    gpoAffiliation: gpoAffiliation || undefined,
+    performancePeriod: (performancePeriod || undefined) as
+      | "monthly"
+      | "quarterly"
+      | "semi_annual"
+      | "annual"
+      | undefined,
+    rebatePayPeriod: (rebatePayPeriod || undefined) as
+      | "monthly"
+      | "quarterly"
+      | "semi_annual"
+      | "annual"
+      | undefined,
+    contractNumber: contractNumber || undefined,
+    annualValue: annualValue ? parseFloat(annualValue) : undefined,
+    autoRenewal: autoRenewal || undefined,
+    terminationNoticeDays: terminationNoticeDays
+      ? parseInt(terminationNoticeDays, 10)
+      : undefined,
+    ...(contractType === "capital" || contractType === "tie_in"
+      ? {
+          ...(capitalItems.length === 0 && {
+            capitalCost: capitalCost ? parseFloat(capitalCost) : undefined,
+            interestRate: interestRate
+              ? parseFloat(interestRate) / 100
+              : undefined,
+            termMonths: termMonths ? parseInt(termMonths, 10) : undefined,
+            downPayment: downPayment ? parseFloat(downPayment) : undefined,
+            paymentCadence,
+          }),
+          amortizationShape: capitalItems.some(
+            (it) => it.paymentType === "variable" && (it.customRows?.length ?? 0) > 0,
+          )
+            ? ("custom" as const)
+            : amortizationShape,
+        }
+      : {}),
+    ...((contractType === "capital" || contractType === "tie_in") && capitalItems.length > 0 && {
+      capitalLineItems: capitalItems.map((it) => ({
+        description: it.description,
+        itemNumber: it.itemNumber || null,
+        serialNumber: it.serialNumber || null,
+        contractTotal: it.contractTotal,
+        initialSales: it.initialSales,
+        interestRate: Math.min(1, Math.max(0, it.interestRatePercent / 100)),
+        termMonths: it.termMonths,
+        paymentType: it.paymentType,
+        paymentCadence: it.paymentCadence,
+        ...(it.paymentType === "variable" && it.customRows && it.customRows.length > 0
+          ? { customRows: it.customRows }
+          : {}),
+      })),
+    }),
+    pricingData: pricingItems.length > 0
+      ? {
+          fileName: pricingFile?.name ?? "pricing",
+          itemCount: pricingItems.length,
+          totalValue: pricingFileData?.total ?? 0,
+          categories: pricingFileData?.categories ?? [],
+          items: pricingItems,
+          uploadedAt: new Date().toISOString(),
+        }
+      : undefined,
+  })
+
+
+  function handleSaveDraft() {
+    if (!contractName.trim()) {
+      toast.error("Give the draft a contract name before saving it.")
+      return
+    }
+    if (additionalDocs.some((d) => !d.key)) {
+      toast.error("Wait for the additional documents to finish uploading, then save the draft again.")
+      return
+    }
+    const draftFacilities = isMultiFacility
+      ? selectedFacilities.filter(Boolean)
+      : facilityId
+        ? [facilityId]
+        : []
+    if (draftFacilities.length > 1) {
+      toast.error(
+        "A draft is saved for one facility. Choose a single facility to save a draft, or submit to all of them now.",
+      )
+      return
+    }
+    if (divisionRequired && !vendorDivisionId) {
+      toast.error("Choose which of your divisions this contract belongs to")
+      return
+    }
+    const payload = buildPayloadFor(draftFacilities[0], draftFacilities.length)
+    const draft: DraftPendingContractInput = {
+      ...payload,
+      contractType: contractType ? payload.contractType : undefined,
+    }
+    saveDraft.mutate(draft, {
+      onSuccess: () => router.push("/vendor/contracts/pending"),
+    })
+  }
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (additionalDocs.some((d) => !d.key)) {
@@ -639,99 +768,12 @@ export function VendorContractSubmission({
       return
     }
 
+    const submission = buildPayloadFor(undefined, facilityIdsToSubmit.length)
+
     startTransition(async () => {
-
-    const buildPayloadFor = (
-      facId: string | undefined,
-    ): CreatePendingContractInput => ({
-      vendorId,
-      vendorName,
-      contractName,
-      contractType: contractType as CreatePendingContractInput["contractType"],
-      facilityId: facId,
-      facilityName: facId
-        ? facilities.find((f) => f.id === facId)?.name
-        : undefined,
-      effectiveDate: effectiveDate.toISOString().split("T")[0],
-      expirationDate: expirationDate.toISOString().split("T")[0],
-      totalValue: contractTotal ? parseFloat(contractTotal) : undefined,
-      terms: contractTerms.length > 0 ? contractTerms : undefined,
-      documents: uploadedDocs.length > 0 ? uploadedDocs : undefined,
-      notes: description || undefined,
-      division: division || undefined,
-      ...(showDivisionSelect && { vendorDivisionId: vendorDivisionId || null }),
-      tieInContractId:
-        isMultiFacility && facilityIdsToSubmit.length > 1
-          ? undefined
-          : tieInRef || undefined,
-      gpoAffiliation: gpoAffiliation || undefined,
-      performancePeriod: (performancePeriod || undefined) as
-        | "monthly"
-        | "quarterly"
-        | "semi_annual"
-        | "annual"
-        | undefined,
-      rebatePayPeriod: (rebatePayPeriod || undefined) as
-        | "monthly"
-        | "quarterly"
-        | "semi_annual"
-        | "annual"
-        | undefined,
-      contractNumber: contractNumber || undefined,
-      annualValue: annualValue ? parseFloat(annualValue) : undefined,
-      autoRenewal: autoRenewal || undefined,
-      terminationNoticeDays: terminationNoticeDays
-        ? parseInt(terminationNoticeDays, 10)
-        : undefined,
-      ...(contractType === "capital" || contractType === "tie_in"
-        ? {
-            ...(capitalItems.length === 0 && {
-              capitalCost: capitalCost ? parseFloat(capitalCost) : undefined,
-              interestRate: interestRate
-                ? parseFloat(interestRate) / 100
-                : undefined,
-              termMonths: termMonths ? parseInt(termMonths, 10) : undefined,
-              downPayment: downPayment ? parseFloat(downPayment) : undefined,
-              paymentCadence,
-            }),
-            amortizationShape: capitalItems.some(
-              (it) => it.paymentType === "variable" && (it.customRows?.length ?? 0) > 0,
-            )
-              ? ("custom" as const)
-              : amortizationShape,
-          }
-        : {}),
-      ...(capitalType && capitalItems.length > 0 && {
-        capitalLineItems: capitalItems.map((it) => ({
-          description: it.description,
-          itemNumber: it.itemNumber || null,
-          serialNumber: it.serialNumber || null,
-          contractTotal: it.contractTotal,
-          initialSales: it.initialSales,
-          interestRate: Math.min(1, Math.max(0, it.interestRatePercent / 100)),
-          termMonths: it.termMonths,
-          paymentType: it.paymentType,
-          paymentCadence: it.paymentCadence,
-          ...(it.paymentType === "variable" && it.customRows && it.customRows.length > 0
-            ? { customRows: it.customRows }
-            : {}),
-        })),
-      }),
-      pricingData: pricingItems.length > 0
-        ? {
-            fileName: pricingFile?.name ?? "pricing",
-            itemCount: pricingItems.length,
-            totalValue: pricingFileData?.total ?? 0,
-            categories: pricingFileData?.categories ?? [],
-            items: pricingItems,
-            uploadedAt: new Date().toISOString(),
-          }
-        : undefined,
-    })
-
         const outcome = await create
           .mutateAsync({
-            submission: buildPayloadFor(undefined),
+            submission,
             targets: submitTargets.map((facId) => ({
               facilityId: facId,
               facilityName: facId ? facilities.find((f) => f.id === facId)?.name : undefined,
@@ -982,6 +1024,8 @@ export function VendorContractSubmission({
             pricingFileData={pricingFileData}
             uploadedDocs={uploadedDocs}
             submitting={submitting}
+            savingDraft={saveDraft.isPending}
+            onSaveDraft={handleSaveDraft}
             uploadingDocs={additionalDocs.some((d) => !d.key)}
             onClearPricingFile={handleClearPricingFile}
             onPricingFileSelect={processPricingFile}

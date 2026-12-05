@@ -5,6 +5,7 @@ import { requireFacility } from "@/lib/actions/auth"
 import { Prisma } from "@/lib/generated/prisma/client"
 import { serialize } from "@/lib/serialize"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
+import { facilityVisiblePendingContractWhere } from "@/lib/contracts/pending-facility-visibility"
 import {
   mapPendingStatus,
   type MergedContract,
@@ -32,11 +33,6 @@ export async function getMergedContracts(options?: {
     ],
   }
 
-  const pendingWhere: Prisma.PendingContractWhereInput = {
-    facilityId: facilityFilter ?? facility.id,
-    status: { in: ["submitted", "revision_requested", "rejected", "draft"] },
-  }
-
   const [systemContracts, pendingContracts] = await Promise.all([
     prisma.contract.findMany({
       where: systemWhere,
@@ -47,7 +43,12 @@ export async function getMergedContracts(options?: {
       orderBy: { updatedAt: "desc" },
     }),
     prisma.pendingContract.findMany({
-      where: pendingWhere,
+      where: {
+        AND: [
+          facilityVisiblePendingContractWhere(facilityFilter ?? facility.id),
+          { status: { in: ["submitted", "revision_requested", "rejected"] } },
+        ],
+      },
       include: { vendor: { select: { id: true, name: true } } },
       orderBy: { submittedAt: "desc" },
     }),

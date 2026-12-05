@@ -60,8 +60,8 @@ export function VendorCustomerConcentrationCard() {
                 {Math.round(data.hhi).toLocaleString("en-US")}
               </div>
               <p className="text-xs text-muted-foreground">
-                Across {data.facilityCount} facility
-                {data.facilityCount === 1 ? "" : "s"} — trailing{" "}
+                Across {data.facilityCount}{" "}
+                {data.facilityCount === 1 ? "facility" : "facilities"} — trailing{" "}
                 {data.trailingDays} days
               </p>
             </div>

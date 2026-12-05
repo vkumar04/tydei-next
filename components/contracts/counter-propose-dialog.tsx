@@ -55,7 +55,15 @@ export function CounterProposeDialog({
 
   const mutation = useMutation({
     mutationFn: async ({ id, notes }: { id: string; notes: string }) => {
-      await counterContractChangeProposal(id, notes)
+      const result = await counterContractChangeProposal(id, notes)
+      if (!result.ok) {
+        if (contractId) {
+          qc.invalidateQueries({
+            queryKey: queryKeys.contracts.proposals(contractId),
+          })
+        }
+        throw new Error(result.error)
+      }
     },
     onSuccess: () => {
       toast.success("Counter-proposal sent")

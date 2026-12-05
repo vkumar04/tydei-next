@@ -41,6 +41,7 @@ export function VendorInvoiceControlBar({
       <div className="relative flex min-w-[220px] flex-1 items-center">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <Input
+          aria-label="Search invoices"
           placeholder="Search invoices or facilities..."
           value={searchQuery}
           onChange={(e) => onSearchQueryChange(e.target.value)}

@@ -38,6 +38,8 @@ export interface SubmissionSidebarProps {
   pricingFileData: PricingFileData | null
   uploadedDocs: UploadedDoc[]
   submitting: boolean
+  savingDraft?: boolean
+  onSaveDraft?: () => void
   uploadingDocs?: boolean
   onClearPricingFile: () => void
   onPricingFileSelect: (file: File) => void
@@ -51,6 +53,8 @@ export function SubmissionSidebar({
   pricingFileData,
   uploadedDocs,
   submitting,
+  savingDraft = false,
+  onSaveDraft,
   uploadingDocs = false,
   onClearPricingFile,
   onPricingFileSelect,
@@ -248,7 +252,7 @@ export function SubmissionSidebar({
           <Button
             type="submit"
             className="w-full"
-            disabled={submitting || uploadingDocs}
+            disabled={submitting || savingDraft || uploadingDocs}
           >
             {submitting ? (
               <>
@@ -267,8 +271,29 @@ export function SubmissionSidebar({
               </>
             )}
           </Button>
+          {onSaveDraft && (
+            <Button
+              type="button"
+              variant="outline"
+              className="mt-2 w-full"
+              onClick={onSaveDraft}
+              disabled={submitting || savingDraft || uploadingDocs}
+            >
+              {savingDraft ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Saving draft...
+                </>
+              ) : (
+                <>
+                  <FileText className="mr-2 h-4 w-4" />
+                  Save draft
+                </>
+              )}
+            </Button>
+          )}
           <p className="text-xs text-muted-foreground text-center mt-2">
-            The facility will review and approve your contract
+            The facility will review and approve your contract. A draft stays private to your team until you submit it.
           </p>
         </CardContent>
       </Card>

@@ -11,10 +11,14 @@ import {
   readJsonWithin,
 } from "@/lib/api/bounded-body"
 import { z } from "zod"
-import { createPendingContract } from "@/lib/actions/pending-contracts"
+import {
+  createPendingContract,
+  savePendingContractDraft,
+} from "@/lib/actions/pending-contracts"
 import {
   MAX_SUBMISSION_FACILITIES,
   createPendingContractSchema,
+  draftPendingContractSchema,
 } from "@/lib/validators/pending-contracts"
 import { denyCrossOrigin, denyUnlessJson } from "@/lib/api/request-guards"
 import { UserFacingError, zodIssueMessage } from "@/lib/action-result"
@@ -34,6 +38,11 @@ const payloadSchema = z.object({
     .max(MAX_SUBMISSION_FACILITIES),
 })
 
+const draftPayloadSchema = z.object({
+  draft: z.literal(true),
+  submission: draftPendingContractSchema,
+})
+
 type TargetResult =
   | { status: "fulfilled"; value: Awaited<ReturnType<typeof createPendingContract>> }
   | { status: "rejected"; reason: string }
@@ -44,6 +53,10 @@ function userFacingMessage(error: unknown): string {
     return error.message
   }
   return "Contract submission failed"
+}
+
+function isDraftRequest(value: unknown): boolean {
+  return typeof value === "object" && value !== null && (value as { draft?: unknown }).draft === true
 }
 
 export async function POST(request: Request) {
@@ -74,6 +87,18 @@ export async function POST(request: Request) {
 
     const body = await readJsonWithin(request, MAX_BODY_BYTES)
     if (!body.ok) return body.response
+    if (isDraftRequest(body.value)) {
+      const draft = draftPayloadSchema.safeParse(body.value)
+      if (!draft.success) {
+        return NextResponse.json(
+          { error: `Invalid contract draft: ${zodIssueMessage(draft.error)}` },
+          { status: 400 },
+        )
+      }
+      const saved = await savePendingContractDraft(draft.data.submission)
+      if (!saved.ok) return NextResponse.json({ error: saved.error }, { status: 400 })
+      return NextResponse.json({ draft: saved.data })
+    }
     const parsed = payloadSchema.safeParse(body.value)
     if (!parsed.success) {
       return NextResponse.json(
