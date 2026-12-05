@@ -151,8 +151,7 @@ export function PayorContractEditDialog({
         <DialogHeader>
           <DialogTitle>Edit Payor Contract</DialogTitle>
           <DialogDescription>
-            {contract.payorName} at {contract.facilityName}. CPT rates are
-            changed through a rate import.
+            {`${contract.payorName} at ${contract.facilityName}. To add or replace CPT rates, close this dialog and use Import rates on the contract's row.`}
           </DialogDescription>
         </DialogHeader>
         {detail && isFetchedAfterMount ? (

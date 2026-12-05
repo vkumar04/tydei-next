@@ -27,6 +27,8 @@ const ALLOWLIST: Record<string, string> = {
   "lib/query-keys.ts:<module>": "TanStack query-key factory namespace, not a database read",
   "lib/admin/tenant-delete.ts:<module>":
     "admin tenant-delete guard: counts every submission (drafts included) that blocks deleting a vendor or facility; admin-only, returns a count",
+  "lib/actions/admin/vendor-divisions.ts:adminListVendorDivisions":
+    "admin division list behind requireAdmin: counts submissions (drafts included) per division so the admin sees what blocks a delete; returns a count only, never a submission",
   "lib/divisions/delete-guard.ts:assertDivisionsDeletable":
     "vendor division delete guard: a draft pointing at the division must block the delete; called from vendor admin actions, returns counts for the caller's own vendor",
 }

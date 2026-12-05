@@ -15,7 +15,6 @@ import {
 } from "@/lib/actions/admin/categories"
 import { queryKeys } from "@/lib/query-keys"
 import { categoryAlreadyExistsMessage } from "@/lib/categories/duplicate-message"
-import { ConfirmDialog } from "@/components/shared/forms/confirm-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -43,6 +42,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { ConfirmDialog } from "@/components/shared/forms/confirm-dialog"
+import { GlobalCategoryMappings } from "@/components/admin/global-category-mappings"
 
 type Scope = "all" | "global" | "private"
 
@@ -52,8 +54,8 @@ export function AdminCategoriesClient() {
   const [search, setSearch] = useState("")
   const [newName, setNewName] = useState("")
   const [mergeSource, setMergeSource] = useState<AdminCategoryRow | null>(null)
-  const [pendingDelete, setPendingDelete] = useState<AdminCategoryRow | null>(null)
   const [mergeTargetId, setMergeTargetId] = useState<string>("")
+  const [pendingDelete, setPendingDelete] = useState<AdminCategoryRow | null>(null)
 
   const { data: rows = [], isLoading } = useQuery({
     queryKey: queryKeys.admin.categories(),
@@ -141,187 +143,198 @@ export function AdminCategoriesClient() {
     onError: (err) => toast.error(clientErrorMessage(err, "Could not delete the category")),
   })
 
-  return (
-    <>
-      <Card>
-        <CardHeader className="gap-3 md:flex-row md:items-center md:justify-between">
-          <CardTitle>All categories</CardTitle>
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name or facility"
-              aria-label="Search categories"
-              className="w-56"
-            />
-            <Select value={scope} onValueChange={(v) => setScope(v as Scope)}>
-              <SelectTrigger className="w-40" aria-label="Filter by scope">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All</SelectItem>
-                <SelectItem value="global">Shared only</SelectItem>
-                <SelectItem value="private">Facility only</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <form
-            className="flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (newName.trim()) createMut.mutate(newName)
-            }}
-          >
-            <Input
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="New shared category name"
-              aria-label="New shared category name"
-              className="max-w-sm"
-            />
-            <Button type="submit" disabled={createMut.isPending || !newName.trim()}>
-              <Plus className="h-4 w-4" /> Add shared
-            </Button>
-          </form>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Scope</TableHead>
-                <TableHead>Contracts</TableHead>
-                <TableHead className="w-[140px]" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading ? (
-                <TableRow>
-                  <TableCell colSpan={4} className="text-center text-muted-foreground">Loading...</TableCell>
-                </TableRow>
-              ) : visible.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={4} className="text-center text-muted-foreground">No categories match.</TableCell>
-                </TableRow>
-              ) : (
-                visible.map((r) => (
-                  <TableRow key={r.id}>
-                    <TableCell className="font-medium">{r.name}</TableCell>
-                    <TableCell>
-                      {r.facilityId === null ? (
-                        <Badge variant="outline">Shared</Badge>
-                      ) : (
-                        <Badge variant="secondary">{r.facilityName ?? "Facility"}</Badge>
-                      )}
-                    </TableCell>
-                    <TableCell className="tabular-nums">{r.contractCount}</TableCell>
-                    <TableCell>
-                      <div className="flex justify-end gap-1">
-                        {r.facilityId !== null && (
-                          <>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7"
-                              aria-label={`Promote ${r.name} to shared`}
-                              title="Promote to shared"
-                              disabled={promoteMut.isPending}
-                              onClick={() => promoteMut.mutate(r)}
-                            >
-                              <ArrowUpCircle className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7"
-                              aria-label={`Merge ${r.name} into a shared category`}
-                              title="Merge into shared"
-                              onClick={() => {
-                                setMergeSource(r)
-                                setMergeTargetId("")
-                              }}
-                            >
-                              <GitMerge className="h-3.5 w-3.5" />
-                            </Button>
-                          </>
-                        )}
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7 text-destructive"
-                          aria-label={`Delete ${r.name}`}
-                          title="Delete"
-                          disabled={deleteMut.isPending}
-                          onClick={() => setPendingDelete(r)}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+  const sharedNames = useMemo(() => globals.map((g) => g.name), [globals])
 
-      <Dialog open={mergeSource !== null} onOpenChange={(o) => { if (!o) setMergeSource(null) }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Merge into a shared category</DialogTitle>
-            <DialogDescription>
-              Contracts using &quot;{mergeSource?.name}&quot; will point at the shared category, and &quot;{mergeSource?.name}&quot; will be removed.
-            </DialogDescription>
-          </DialogHeader>
-          <Select value={mergeTargetId} onValueChange={setMergeTargetId}>
-            <SelectTrigger aria-label="Shared category to merge into">
-              <SelectValue placeholder="Pick a shared category" />
-            </SelectTrigger>
-            <SelectContent>
-              {globals.map((g) => (
-                <SelectItem key={g.id} value={g.id}>{g.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setMergeSource(null)}>Cancel</Button>
-            <Button
-              disabled={!mergeSource || !mergeTargetId || mergeMut.isPending}
-              onClick={() => {
-                if (mergeSource && mergeTargetId) {
-                  mergeMut.mutate({ sourceId: mergeSource.id, targetId: mergeTargetId })
-                }
+  return (
+    <Tabs defaultValue="categories" className="w-full">
+      <TabsList>
+        <TabsTrigger value="categories">Categories</TabsTrigger>
+        <TabsTrigger value="global-mappings">Global mappings</TabsTrigger>
+      </TabsList>
+      <TabsContent value="global-mappings" className="mt-4">
+        <GlobalCategoryMappings sharedCategories={sharedNames} />
+      </TabsContent>
+      <TabsContent value="categories" className="mt-4">
+        <Card>
+          <CardHeader className="gap-3 md:flex-row md:items-center md:justify-between">
+            <CardTitle>All categories</CardTitle>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search name or facility"
+                aria-label="Search categories"
+                className="w-56"
+              />
+              <Select value={scope} onValueChange={(v) => setScope(v as Scope)}>
+                <SelectTrigger className="w-40" aria-label="Filter by scope">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All</SelectItem>
+                  <SelectItem value="global">Shared only</SelectItem>
+                  <SelectItem value="private">Facility only</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <form
+              className="flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault()
+                if (newName.trim()) createMut.mutate(newName)
               }}
             >
-              Merge
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+              <Input
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="New shared category name"
+                aria-label="New shared category name"
+                className="max-w-sm"
+              />
+              <Button type="submit" disabled={createMut.isPending || !newName.trim()}>
+                <Plus className="h-4 w-4" /> Add shared
+              </Button>
+            </form>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Scope</TableHead>
+                  <TableHead>Contracts</TableHead>
+                  <TableHead className="w-[140px]" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {isLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={4} className="text-center text-muted-foreground">Loading...</TableCell>
+                  </TableRow>
+                ) : visible.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={4} className="text-center text-muted-foreground">No categories match.</TableCell>
+                  </TableRow>
+                ) : (
+                  visible.map((r) => (
+                    <TableRow key={r.id}>
+                      <TableCell className="font-medium">{r.name}</TableCell>
+                      <TableCell>
+                        {r.facilityId === null ? (
+                          <Badge variant="outline">Shared</Badge>
+                        ) : (
+                          <Badge variant="secondary">{r.facilityName ?? "Facility"}</Badge>
+                        )}
+                      </TableCell>
+                      <TableCell className="tabular-nums">{r.contractCount}</TableCell>
+                      <TableCell>
+                        <div className="flex justify-end gap-1">
+                          {r.facilityId !== null && (
+                            <>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7"
+                                aria-label={`Promote ${r.name} to shared`}
+                                title="Promote to shared"
+                                disabled={promoteMut.isPending}
+                                onClick={() => promoteMut.mutate(r)}
+                              >
+                                <ArrowUpCircle className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7"
+                                aria-label={`Merge ${r.name} into a shared category`}
+                                title="Merge into shared"
+                                onClick={() => {
+                                  setMergeSource(r)
+                                  setMergeTargetId("")
+                                }}
+                              >
+                                <GitMerge className="h-3.5 w-3.5" />
+                              </Button>
+                            </>
+                          )}
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-destructive"
+                            aria-label={`Delete ${r.name}`}
+                            title="Delete"
+                            disabled={deleteMut.isPending}
+                            onClick={() => setPendingDelete(r)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
 
-      <ConfirmDialog
-        open={pendingDelete !== null}
-        onOpenChange={(open) => {
-          if (!open) setPendingDelete(null)
-        }}
-        title="Delete category"
-        description={
-          pendingDelete
-            ? `Delete ${pendingDelete.facilityId ? "" : "shared "}category "${pendingDelete.name}"${
-                pendingDelete.facilityName ? ` (${pendingDelete.facilityName})` : ""
-              }? This cannot be undone.`
-            : ""
-        }
-        onConfirm={() => {
-          if (!pendingDelete) return
-          deleteMut.mutate(pendingDelete.id, {
-            onSettled: () => setPendingDelete(null),
-          })
-        }}
-        isLoading={deleteMut.isPending}
-        variant="destructive"
-      />
-    </>
+        <Dialog open={mergeSource !== null} onOpenChange={(o) => { if (!o) setMergeSource(null) }}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Merge into a shared category</DialogTitle>
+              <DialogDescription>
+                Contracts using &quot;{mergeSource?.name}&quot; will point at the shared category, and &quot;{mergeSource?.name}&quot; will be removed.
+              </DialogDescription>
+            </DialogHeader>
+            <Select value={mergeTargetId} onValueChange={setMergeTargetId}>
+              <SelectTrigger aria-label="Shared category to merge into">
+                <SelectValue placeholder="Pick a shared category" />
+              </SelectTrigger>
+              <SelectContent>
+                {globals.map((g) => (
+                  <SelectItem key={g.id} value={g.id}>{g.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setMergeSource(null)}>Cancel</Button>
+              <Button
+                disabled={!mergeSource || !mergeTargetId || mergeMut.isPending}
+                onClick={() => {
+                  if (mergeSource && mergeTargetId) {
+                    mergeMut.mutate({ sourceId: mergeSource.id, targetId: mergeTargetId })
+                  }
+                }}
+              >
+                Merge
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        <ConfirmDialog
+          open={pendingDelete !== null}
+          onOpenChange={(open) => {
+            if (!open) setPendingDelete(null)
+          }}
+          title="Delete category"
+          description={
+            pendingDelete
+              ? `Delete ${pendingDelete.facilityId ? "" : "shared "}category "${pendingDelete.name}"${
+                  pendingDelete.facilityName ? ` (${pendingDelete.facilityName})` : ""
+                }? This cannot be undone.`
+              : ""
+          }
+          onConfirm={() => {
+            if (!pendingDelete) return
+            deleteMut.mutate(pendingDelete.id, {
+              onSettled: () => setPendingDelete(null),
+            })
+          }}
+          isLoading={deleteMut.isPending}
+          variant="destructive"
+        />
+      </TabsContent>
+    </Tabs>
   )
 }

@@ -4,7 +4,7 @@ import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
 import { Building2, CheckCircle, XCircle } from "lucide-react"
 import { TableActionMenu } from "@/components/shared/tables/table-action-menu"
-import { Pencil, RefreshCw, Sparkles, Trash2, Users } from "lucide-react"
+import { Layers, Pencil, RefreshCw, Sparkles, Trash2, Users } from "lucide-react"
 import type { AdminVendorRow } from "@/lib/actions/admin/vendors"
 import { formatDate } from "@/lib/formatting"
 
@@ -14,6 +14,7 @@ export function getAdminVendorColumns(
   onManageUsers: (vendor: AdminVendorRow) => void,
   onRematchCog?: (vendor: AdminVendorRow) => void,
   onAICredits?: (vendor: AdminVendorRow) => void,
+  onManageDivisions?: (vendor: AdminVendorRow) => void,
 ): ColumnDef<AdminVendorRow>[] {
   return [
     {
@@ -116,6 +117,15 @@ export function getAdminVendorColumns(
           actions={[
             { label: "Edit", icon: Pencil, onClick: () => onEdit(row.original) },
             { label: "Manage Users", icon: Users, onClick: () => onManageUsers(row.original) },
+            ...(onManageDivisions
+              ? [
+                  {
+                    label: "Manage divisions",
+                    icon: Layers,
+                    onClick: () => onManageDivisions(row.original),
+                  },
+                ]
+              : []),
             ...(onRematchCog
               ? [
                   {

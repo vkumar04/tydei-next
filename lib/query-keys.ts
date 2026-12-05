@@ -516,6 +516,14 @@ export const queryKeys = {
     healthSystems: () => ["admin", "healthSystems"] as const,
     payorContractDetail: (id: string) =>
       ["admin", "payorContracts", "detail", id] as const,
+    globalCategoryMappings: () =>
+      ["admin", "categories", "globalMappings"] as const,
+    vendorDivisions: (vendorId: string) =>
+      ["admin", "vendors", "divisions", vendorId] as const,
+    auditLogBase: ["admin", "auditLog"] as const,
+    auditLog: (filters: Record<string, unknown>) =>
+      ["admin", "auditLog", filters] as const,
+    auditLogFacets: () => ["admin", "auditLog", "facets"] as const,
   },
   vendorAnalytics: {
     marketShare: (vendorId: string, filters?: Record<string, unknown>) =>
