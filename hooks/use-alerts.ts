@@ -40,6 +40,7 @@ export function useAlert(id: string) {
     queryKey: queryKeys.alerts.detail(id),
     queryFn: () => getAlert(id),
     enabled: !!id,
+    retry: false,
   })
 }
 

@@ -179,7 +179,7 @@ export async function getFacilityVendors(_facilityId?: string) {
 export async function getPurchaseOrder(id: string) {
   const { facility } = await requireFacility()
 
-  const po = await prisma.purchaseOrder.findUniqueOrThrow({
+  const po = await prisma.purchaseOrder.findFirst({
     where: { id, facilityId: facility.id },
     include: {
       vendor: { select: { id: true, name: true } },
@@ -192,6 +192,7 @@ export async function getPurchaseOrder(id: string) {
       },
     },
   })
+  if (!po) return null
   const contractPrices = await loadStoredLineContractPrices(
     prisma,
     po.lineItems,
