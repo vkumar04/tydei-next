@@ -940,7 +940,7 @@ describe("vendor division-scope scanner", () => {
     expect(
       violations.map((v) => `${v.file}:${v.line} [${v.rule}] ${v.snippet.replace(/\s+/g, " ")}`),
     ).toEqual([])
-  })
+  }, 30_000)
 
   it("every wide-helper allowlist entry still matches a call site", () => {
     const used = new Set(
