@@ -131,7 +131,7 @@ export function VendorInvoiceSubmitDialog({
     if (state.kind !== "complete") {
       toast.error(
         state.kind === "incomplete"
-          ? state.message
+          ? state.problem
           : "A line needs an item number and a non-zero quantity.",
       )
       return
@@ -146,7 +146,7 @@ export function VendorInvoiceSubmitDialog({
   function handleSubmit() {
     const draftState = vendorInvoiceDraftState(draft)
     if (draftState.kind === "incomplete") {
-      toast.error(`${UNFINISHED_LINE_MESSAGE} ${draftState.message}`)
+      toast.error(`${UNFINISHED_LINE_MESSAGE} ${draftState.problem}`)
       return
     }
     const lines =

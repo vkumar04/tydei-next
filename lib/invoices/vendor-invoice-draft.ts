@@ -17,7 +17,7 @@ export interface VendorInvoiceDraftLine {
 export type VendorInvoiceDraftState =
   | { kind: "empty" }
   | { kind: "complete"; line: VendorInvoiceDraftLine }
-  | { kind: "incomplete"; message: string }
+  | { kind: "incomplete"; problem: string }
 
 export const DEFAULT_DRAFT_QUANTITY = "1"
 
@@ -30,11 +30,11 @@ export function vendorInvoiceDraftState(draft: VendorInvoiceDraftInput): VendorI
   if (!itemNumber && !description && priceText === "" && quantityUntouched) return { kind: "empty" }
   const quantity = Math.round(Number(draft.quantity))
   if (!itemNumber || !Number.isFinite(quantity) || quantity === 0) {
-    return { kind: "incomplete", message: "A line needs an item number and a non-zero quantity." }
+    return { kind: "incomplete", problem: "A line needs an item number and a non-zero quantity." }
   }
   const unitPrice = Number(priceText)
   if (priceText === "" || !Number.isFinite(unitPrice) || unitPrice < 0) {
-    return { kind: "incomplete", message: "A line needs a unit price." }
+    return { kind: "incomplete", problem: "A line needs a unit price." }
   }
   return {
     kind: "complete",
