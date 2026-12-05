@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { placeholderKeys } from "@/lib/utils/keyed-list"
 import { useMemo, useState } from "react"
 import Link from "next/link"
@@ -48,6 +49,8 @@ import {
 import { ChartCard } from "@/components/shared/charts/chart-card"
 import { chartTooltipStyle } from "@/lib/chart-config"
 import { useMountTime } from "@/hooks/use-mount-time"
+import { toast } from "sonner"
+import { downloadReportPdf } from "@/lib/reports/download-report-pdf"
 import {
   avgMarginPerPricedCase,
   pricedCaseMargin,
@@ -63,7 +66,7 @@ import {
   Download,
   Filter,
   Printer,
-  Mail,
+  Loader2,
   Stethoscope,
   DollarSign,
   Target,
@@ -124,6 +127,27 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
   const [selectedSurgeon, setSelectedSurgeon] = useState<string>("all")
   const [selectedProcedure, setSelectedProcedure] = useState<string>("all")
   const [activeTab, setActiveTab] = useState<ReportTab>("surgeon-comparison")
+  const [exportingPdf, setExportingPdf] = useState(false)
+
+  async function handleExportPdf() {
+    setExportingPdf(true)
+    const surgeonName = selectedSurgeon === "all" ? undefined : selectedSurgeon
+    try {
+      await downloadReportPdf(
+        { type: "surgeon", facilityId, surgeonName },
+        surgeonName
+          ? `surgeon-scorecard-${surgeonName.replace(/\s+/g, "-").toLowerCase()}.pdf`
+          : "surgeon-performance-report.pdf",
+      )
+      toast.success("Surgeon report downloaded")
+    } catch (err) {
+      toast.error("Could not export the surgeon report", {
+        description: clientErrorMessage(err, "The PDF could not be generated."),
+      })
+    } finally {
+      setExportingPdf(false)
+    }
+  }
 
   const now = useMountTime()
   const dateFrom = getDateFrom(dateRange, now)
@@ -335,16 +359,16 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm">
+          <Button variant="outline" size="sm" onClick={() => window.print()}>
             <Printer className="mr-2 h-4 w-4" />
             Print
           </Button>
-          <Button variant="outline" size="sm">
-            <Mail className="mr-2 h-4 w-4" />
-            Email
-          </Button>
-          <Button size="sm">
-            <Download className="mr-2 h-4 w-4" />
+          <Button size="sm" onClick={handleExportPdf} disabled={exportingPdf}>
+            {exportingPdf ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="mr-2 h-4 w-4" />
+            )}
             Export PDF
           </Button>
         </div>
@@ -720,11 +744,8 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
               <p className="text-sm text-muted-foreground">
                 Per-procedure margin with proportional rebate
                 allocation. Rebates are split across procedures by each
-                vendor&apos;s spend share, sourced through the canonical
-                <code className="mx-1 rounded bg-muted px-1 py-0.5 text-xs">
-                  allocateRebatesToProcedures
-                </code>
-                helper. Window: {trueMarginPeriodStart} → {todayIso}.
+                vendor&apos;s share of supply spend. Window:{" "}
+                {trueMarginPeriodStart} → {todayIso}.
               </p>
             </CardHeader>
             <CardContent>

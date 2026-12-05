@@ -57,6 +57,55 @@ export function periodKeyForEval(
   return "lifetime"
 }
 
+const EVAL_PERIOD_MONTHS: Record<"quarterly" | "semi_annual" | "annual", number> = {
+  quarterly: 3,
+  semi_annual: 6,
+  annual: 12,
+}
+
+const MONTH_NAMES = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+]
+
+function monthLabel(index: number): string {
+  const y = Math.floor(index / 12)
+  return `${MONTH_NAMES[index - y * 12]} ${y}`
+}
+
+export function evaluationAnchorMonth(
+  evalPeriod: "monthly" | "quarterly" | "semi_annual" | "annual" | "lifetime",
+  anchors: ReadonlyArray<Date>,
+): number | null {
+  if (evalPeriod === "monthly" || evalPeriod === "lifetime") return null
+  if (anchors.length === 0) return null
+  const width = EVAL_PERIOD_MONTHS[evalPeriod]
+  const indexes = anchors.map((d) => d.getUTCFullYear() * 12 + d.getUTCMonth())
+  const phase = ((indexes[0] % width) + width) % width
+  if (indexes.some((i) => ((i % width) + width) % width !== phase)) return null
+  if (phase === 0) return null
+  return Math.min(...indexes)
+}
+
+export function anchoredPeriodKeyForEval(
+  month: string,
+  evalPeriod: "monthly" | "quarterly" | "semi_annual" | "annual" | "lifetime",
+  anchorMonth: number | null,
+): string {
+  if (
+    anchorMonth === null ||
+    evalPeriod === "monthly" ||
+    evalPeriod === "lifetime"
+  ) {
+    return periodKeyForEval(month, evalPeriod)
+  }
+  const width = EVAL_PERIOD_MONTHS[evalPeriod]
+  const [y, m] = month.split("-").map((n) => Number(n))
+  const index = y * 12 + (m - 1)
+  const start = anchorMonth + Math.floor((index - anchorMonth) / width) * width
+  return `${monthLabel(start)} – ${monthLabel(start + width - 1)}`
+}
+
 export function monthKeyToDate(key: string): Date {
   const [year, month] = key.split("-").map((n) => Number(n))
   return new Date(Date.UTC(year, month - 1, 1))

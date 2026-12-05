@@ -13,28 +13,26 @@ import {
 import { Bot, FileText, Sparkles, TrendingUp } from "lucide-react"
 import { AI_CREDIT_COSTS } from "@/lib/ai/config"
 import { creditPlanLabel, monthlyCreditAllowanceLabel } from "@/lib/ai/credit-tiers"
-import type { AICredit, AIUsageRecord } from "@/lib/actions/ai-credits"
+import { aiActionLabel, aiCreditTotalsByAction } from "@/lib/ai/action-labels"
+import type {
+  AICredit,
+  AIUsageBreakdown,
+  AIUsageRecord,
+} from "@/lib/actions/ai-credits"
 
-const AI_ACTION_LABELS: Record<string, string> = {
-  document_extraction_per_page: "Document Extraction",
-  contract_classification: "Contract Classification",
-  full_contract_analysis: "Full Contract Analysis",
-  ai_chat_question: "AI Chat Question",
-  ai_contract_description: "Contract Description",
-  ai_recommendation: "AI Recommendation",
-  rebate_calculation: "Rebate Calculation",
-  contract_comparison: "Contract Comparison",
-  market_share_analysis: "Market Share Analysis",
-  report_generation: "Report Generation",
-  supply_matching: "Supply Matching",
-}
 
 export interface AICreditsTabProps {
   creditsData: AICredit | null | undefined
   usageData: AIUsageRecord[] | undefined
+  breakdownData?: AIUsageBreakdown[] | undefined
 }
 
-export function AICreditsTab({ creditsData, usageData }: AICreditsTabProps) {
+export function AICreditsTab({
+  creditsData,
+  usageData,
+  breakdownData,
+}: AICreditsTabProps) {
+  const totalByAction = aiCreditTotalsByAction(breakdownData, usageData)
   const totalAvailable = creditsData
     ? creditsData.monthlyCredits + creditsData.rolloverCredits
     : 0
@@ -121,10 +119,14 @@ export function AICreditsTab({ creditsData, usageData }: AICreditsTabProps) {
               {Object.entries(AI_CREDIT_COSTS).map(([action, cost]) => (
                 <TableRow key={action}>
                   <TableCell className="font-medium">
-                    {AI_ACTION_LABELS[action] ?? action}
+                    {aiActionLabel(action)}
                   </TableCell>
                   <TableCell className="text-center text-muted-foreground">{cost}</TableCell>
-                  <TableCell className="text-right">-</TableCell>
+                  <TableCell className="text-right">
+                    {totalByAction === null
+                      ? "—"
+                      : (totalByAction.get(action) ?? 0).toLocaleString()}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -179,7 +181,7 @@ export function AICreditsTab({ creditsData, usageData }: AICreditsTabProps) {
                 key={action}
                 className="flex items-center justify-between rounded-lg border p-3"
               >
-                <span className="text-sm">{AI_ACTION_LABELS[action] ?? action}</span>
+                <span className="text-sm">{aiActionLabel(action)}</span>
                 <Badge variant="secondary">{cost} credits</Badge>
               </div>
             ))}

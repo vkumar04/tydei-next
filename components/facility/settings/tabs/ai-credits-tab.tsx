@@ -18,25 +18,13 @@ import {
 } from "lucide-react"
 import { AI_CREDIT_COSTS } from "@/lib/ai/config"
 import { creditPlanLabel, monthlyCreditAllowanceLabel } from "@/lib/ai/credit-tiers"
+import { aiActionLabel, aiCreditTotalsByAction } from "@/lib/ai/action-labels"
 import type {
   AICredit,
   AIUsageRecord,
   AIUsageBreakdown,
 } from "@/lib/actions/ai-credits"
 
-const AI_ACTION_LABELS: Record<string, string> = {
-  document_extraction_per_page: "Document Extraction",
-  contract_classification: "Contract Classification",
-  full_contract_analysis: "Full Contract Analysis",
-  ai_chat_question: "AI Chat Question",
-  ai_contract_description: "Contract Description",
-  ai_recommendation: "AI Recommendation",
-  rebate_calculation: "Rebate Calculation",
-  contract_comparison: "Contract Comparison",
-  market_share_analysis: "Market Share Analysis",
-  report_generation: "Report Generation",
-  supply_matching: "Supply Matching",
-}
 
 export interface AICreditsTabProps {
   creditsData: AICredit | null | undefined
@@ -49,19 +37,7 @@ export function AICreditsTab({
   usageData,
   breakdownData,
 }: AICreditsTabProps) {
-  const totalByAction = new Map<string, number>()
-  if (breakdownData && breakdownData.length > 0) {
-    for (const row of breakdownData) {
-      totalByAction.set(row.action, row.totalCredits)
-    }
-  } else if (usageData) {
-    for (const rec of usageData) {
-      totalByAction.set(
-        rec.action,
-        (totalByAction.get(rec.action) ?? 0) + rec.creditsUsed,
-      )
-    }
-  }
+  const totalByAction = aiCreditTotalsByAction(breakdownData, usageData)
 
   const planLabel = creditsData?.tierId ? creditPlanLabel(creditsData.tierId) : "—"
   const allowanceLabel = creditsData ? monthlyCreditAllowanceLabel(creditsData) : "No plan"
@@ -166,15 +142,14 @@ export function AICreditsTab({
             </TableHeader>
             <TableBody>
               {Object.entries(AI_CREDIT_COSTS).map(([action, cost]) => {
-                const total = totalByAction.get(action)
                 return (
                   <TableRow key={action}>
-                    <TableCell className="font-medium">{AI_ACTION_LABELS[action] ?? action}</TableCell>
+                    <TableCell className="font-medium">{aiActionLabel(action)}</TableCell>
                     <TableCell className="text-center text-muted-foreground">{cost}</TableCell>
                     <TableCell className="text-right">
-                      {usageData === undefined
-                        ? "-"
-                        : (total ?? 0).toLocaleString()}
+                      {totalByAction === null
+                        ? "—"
+                        : (totalByAction.get(action) ?? 0).toLocaleString()}
                     </TableCell>
                   </TableRow>
                 )
@@ -225,7 +200,7 @@ export function AICreditsTab({
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {Object.entries(AI_CREDIT_COSTS).map(([action, cost]) => (
               <div key={action} className="flex items-center justify-between p-3 rounded-lg border">
-                <span className="text-sm">{AI_ACTION_LABELS[action] ?? action}</span>
+                <span className="text-sm">{aiActionLabel(action)}</span>
                 <Badge variant="secondary">{cost} credits</Badge>
               </div>
             ))}

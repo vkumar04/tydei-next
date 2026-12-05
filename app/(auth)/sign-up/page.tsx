@@ -7,7 +7,7 @@ export default function SignUpPage() {
   return (
     <AuthCard
       title="Create an account"
-      description="Use the email address your invitation was sent to, then open the invitation link to join your organization"
+      description="Open this page from the invitation link in your email, and use the address the invitation was sent to"
       showTermsFooter={false}
     >
       <SignUpForm />

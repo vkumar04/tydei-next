@@ -12,6 +12,7 @@ import {
   type AccrualWindow,
 } from "@/lib/contracts/recompute/accrual-windows"
 import type { AccrualContract, PerTermResult } from "./types"
+import { monthKeyEndOfMonth, monthKeyToDate } from "./month-buckets"
 
 function monthKeyOf(d: Date): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`
@@ -157,6 +158,62 @@ export function applyEvaluationRebudget(ctx: {
         tierSpend: lastBucket.qualifyingSpend,
         coverage: lastBucket.coverage,
         share: paidShare(lastBucket.totalSpend, lastBucket.paidSpend),
+      }
+    }
+    const displayWindows = grid
+      ? grid.openTail
+        ? [...grid.windows, grid.openTail]
+        : grid.windows
+      : []
+    if (spendInRange && grid && displayWindows.length > 0) {
+      const displayWidthMonths =
+        r.config.evaluationPeriod === "quarterly"
+          ? 3
+          : r.config.evaluationPeriod === "semi_annual"
+            ? 6
+            : 12
+      const runEnd = endOfDayUTC(end).getTime()
+      const seriesSpend = new Map(r.series.map((m) => [m.month, m.spend]))
+      let runningWindow: (typeof displayWindows)[number] | null = null
+      let running = 0
+      for (let i = 0; i < r.rows.length; i++) {
+        const monthStart = monthKeyToDate(r.rows[i].month).getTime()
+        const monthEnd = endOfDayUTC(monthKeyEndOfMonth(r.rows[i].month)).getTime()
+        const w = displayWindows.findLast(
+          (x) => x.periodStart.getTime() <= monthEnd && x.periodEnd.getTime() >= monthStart,
+        )
+        if (!w) continue
+        const windowFrom = Math.max(w.periodStart.getTime(), grid.start.getTime())
+        const from = Math.max(windowFrom, monthStart)
+        const to = Math.min(monthEnd, w.periodEnd.getTime(), runEnd)
+        if (to < from) continue
+        if (w !== runningWindow) {
+          runningWindow = w
+          running =
+            windowFrom < monthStart
+              ? spendInRange(new Date(windowFrom), new Date(monthStart - 1))
+              : 0
+        }
+        const wholeMonth = from === monthStart && to === monthEnd
+        running += wholeMonth
+          ? (seriesSpend.get(r.rows[i].month) ?? 0)
+          : spendInRange(new Date(from), new Date(to))
+        if (running <= 0) continue
+        const baseline =
+          growthSubtract && r.config.spendBaseline
+            ? r.config.spendBaseline * (displayWidthMonths / 12) * w.coverage
+            : 0
+        const step = payableRebateAtSpend({
+          tierSpend: Math.max(0, running - baseline),
+          tiers: prorateTierLikes(r.config.tiers, w.coverage),
+          method: r.config.method,
+          share: 1,
+        })
+        r.rows[i] = {
+          ...r.rows[i],
+          tierAchieved: step.tierAchieved,
+          rebatePercent: step.rebatePercent,
+        }
       }
     }
     for (let i = 0; i < r.rows.length; i++) {
