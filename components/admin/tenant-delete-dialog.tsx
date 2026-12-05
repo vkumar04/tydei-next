@@ -14,8 +14,23 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 
+type TenantNoun = "facility" | "vendor" | "health system"
+
+const TITLES: Record<TenantNoun, string> = {
+  facility: "Delete Facility",
+  vendor: "Delete Vendor",
+  "health system": "Delete Health System",
+}
+
+function tenantDeleteDescription(noun: TenantNoun, name: string): string {
+  if (noun === "health system") {
+    return `Only a health system with no facilities can be deleted. Remove every facility from "${name}" first.`
+  }
+  return `Only a ${noun} with no business data and no users can be deleted. To take "${name}" out of service instead, edit it and set its status to Inactive.`
+}
+
 interface TenantDeleteDialogProps {
-  noun: "facility" | "vendor"
+  noun: TenantNoun
   target: { id: string; name: string } | null
   onOpenChange: (open: boolean) => void
   onConfirm: (input: { id: string; confirmName: string }) => Promise<void> | void
@@ -54,7 +69,7 @@ function TenantDeleteForm({
   onConfirm,
   isLoading,
 }: {
-  noun: "facility" | "vendor"
+  noun: TenantNoun
   target: { id: string; name: string }
   onCancel: () => void
   onConfirm: TenantDeleteDialogProps["onConfirm"]
@@ -62,7 +77,7 @@ function TenantDeleteForm({
 }) {
   const [typed, setTyped] = useState("")
   const matches = typed.trim() === target.name.trim()
-  const title = noun === "facility" ? "Delete Facility" : "Delete Vendor"
+  const title = TITLES[noun]
   const inputId = `confirm-delete-${target.id}`
 
   return (
@@ -76,7 +91,7 @@ function TenantDeleteForm({
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>
-          {`Only a ${noun} with no business data and no users can be deleted. To take "${target.name}" out of service instead, edit it and set its status to Inactive.`}
+          {tenantDeleteDescription(noun, target.name)}
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-2">

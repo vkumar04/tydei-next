@@ -23,6 +23,7 @@ import {
   Trash2,
   Search,
   Download,
+  Upload,
 } from "lucide-react"
 import {
   Card,
@@ -75,6 +76,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { ConfirmDialog } from "@/components/shared/forms/confirm-dialog"
+import { CptRateImportDialog } from "@/components/admin/cpt-rate-import-dialog"
 import { PayorContractEditDialog } from "@/components/admin/payor-contract-edit-dialog"
 import {
   getPayorContracts,
@@ -196,6 +198,7 @@ export function PayorContractTable() {
     useState<AdminPayorContractRow | null>(null)
   const [deleting, setDeleting] = useState<AdminPayorContractRow | null>(null)
   const [editing, setEditing] = useState<AdminPayorContractRow | null>(null)
+  const [importing, setImporting] = useState<AdminPayorContractRow | null>(null)
 
   const [newContract, setNewContract] = useState({
     payorName: "",
@@ -671,6 +674,7 @@ export function PayorContractTable() {
               <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder="Search contracts..."
+                aria-label="Search payor contracts"
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value)
@@ -729,12 +733,21 @@ export function PayorContractTable() {
                         <Button
                           variant="ghost"
                           size="sm"
+                          aria-label={`View rates for ${contract.payorName}`}
                           onClick={() => {
                             setSelectedContract(contract)
                             setShowRatesDialog(true)
                           }}
                         >
                           <Eye className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Import rates for ${contract.payorName}`}
+                          onClick={() => setImporting(contract)}
+                        >
+                          <Upload className="h-4 w-4" />
                         </Button>
                         <Button
                           variant="ghost"
@@ -747,6 +760,7 @@ export function PayorContractTable() {
                         <Button
                           variant="ghost"
                           size="sm"
+                          aria-label={`Delete ${contract.payorName}`}
                           onClick={() => setDeleting(contract)}
                         >
                           <Trash2 className="h-4 w-4" />
@@ -999,6 +1013,13 @@ export function PayorContractTable() {
           onClose={() => setEditing(null)}
         />
       )}
+
+      <CptRateImportDialog
+        contract={importing}
+        onOpenChange={(open) => {
+          if (!open) setImporting(null)
+        }}
+      />
 
       <ConfirmDialog
         open={!!deleting}

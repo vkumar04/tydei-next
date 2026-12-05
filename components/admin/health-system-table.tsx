@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { Network, Pencil, Plus, X } from "lucide-react"
+import { Network, Pencil, Plus, Trash2, X } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -16,9 +16,11 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { HealthSystemFormDialog } from "./health-system-form-dialog"
+import { TenantDeleteDialog } from "./tenant-delete-dialog"
 import {
   adminAssignFacilityHealthSystem,
   adminCreateHealthSystem,
+  adminDeleteHealthSystem,
   adminGetHealthSystems,
   adminUpdateHealthSystem,
   type AdminHealthSystemRow,
@@ -42,6 +44,7 @@ export function HealthSystemTable({ initialCreateOpen = false }: HealthSystemTab
   const qc = useQueryClient()
   const [createOpen, setCreateOpen] = useState(initialCreateOpen)
   const [editing, setEditing] = useState<AdminHealthSystemRow | null>(null)
+  const [deleting, setDeleting] = useState<AdminHealthSystemRow | null>(null)
 
   const { data: systems, isLoading } = useQuery({
     queryKey: queryKeys.admin.healthSystems(),
@@ -88,6 +91,17 @@ export function HealthSystemTable({ initialCreateOpen = false }: HealthSystemTab
       toast.success("Health system updated")
     },
     onError: onError("Failed to update health system"),
+  })
+
+  const deleteMut = useMutation({
+    mutationFn: async (input: { id: string; confirmName: string }) =>
+      unwrapResult(await adminDeleteHealthSystem(input)),
+    onSuccess: (row) => {
+      invalidate()
+      setDeleting(null)
+      toast.success(`Health system "${row.name}" deleted`)
+    },
+    onError: onError("Failed to delete health system"),
   })
 
   const assignMut = useMutation({
@@ -145,14 +159,30 @@ export function HealthSystemTable({ initialCreateOpen = false }: HealthSystemTab
                         .join(" · ") || "No contact details"}
                     </CardDescription>
                   </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="gap-2"
-                    onClick={() => setEditing(s)}
-                  >
-                    <Pencil className="size-3.5" /> Edit
-                  </Button>
+                  <div className="flex gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="gap-2"
+                      onClick={() => setEditing(s)}
+                    >
+                      <Pencil className="size-3.5" /> Edit
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="text-destructive"
+                      aria-label={`Delete ${s.name}`}
+                      title={
+                        s.facilities.length > 0
+                          ? "Remove every facility before deleting this health system"
+                          : "Delete health system"
+                      }
+                      onClick={() => setDeleting(s)}
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  </div>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   <p className="text-sm font-medium">
@@ -220,6 +250,19 @@ export function HealthSystemTable({ initialCreateOpen = false }: HealthSystemTab
           } catch {}
         }}
         isSubmitting={createMut.isPending}
+      />
+      <TenantDeleteDialog
+        noun="health system"
+        target={deleting}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(null)
+        }}
+        onConfirm={async (input) => {
+          try {
+            await deleteMut.mutateAsync(input)
+          } catch {}
+        }}
+        isLoading={deleteMut.isPending}
       />
       {editing && (
         <HealthSystemFormDialog

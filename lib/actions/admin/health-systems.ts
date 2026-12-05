@@ -9,10 +9,14 @@ import { toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
 import { diffFields } from "@/lib/admin/audit-diff"
 import {
   adminAssignFacilityHealthSystemSchema,
+  adminDeleteTenantSchema,
   adminHealthSystemSchema,
   type AdminAssignFacilityHealthSystemInput,
+  type AdminDeleteTenantInput,
   type AdminHealthSystemInput,
 } from "@/lib/validators/admin"
+import { confirmsTenantName } from "@/lib/admin/tenant-delete"
+import { healthSystemDeleteBlockedMessage } from "@/lib/admin/health-system-delete"
 
 export interface AdminHealthSystemFacility {
   id: string
@@ -205,4 +209,41 @@ export async function adminAssignFacilityHealthSystem(
       return { facilityId, healthSystemId, retainedContractLinks: result.retainedContractLinks }
     },
   )
+}
+
+export async function adminDeleteHealthSystem(
+  input: AdminDeleteTenantInput,
+): Promise<SafeResult<HealthSystemRef>> {
+  return toSafeResult("adminDeleteHealthSystem", { healthSystemId: input?.id }, async () => {
+    const session = await requireAdmin()
+    const { id, confirmName } = adminDeleteTenantSchema.parse(input)
+
+    const removed = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM health_system WHERE id = ${id} FOR UPDATE`
+      const system = await tx.healthSystem.findUnique({
+        where: { id },
+        select: { id: true, name: true, code: true, _count: { select: { facilities: true } } },
+      })
+      if (!system) throw new Error("Health system not found")
+      if (!confirmsTenantName(system.name, confirmName)) {
+        throw new Error(
+          `Deletion not confirmed: type the health system name "${system.name}" exactly to delete it.`,
+        )
+      }
+      if (system._count.facilities > 0) {
+        throw new Error(healthSystemDeleteBlockedMessage(system.name, system._count.facilities))
+      }
+      await tx.healthSystem.delete({ where: { id } })
+      return system
+    })
+
+    await logAudit({
+      userId: session.user.id,
+      action: "health_system.deleted",
+      entityType: "health_system",
+      entityId: removed.id,
+      metadata: { name: removed.name, code: removed.code },
+    })
+    return { id: removed.id, name: removed.name }
+  })
 }
