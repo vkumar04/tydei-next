@@ -193,7 +193,7 @@ export function FacilityTable({ initialCreateOpen = false }: FacilityTableProps 
               </div>
               <div>
                 <p className="text-2xl font-bold">{stat(data?.contractTotal)}</p>
-                <p className="text-xs text-muted-foreground">Contracts (all statuses)</p>
+                <p className="text-xs text-muted-foreground">Contracts owned by a facility (all statuses)</p>
               </div>
             </div>
           </CardContent>
