@@ -5,7 +5,13 @@ import { Download, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 
-export type ReportPdfType = "usage" | "service" | "capital" | "tie_in" | "grouped"
+export type ReportPdfType =
+  | "usage"
+  | "service"
+  | "capital"
+  | "tie_in"
+  | "grouped"
+  | "pricing_only"
 
 interface ReportPdfButtonProps {
   scope: "facility" | "vendor"
@@ -96,8 +102,9 @@ export function ReportPdfButton({
 export function tabToPdfReportType(tab: string): ReportPdfType | null {
   switch (tab) {
     case "usage":
-    case "pricing":
       return "usage"
+    case "pricing":
+      return "pricing_only"
     case "service":
       return "service"
     case "capital":

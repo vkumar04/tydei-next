@@ -41,6 +41,10 @@ export async function getContractInsights(contractId: string) {
   })
   const spendFacilityIds = contractAccrualFacilityIds(contract, facility.id)
   const spendFacilityWhere = cogFacilityWhere(spendFacilityIds)
+  const marketShareWhere = {
+    ...spendFacilityWhere,
+    transactionDate: { lte: new Date() },
+  }
 
   const vendorIds = contractVendorIds(contract)
 
@@ -132,7 +136,7 @@ export async function getContractInsights(contractId: string) {
     const [vendorAgg, categoryAgg] = await Promise.all([
       prisma.cOGRecord.aggregate({
         where: {
-          ...spendFacilityWhere,
+          ...marketShareWhere,
           vendorId: contract.vendorId,
           category: { in: categoryNames },
         },
@@ -140,7 +144,7 @@ export async function getContractInsights(contractId: string) {
       }),
       prisma.cOGRecord.aggregate({
         where: {
-          ...spendFacilityWhere,
+          ...marketShareWhere,
           category: { in: categoryNames },
         },
         _sum: { extendedPrice: true },
@@ -165,11 +169,11 @@ export async function getContractInsights(contractId: string) {
   if ((vendorTotalFallbackNeeded || vendorTotalFallbackEligible) && contract.vendorId !== null) {
     const [vendorAllAgg, facilityAllAgg] = await Promise.all([
       prisma.cOGRecord.aggregate({
-        where: { ...spendFacilityWhere, vendorId: contract.vendorId },
+        where: { ...marketShareWhere, vendorId: contract.vendorId },
         _sum: { extendedPrice: true },
       }),
       prisma.cOGRecord.aggregate({
-        where: spendFacilityWhere,
+        where: marketShareWhere,
         _sum: { extendedPrice: true },
       }),
     ])

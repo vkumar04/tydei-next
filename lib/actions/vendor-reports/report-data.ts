@@ -23,6 +23,7 @@ import {
 import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 import { contractAnchorFacilityId } from "@/lib/contracts/contract-facility-scope"
 import { tieInSiblingContractWhere } from "@/lib/contracts/tie-in-capital-link"
+import type { ReportContractType } from "@/lib/reports/report-contract-scope"
 
 async function getVendorContractCapitalBalance(
   contractId: string,
@@ -122,7 +123,7 @@ async function getVendorContractCapitalBalance(
 
 export async function getVendorReportData(input: {
   vendorId?: string
-  reportType: "usage" | "service" | "tie_in" | "capital" | "grouped"
+  reportType: ReportContractType
   dateFrom: string
   dateTo: string
   facilityId?: string
@@ -136,7 +137,7 @@ export async function getVendorReportData(input: {
         contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
         facilityId,
       ),
-      contractType: reportType === "grouped" ? "grouped" : reportType,
+      contractType: reportType,
       ...engineEligibleContractWhere(),
     },
     include: {

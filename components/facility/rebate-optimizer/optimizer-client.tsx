@@ -15,9 +15,11 @@ import {
 import { useFacilityVendors } from "@/hooks/use-purchase-orders"
 import type { RebateOpportunity } from "@/lib/actions/rebate-optimizer"
 import type { RebateOpportunity as EngineRebateOpportunity } from "@/lib/actions/rebate-optimizer-engine"
-import { optimizerContractProjectionTotal } from "@/lib/rebate-optimizer/projection-total"
+import {
+  optimizerHeroStats,
+  optimizerVendorScopeLabel,
+} from "@/lib/rebate-optimizer/hero-stats"
 import { rankOpportunities } from "@/lib/rebate-optimizer/rank-opportunities"
-import { opportunityStepKind } from "@/lib/rebate-optimizer/what-if"
 import { AiInsightsPanel } from "./ai-insights-panel"
 import { CompareScenariosTable } from "./compare-scenarios-table"
 import { ContractsTierProgress } from "./contracts-tier-progress"
@@ -78,30 +80,11 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
     return opportunities.filter((o) => o.vendorName === vendorFilter)
   }, [opportunities, vendorFilter])
 
-  const stats = useMemo<RebateOptimizerHeroStats>(() => {
-    if (!opportunities) {
-      return {
-        totalProjected: 0,
-        totalPotential: 0,
-        highUrgency: 0,
-        contractCount: 0,
-      }
-    }
-    const totalProjected = optimizerContractProjectionTotal(opportunities)
-    const totalPotential = opportunities.reduce(
-      (sum, o) => sum + o.projectedAdditionalRebate,
-      0,
-    )
-    const highUrgency = opportunities.filter(
-      (o) => o.percentToNextTier >= 70 && opportunityStepKind(o) === "payable_step",
-    ).length
-    return {
-      totalProjected,
-      totalPotential,
-      highUrgency,
-      contractCount: opportunities.length,
-    }
-  }, [opportunities])
+  const stats = useMemo<RebateOptimizerHeroStats>(
+    () => optimizerHeroStats(filtered),
+    [filtered],
+  )
+  const scopeLabel = optimizerVendorScopeLabel(vendorFilter)
 
   const sortedOpportunities = useMemo(() => rankOpportunities(filtered), [filtered])
 
@@ -209,6 +192,7 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
         <RebateOptimizerHero
           stats={stats}
           bestOpportunity={bestOpp}
+          vendorScope={vendorFilter === "all" ? null : scopeLabel}
         />
       )}
 
@@ -242,7 +226,10 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
         onClearFlag={ai.onClearFlag}
       />
       {filtered.length > 0 ? (
-        <RebateUtilizationSummary opportunities={filtered} />
+        <RebateUtilizationSummary
+          opportunities={filtered}
+          scopeLabel={scopeLabel}
+        />
       ) : null}
       <CrossVendorTieInsCard facilityId={facilityId} />
       {isLoading && isEngineLoading ? (

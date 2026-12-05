@@ -93,6 +93,8 @@ describe("classifyVendorCogRow", () => {
       true,
     )
     expect(r.matchStatus).toBe("price_variance")
+    expect(r.isOnContract).toBe(false)
+    expect(r.contractId).toBe(CONTRACT)
     expect(r.variancePercent).toBeCloseTo(30)
   })
 

@@ -792,7 +792,8 @@ never the test.
     vendor's rows plus rows on those contracts (`cogWhere`).
     - **Report rebate scope is per surface.** The per-type tabs read
       contracts the facility owns (`reportContractWhere(facilityId, type)`,
-      `lib/reports/report-contract-scope.ts`, engine-eligible status). The
+      `lib/reports/report-contract-scope.ts`, engine-eligible status); the
+      Pricing tab and its PDF read `pricing_only` contracts. The
       Overview counts and values every contract the facility owns or
       participates in (`contractsOwnedByFacility`, any status) and totals the
       session facility's rebate rows (`rebate.facilityId`) on engine-eligible
@@ -914,7 +915,9 @@ never the test.
   (`onContractListSavings`, `lib/cog/savings.ts`), 0 when the pricing row has
   no list price; its `isOnContract` is true. A `price_variance` row's savings
   are contract minus paid (`computeCogSavings`) and its `isOnContract` is
-  false (it is matched to a contract but not on it cleanly).
+  false (it is matched to a contract but not on it cleanly), on vendor COG
+  too; the vendor "On Contract" count is `matchStatus in (on_contract,
+  price_variance)` and the vendor COGS badge reads `matchStatus` first.
   `computeCogSavings` returns `uomMismatch: true` and no savings when contract price and unit
   cost differ by a near-integer multiple (each vs. box), and no savings when
   the result would exceed the line's spend. COG re-match writes (facility and

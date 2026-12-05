@@ -161,7 +161,7 @@ describe("client what-if helpers", () => {
     const libEntries = optimizerLibImports()
     const rel = libEntries.map((f) => path.relative(ROOT, f))
     expect(rel).toContain("lib/rebate-optimizer/what-if.ts")
-    expect(rel).toContain("lib/rebate-optimizer/projection-total.ts")
+    expect(rel).toContain("lib/rebate-optimizer/hero-stats.ts")
     expect(rel).toContain("lib/rebate-optimizer/rank-opportunities.ts")
     const { offenders } = scanClientGraph(libEntries)
     expect(offenders).toEqual([])

@@ -11,7 +11,13 @@ import {
 import { displayContractNumber } from "@/lib/contracts/contract-number"
 import { contractTypeLabel } from "@/lib/reports/labels"
 
-export type ReportPerfType = "usage" | "service" | "capital" | "tie_in" | "grouped"
+export type ReportPerfType =
+  | "usage"
+  | "service"
+  | "capital"
+  | "tie_in"
+  | "grouped"
+  | "pricing_only"
 
 interface ReportPerfPeriod {
   periodStart: string
@@ -52,6 +58,7 @@ const REPORT_TYPE_LABEL: Record<ReportPerfType, string> = {
   capital: "Capital Contract Performance",
   tie_in: "Tie-In Contract Performance",
   grouped: "Grouped Contract Performance",
+  pricing_only: "Pricing-Only Contract Performance",
 }
 
 function periodColumnsFor(
@@ -70,6 +77,7 @@ function periodColumnsFor(
     align: "right" as const,
   }
   if (type === "grouped") return [spend, earned]
+  if (type === "pricing_only") return [spend]
   return [spend, earned, collected]
 }
 

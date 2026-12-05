@@ -8,6 +8,7 @@ import { serialize } from "@/lib/serialize"
 import { vendorCogScopedByDivisions } from "@/lib/contracts/vendor-cog-scope"
 import { recomputeVendorCogPerDivision } from "@/lib/cog/vendor-cog-recompute"
 import { insensitiveContains } from "@/lib/db/insensitive-equals"
+import type { COGMatchStatus } from "@/lib/generated/prisma/client"
 
 export interface VendorCogRecordRow {
   id: string
@@ -24,6 +25,7 @@ export interface VendorCogRecordRow {
   transactionDate: string
   category: string | null
   isOnContract: boolean
+  matchStatus: COGMatchStatus
   createdAt: string
 }
 
@@ -83,6 +85,7 @@ export async function getVendorCogRecords(
       transactionDate: true,
       category: true,
       isOnContract: true,
+      matchStatus: true,
       createdAt: true,
     },
   })
@@ -104,7 +107,9 @@ export async function getVendorCogStats(): Promise<VendorCogStats> {
       _count: { _all: true },
       _sum: { extendedPrice: true },
     }),
-    prisma.vendorCogRecord.count({ where: { ...where, isOnContract: true } }),
+    prisma.vendorCogRecord.count({
+      where: { ...where, matchStatus: { in: ["on_contract", "price_variance"] } },
+    }),
     prisma.vendorCogRecord.findMany({
       where: { ...where, category: { not: null } },
       distinct: ["category"],

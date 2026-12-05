@@ -41,6 +41,7 @@ const REPORT_PERF_TYPES: ReportPerfType[] = [
   "capital",
   "tie_in",
   "grouped",
+  "pricing_only",
 ]
 
 export async function POST(request: NextRequest) {
