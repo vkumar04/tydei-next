@@ -528,13 +528,22 @@ export interface AdminImportCptRatesResult {
   total: number
 }
 
+const cptRateFileStatsSchema = z
+  .object({
+    skippedInFile: z.number().int().min(0).max(1_000_000),
+    duplicateKeysInFile: z.number().int().min(0).max(1_000_000),
+  })
+  .optional()
+
 export async function importCPTRates(
   contractId: string,
   rates: unknown,
+  fileStats?: { skippedInFile: number; duplicateKeysInFile: number },
 ): Promise<SafeResult<AdminImportCptRatesResult>> {
   return toSafeResult("importCPTRates", { payorContractId: contractId }, async () => {
     const session = await requireAdmin()
     const id = idSchema.parse(contractId)
+    const file = cptRateFileStatsSchema.parse(fileStats)
     if (!Array.isArray(rates)) {
       throw new Error("importCPTRates: rates must be an array")
     }
@@ -562,6 +571,10 @@ export async function importCPTRates(
         facilityId: result.facilityId,
         received: rates.length,
         skipped,
+        ...(file && {
+          skippedInFile: file.skippedInFile,
+          duplicateKeysInFile: file.duplicateKeysInFile,
+        }),
         added: result.added,
         replaced: result.replaced,
         total: result.total,
