@@ -724,14 +724,17 @@ export function VendorContractSubmission({
         : undefined,
     })
 
-      try {
-        const { results } = await create.mutateAsync({
-          submission: buildPayloadFor(undefined),
-          targets: submitTargets.map((facId) => ({
-            facilityId: facId,
-            facilityName: facId ? facilities.find((f) => f.id === facId)?.name : undefined,
-          })),
-        })
+        const outcome = await create
+          .mutateAsync({
+            submission: buildPayloadFor(undefined),
+            targets: submitTargets.map((facId) => ({
+              facilityId: facId,
+              facilityName: facId ? facilities.find((f) => f.id === facId)?.name : undefined,
+            })),
+          })
+          .catch(() => null)
+        if (!outcome) return
+        const { results } = outcome
         const failures = results
           .map((r, i) =>
             r.status === "rejected"
@@ -782,8 +785,6 @@ export function VendorContractSubmission({
         toast.error(
           `Submitted to ${successes} of ${results.length} facilities. Failed: ${detail}`,
         )
-      } catch {
-      }
     })
   }
 

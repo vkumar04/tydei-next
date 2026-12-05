@@ -48,6 +48,7 @@ export function useCreatePendingContract() {
         queryKeys.contracts.all,
         ...VENDOR_SUBMISSION_TOTALS_KEYS,
       ],
+      error: "Contract submission failed",
     },
   )
 }
