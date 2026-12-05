@@ -202,8 +202,8 @@ export async function deleteProformaStatement(
   id: string,
 ): Promise<void | ActionFailure> {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
-  await requireCanMutate()
   try {
+    await requireCanMutate()
     const existing = await prisma.proformaStatement.findFirst({
       where: { id, vendorId: vendor.id, ...vendorArtifactDivisionWhere(divisionIds) },
       select: { id: true, vendorDivisionId: true },

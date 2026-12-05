@@ -160,9 +160,8 @@ export async function saveDividendProposal(
   input: SaveDividendProposalInput,
 ): Promise<DividendProposalListItem | ActionFailure> {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
-  await requireCanMutate()
-
   try {
+    await requireCanMutate()
     const parsed = saveDividendProposalSchema.parse(input)
     const summary = resolveDividendProposalSummary(parsed.payload)
     if (!summary) throw new UserFacingError("Invalid proposal payload")
@@ -242,8 +241,8 @@ export async function saveDividendProposal(
 
 export async function deleteDividendProposal(id: string): Promise<void | ActionFailure> {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
-  await requireCanMutate()
   try {
+    await requireCanMutate()
     const existing = await prisma.dividendProposal.findFirst({
       where: { id, vendorId: vendor.id, ...vendorArtifactDivisionWhere(divisionIds) },
       select: { id: true, vendorDivisionId: true },

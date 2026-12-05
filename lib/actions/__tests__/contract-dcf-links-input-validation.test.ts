@@ -81,6 +81,7 @@ import {
   unlinkDcfProposalFromContract,
 } from "@/lib/actions/contract-dcf-links"
 import { contractDcfLinkInputSchema } from "@/lib/validators/dividend-proposals"
+import { AccessDeniedError } from "@/lib/auth/access-error"
 
 const VENDOR_ID = "vendor-1"
 const CUID = "cl9f2k3m40000qzrmn831i7rn"
@@ -227,12 +228,12 @@ describe("unlinkDcfProposalFromContract — ownership + permission gates", () =>
     })
   })
 
-  it("calls requireCanMutate — the read-only tier stays blocked", async () => {
-    requireCanMutateMock.mockRejectedValue(new Error("Your access is read-only"))
+  it("returns the read-only refusal instead of throwing it", async () => {
+    requireCanMutateMock.mockRejectedValue(new AccessDeniedError("Your access is read-only"))
 
     await expect(
       unlinkDcfProposalFromContract({ contractId: "c-1", proposalId: "p-1" }),
-    ).rejects.toThrow(/read-only/)
+    ).resolves.toEqual({ ok: false, error: "Your access is read-only" })
 
     expect(requireCanMutateMock).toHaveBeenCalledTimes(1)
     expect(linkDeleteManyMock).not.toHaveBeenCalled()
@@ -286,12 +287,12 @@ describe("linkDcfProposalToContract", () => {
     expect(linkUpsertMock).not.toHaveBeenCalled()
   })
 
-  it("calls requireCanMutate — the read-only tier stays blocked", async () => {
-    requireCanMutateMock.mockRejectedValue(new Error("Your access is read-only"))
+  it("returns the read-only refusal instead of throwing it", async () => {
+    requireCanMutateMock.mockRejectedValue(new AccessDeniedError("Your access is read-only"))
 
     await expect(
       linkDcfProposalToContract({ contractId: "c-1", proposalId: "p-1" }),
-    ).rejects.toThrow(/read-only/)
+    ).resolves.toEqual({ ok: false, error: "Your access is read-only" })
 
     expect(requireCanMutateMock).toHaveBeenCalledTimes(1)
     expect(linkUpsertMock).not.toHaveBeenCalled()

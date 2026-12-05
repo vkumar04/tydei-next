@@ -191,8 +191,8 @@ export async function deletePayorVolumeDataset(
   id: string,
 ): Promise<void | ActionFailure> {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
-  await requireCanMutate()
   try {
+    await requireCanMutate()
     const existing = await prisma.payorVolumeDataset.findFirst({
       where: { id, vendorId: vendor.id, ...vendorArtifactDivisionWhere(divisionIds) },
       select: { id: true, vendorDivisionId: true },

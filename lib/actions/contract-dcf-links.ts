@@ -197,9 +197,9 @@ export async function linkDcfProposalToContract(input: {
   proposalId: string
 }): Promise<void | ActionFailure> {
   const { vendor, user, divisionIds } = await requireVendorDivisionScope()
-  await requireCanMutate()
   let contractId: string | undefined
   try {
+    await requireCanMutate()
     const parsed = contractDcfLinkInputSchema.parse(input)
     contractId = parsed.contractId
     const { proposalId } = parsed
@@ -234,9 +234,9 @@ export async function unlinkDcfProposalFromContract(input: {
   proposalId: string
 }): Promise<void | ActionFailure> {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
-  await requireCanMutate()
   let contractId: string | undefined
   try {
+    await requireCanMutate()
     const parsed = contractDcfLinkInputSchema.parse(input)
     contractId = parsed.contractId
     await assertContractVisible(parsed.contractId, vendor.id, divisionIds)
