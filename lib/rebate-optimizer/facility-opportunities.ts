@@ -34,6 +34,12 @@ import {
 import { pickPayableTierTarget } from "@/lib/contracts/open-period-payable"
 import { fixedTierPayout } from "@/lib/rebates/engine/shared/fixed-tier"
 import { isThresholdTermType } from "@/lib/contracts/threshold-tier-payout"
+import {
+  thresholdMetricName,
+  thresholdMetricNote,
+  thresholdMetricUnit,
+  type ThresholdMetricUnit,
+} from "@/lib/contracts/threshold-metric-display"
 
 export interface RebateOpportunity {
   contractId: string
@@ -43,6 +49,10 @@ export interface RebateOpportunity {
   currentTier: number
   nextTier: number
   currentSpend: number
+  thresholdUnit: ThresholdMetricUnit
+  thresholdMetricName: string
+  currentMetricValue: number
+  thresholdNote: string | null
   nextTierThreshold: number
   spendGap: number
   projectedAdditionalRebate: number
@@ -225,6 +235,12 @@ export async function rebateOpportunitiesFromProjections(
         topTierRebatePercent: topTier.rebateValue,
         topTierThreshold: topTier.thresholdMin,
         contractProjected: projection.headline,
+        thresholdUnit: thresholdMetricUnit(term.termType),
+        thresholdMetricName: thresholdMetricName(term.termType),
+        thresholdNote: thresholdMetricNote(
+          term.termType,
+          tiers.map((t) => t.thresholdMin),
+        ),
       }
 
       if (hasSpendDollarTierLadder(term)) {
@@ -242,6 +258,7 @@ export async function rebateOpportunitiesFromProjections(
           currentTier: step.currentTier,
           nextTier: next?.tierNumber ?? step.currentTier,
           currentSpend: state.tierSpend,
+          currentMetricValue: state.tierSpend,
           nextTierThreshold: nextThreshold,
           spendGap: next ? step.spendGap : 0,
           projectedAdditionalRebate: step.additional,
@@ -326,6 +343,7 @@ export async function rebateOpportunitiesFromProjections(
           currentTier: atTop.tierNumber,
           nextTier: atTop.tierNumber,
           currentSpend: spend.qualifying,
+          currentMetricValue: metric,
           nextTierThreshold: atTop.thresholdMin,
           spendGap: 0,
           projectedAdditionalRebate: 0,
@@ -363,6 +381,7 @@ export async function rebateOpportunitiesFromProjections(
         currentTier: gap.currentTier?.tierNumber ?? 0,
         nextTier: targetTier.tierNumber,
         currentSpend: spend.qualifying,
+        currentMetricValue: metric,
         nextTierThreshold: nextThreshold,
         spendGap: Math.max(0, nextThreshold - metric),
         projectedAdditionalRebate: Math.max(0, (picked.target?.payable ?? currentRebate) - currentRebate),

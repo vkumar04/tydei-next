@@ -33,6 +33,13 @@ import {
   computeTierBarProgress,
 } from "@/lib/contracts/tier-metric"
 import { termTierBasis, type TermTierState } from "@/lib/contracts/term-tier-basis"
+import {
+  formatThresholdGap,
+  formatThresholdMetric,
+  thresholdMetricNote,
+  thresholdMetricUnit,
+  thresholdNoteSentence,
+} from "@/lib/contracts/threshold-metric-display"
 
 type ContractTermWithTiers = ContractTerm & { tiers: ContractTier[] }
 
@@ -47,7 +54,7 @@ interface ContractTermsDisplayProps {
   complianceRate?: number | null
 }
 
-function TierProgressCard({
+export function TierProgressCard({
   term,
   currentSpend,
   currentMarketShare,
@@ -105,6 +112,11 @@ function TierProgressCard({
     (a, b) => Number(a.spendMin) - Number(b.spendMin),
   )
   const baselineSpend = Number(sortedTiers[0].spendMin)
+  const unit = thresholdMetricUnit(term.termType)
+  const thresholdNote = thresholdMetricNote(
+    term.termType,
+    sortedTiers.map((t) => Number(t.spendMin)),
+  )
   const pastBaseline = metric >= baselineSpend
   const baselinePercent =
     baselineSpend > 0
@@ -117,26 +129,32 @@ function TierProgressCard({
         <span className="font-medium">
           Current: {currentLabel} · {rebateDisplay}
         </span>
-        {!pastBaseline ? (
+        {thresholdNote ? null : !pastBaseline ? (
           <span className="text-xs text-muted-foreground">
-            {formatCurrency(Math.max(0, baselineSpend - metric))} to baseline
+            {formatThresholdGap(unit, baselineSpend - metric)} to baseline
           </span>
         ) : nextLabel ? (
           <span className="text-xs text-muted-foreground">
-            Past baseline · {formatCurrency(progress.amountToNextTier)} to {nextLabel}
+            Past baseline · {formatThresholdGap(unit, progress.amountToNextTier)} to {nextLabel}
           </span>
         ) : (
           <span className="text-xs text-muted-foreground">Top tier achieved</span>
         )}
       </div>
-      <Progress
-        value={pastBaseline ? progress.progressPercent : baselinePercent}
-        className="h-2"
-      />
-      {!pastBaseline ? (
+      {thresholdNote ? (
+        <div className="text-xs text-muted-foreground">
+          {thresholdNoteSentence(thresholdNote)}
+        </div>
+      ) : (
+        <Progress
+          value={pastBaseline ? progress.progressPercent : baselinePercent}
+          className="h-2"
+        />
+      )}
+      {thresholdNote ? null : !pastBaseline ? (
         <div className="text-xs text-muted-foreground">
           {Math.round(baselinePercent)}% to baseline · no rebate earned until{" "}
-          {formatCurrency(baselineSpend)}
+          {formatThresholdMetric(unit, baselineSpend)}
         </div>
       ) : (
         showProjections && progress.nextTier && payableAdditional > 0 && (
