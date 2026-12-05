@@ -1,3 +1,4 @@
+import { isEvergreen } from "@/lib/contracts/evergreen"
 import {
   createTermSchema,
   createTermSchemaWithTierCheck,
@@ -8,6 +9,11 @@ import {
 
 export interface TermsPageContractDates {
   effectiveDate: string | Date | null | undefined
+}
+
+export interface NewTermContractDates {
+  effectiveDate?: string | Date | null
+  expirationDate?: string | Date | null
 }
 
 const existingTermSchema = createTermSchema.superRefine((value, ctx) => {
@@ -36,6 +42,18 @@ export function seedTermDates(
 ): TermFormValues[] {
   const start = isoDay(contract?.effectiveDate)
   return terms.map((t) => ({ ...t, effectiveStart: t.effectiveStart || start }))
+}
+
+export function withContractTermDates(
+  term: TermFormValues,
+  contract: NewTermContractDates | null | undefined,
+): TermFormValues {
+  const expiration = contract?.expirationDate
+  return {
+    ...term,
+    effectiveStart: term.effectiveStart || isoDay(contract?.effectiveDate),
+    effectiveEnd: term.effectiveEnd || (isEvergreen(expiration) ? "" : isoDay(expiration)),
+  }
 }
 
 export function termsSaveProblem(

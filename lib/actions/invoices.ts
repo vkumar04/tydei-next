@@ -41,6 +41,7 @@ import {
   isDisputeOpen,
   isPaidStatus,
   isVoidStatus,
+  VOID_INVOICE_LOCKED_MESSAGE,
   VOID_STATUS,
 } from "@/lib/invoices/status"
 import { openInvoiceFindings, type FindingAcknowledgement } from "@/lib/invoices/findings"
@@ -352,6 +353,14 @@ export async function revalidateInvoice(
     const { facility } = await requireFacility()
     ctx.facilityId = facility.id
     await requireCanMutate()
+
+    const current = await prisma.invoice.findFirst({
+      where: { id, facilityId: facility.id },
+      select: { status: true },
+    })
+    if (current && isVoidStatus(current.status)) {
+      throw new InvoiceActionError(VOID_INVOICE_LOCKED_MESSAGE)
+    }
 
     const result = await persistInvoiceValidation(id, facility.id)
     await syncPricingErrorAlertsSafely("revalidateInvoice", facility.id)

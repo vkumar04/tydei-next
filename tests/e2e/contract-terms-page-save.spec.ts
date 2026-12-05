@@ -14,7 +14,7 @@ test.describe("contract terms page save", () => {
     if (contractId) await deleteContract(contractId)
   })
 
-  test("refuses an unnamed term with a readable message, then saves with the contract start date", async ({ page }) => {
+  test("refuses an unnamed term with a readable message, then saves with the contract dates prefilled on add", async ({ page }) => {
     await page.goto(`/dashboard/contracts/${contractId}/terms`)
     await page.getByRole("button", { name: "Edit Terms" }).click({ timeout: 20_000 })
     await page.getByRole("button", { name: "Add Term", exact: true }).click()
@@ -35,6 +35,6 @@ test.describe("contract terms page save", () => {
       `select "effectiveStart"::date::text || '|' || "effectiveEnd"::date::text from contract_term where "contractId" = $1`,
       [contractId],
     )
-    expect(dates).toBe("2026-01-01|9999-12-31")
+    expect(dates).toBe("2026-01-01|2028-12-31")
   })
 })

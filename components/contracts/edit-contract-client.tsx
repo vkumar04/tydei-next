@@ -19,16 +19,14 @@ import { ContractFormBasicInfo } from "@/components/contracts/contract-form"
 import { ContractTermsEntry } from "@/components/contracts/contract-terms-entry"
 import {
   CapitalLineItemsEditor,
+  capitalDraftsScheduleProblem,
   customScheduleRowsToSave,
   type CapitalLineItemDraft,
 } from "@/components/contracts/capital-line-items-editor"
 import {
   getCapitalLineItems,
   getCustomCapitalSchedule,
-  createCapitalLineItem,
-  updateCapitalLineItem,
-  deleteCapitalLineItem,
-  saveCustomCapitalSchedule,
+  saveContractCapitalItems,
 } from "@/lib/actions/contracts/capital-line-items"
 import { shouldDeriveTotalsOnEdit } from "@/lib/contracts/edit-auto-fill"
 import { missingCategoryScopeTerms } from "@/lib/contracts/term-scope-check"
@@ -54,6 +52,16 @@ interface EditContractClientProps {
 }
 
 const TERM_WRITE_DEFERRED = { skipRecompute: true } as const
+
+class CapitalSaveError extends Error {}
+
+function editSaveFailureMessage(err: unknown): string {
+  if (err instanceof CapitalSaveError) {
+    return `The contract details were saved, but the capital items were not: ${err.message}`
+  }
+  const message = err instanceof Error ? err.message : "Failed to save contract changes"
+  return `Save failed: ${message}`
+}
 
 type LoadedContract = NonNullable<ReturnType<typeof useContract>["data"]>
 
@@ -217,7 +225,6 @@ function EditContractForm({
   })
 
   const [capitalItems, setCapitalItems] = useState<CapitalLineItemDraft[]>([])
-  const initialCapitalItemsRef = useRef<CapitalLineItemDraft[]>([])
   const hadCustomScheduleRef = useRef(false)
 
   useEffect(() => {
@@ -250,7 +257,6 @@ function EditContractForm({
       }))
       hadCustomScheduleRef.current = stored.shape === "custom"
       setCapitalItems(drafts)
-      initialCapitalItemsRef.current = drafts
     })
     return () => {
       cancelled = true
@@ -290,7 +296,7 @@ function EditContractForm({
         effectiveDate: watchedEffective || null,
         expirationDate: watchedExpiration || null,
       })
-      return { totalValue: r.totalValue, annualValue: r.annualValue }
+      return { totalValue: r.totalValue }
     },
     [watchedVendorId, watchedEffective, watchedExpiration],
     true,
@@ -322,6 +328,13 @@ function EditContractForm({
       toast.error(
         "Add at least one Capital / Leased Item before saving a tie-in or capital contract.",
       )
+      return
+    }
+
+    const isCapitalType = t === "tie_in" || t === "capital"
+    const capitalProblem = isCapitalType ? capitalDraftsScheduleProblem(capitalItems) : null
+    if (capitalProblem) {
+      toast.error(`Capital schedule needs a correction before saving. ${capitalProblem}`)
       return
     }
 
@@ -417,58 +430,46 @@ function EditContractForm({
         }
       }
 
-      const initialItems = initialCapitalItemsRef.current
-      const currentIds = new Set(
-        capitalItems.filter((i) => i.id).map((i) => i.id as string),
-      )
-      for (const old of initialItems) {
-        if (old.id && !currentIds.has(old.id)) {
-          await deleteCapitalLineItem(old.id)
-        }
-      }
-      for (const it of capitalItems) {
-        const payload = {
-          description: it.description,
-          itemNumber: it.itemNumber || null,
-          serialNumber: it.serialNumber || null,
-          contractTotal: it.contractTotal,
-          initialSales: it.initialSales,
-          interestRate: Math.min(
-            1,
-            Math.max(0, it.interestRatePercent / 100),
-          ),
-          termMonths: it.termMonths,
-          paymentType: it.paymentType,
-          paymentCadence: it.paymentCadence,
-        }
-        if (it.id) {
-          await updateCapitalLineItem(it.id, payload)
-        } else {
-          await createCapitalLineItem(contractId, payload)
-        }
-      }
-
-      const isCapitalType = t === "tie_in" || t === "capital"
       const customSchedule = customScheduleRowsToSave(isCapitalType ? capitalItems : [])
       if (customSchedule.unsupported) {
         toast.warning(
           "Per-period capital amounts are saved only when the contract has one capital item. The stored schedule was left as it was.",
         )
-      } else if (customSchedule.rows.length > 0 || hadCustomScheduleRef.current) {
-        await saveCustomCapitalSchedule(
-          contractId,
-          { rows: customSchedule.rows },
-          TERM_WRITE_DEFERRED,
-        )
+      }
+      const capitalResult = await saveContractCapitalItems(
+        contractId,
+        {
+          items: capitalItems.map((it) => ({
+            ...(it.id ? { id: it.id } : {}),
+            description: it.description,
+            itemNumber: it.itemNumber || null,
+            serialNumber: it.serialNumber || null,
+            contractTotal: it.contractTotal,
+            initialSales: it.initialSales,
+            interestRate: Math.min(1, Math.max(0, it.interestRatePercent / 100)),
+            termMonths: it.termMonths,
+            paymentType: it.paymentType,
+            paymentCadence: it.paymentCadence,
+          })),
+          schedule:
+            !customSchedule.unsupported &&
+            (customSchedule.rows.length > 0 || hadCustomScheduleRef.current)
+              ? { rows: customSchedule.rows }
+              : null,
+        },
+        TERM_WRITE_DEFERRED,
+      )
+      if (!capitalResult.ok) {
+        throw new CapitalSaveError(capitalResult.error)
       }
 
       await refreshAccrualsAfterSave()
+      toast.success("Contract updated successfully")
       router.push(`/dashboard/contracts/${contractId}`)
     } catch (err) {
-      if (headerSaved) await refreshAccrualsAfterSave()
-      const message =
-        err instanceof Error ? err.message : "Failed to save contract changes"
-      toast.error(`Save failed: ${message}`)
+      if (!headerSaved) return
+      await refreshAccrualsAfterSave()
+      toast.error(editSaveFailureMessage(err))
     }
   }
 
@@ -540,12 +541,14 @@ function EditContractForm({
             <CapitalLineItemsEditor
               items={capitalItems}
               onChange={setCapitalItems}
+              effectiveDate={watchedEffective}
             />
           )}
           <ContractTermsEntry
             terms={terms}
             onChange={setTerms}
             contractType={watchedContractType}
+            contractDates={{ effectiveDate: watchedEffective, expirationDate: watchedExpiration }}
             availableItems={availableItems}
             availableCategories={selectScopeableCategories(
               (liveCategories ?? categories) ?? [],

@@ -4,6 +4,7 @@ import { listPriceSumHint, sumListPrices } from "@/lib/contracts/list-price-sum"
 import { newRowKey } from "@/hooks/use-row-keys"
 import { useState, useCallback, useTransition } from "react"
 import { useRouter } from "next/navigation"
+import { format } from "date-fns"
 import { useQuery } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { getAssignableVendorDivisions } from "@/lib/actions/vendor-divisions"
@@ -956,12 +957,19 @@ export function VendorContractSubmission({
               <CapitalLineItemsEditor
                 items={capitalItems}
                 onChange={setCapitalItems}
+                effectiveDate={
+                  effectiveDate ? format(effectiveDate, "yyyy-MM-dd") : null
+                }
               />
             )}
 
             <ContractTermsCard
               contractTerms={contractTerms}
               onContractTermsChange={setContractTerms}
+              contractDates={{
+                effectiveDate: effectiveDate ? effectiveDate.toISOString().split("T")[0] : null,
+                expirationDate: expirationDate ? expirationDate.toISOString().split("T")[0] : null,
+              }}
             />
           </div>
 

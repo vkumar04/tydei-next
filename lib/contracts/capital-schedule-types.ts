@@ -44,6 +44,7 @@ export interface ContractCapitalScheduleResult {
   currentTierPercent: number
   monthsRemaining: number
   capitalLineItems: NormalizedCapitalLineItem[]
+  linkedCapitalContract: { id: string; name: string } | null
 }
 
 export interface ContractCapitalProjection {
@@ -84,5 +85,48 @@ export function emptyCapitalScheduleResult(
     currentTierPercent: 0,
     monthsRemaining: 0,
     capitalLineItems: [],
+    linkedCapitalContract: null,
+  }
+}
+
+export interface AmortizationCardFigures {
+  remainingBalance: number
+  paidToDate: number
+  balanceDue: number
+  rebateAppliedToCapital: number | null
+  projectedEndOfTermBalance: number | null
+}
+
+export function amortizationCardFigures(
+  data: Pick<
+    ContractCapitalScheduleResult,
+    | "capitalCost"
+    | "financedPrincipal"
+    | "remainingBalance"
+    | "paidToDate"
+    | "rebateAppliedToCapital"
+    | "paymentsAppliedToCapital"
+    | "projectedEndOfTermBalance"
+    | "linkedCapitalContract"
+  >,
+): AmortizationCardFigures {
+  if (data.linkedCapitalContract) {
+    return {
+      remainingBalance: Math.max(0, data.financedPrincipal - data.paymentsAppliedToCapital),
+      paidToDate: data.paymentsAppliedToCapital,
+      balanceDue: Math.max(0, data.capitalCost - data.paymentsAppliedToCapital),
+      rebateAppliedToCapital: null,
+      projectedEndOfTermBalance: null,
+    }
+  }
+  return {
+    remainingBalance: data.remainingBalance,
+    paidToDate: data.paidToDate,
+    balanceDue: Math.max(
+      0,
+      data.capitalCost - data.rebateAppliedToCapital - data.paymentsAppliedToCapital,
+    ),
+    rebateAppliedToCapital: data.rebateAppliedToCapital,
+    projectedEndOfTermBalance: data.projectedEndOfTermBalance ?? data.remainingBalance,
   }
 }

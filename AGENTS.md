@@ -1087,7 +1087,16 @@ never the test.
   `contract_amortization_schedule` in one transaction. It refuses a contract
   with more than one capital item and amounts that do not pay off the
   financed amount (`customScheduleBalanceProblem`, within the larger of $1 and
-  0.05%). `getContractCapitalSchedule` and its vendor twin read the stored
+  0.05%). The contract edit form saves the capital items and the schedule
+  together through `saveContractCapitalItems` (same file): one transaction,
+  the refusal returned as a `SafeResult`, and an item change that breaks a
+  stored per-period schedule it was not sent is refused. The form runs
+  `capitalDraftsScheduleProblem` before any write and shows its success toast
+  only after the whole save. A tie-in linked to a capital contract shows
+  "Rebates apply to <capital contract>" on its amortization card, and its
+  balance tiles leave those rebates out (`amortizationCardFigures`,
+  `lib/contracts/capital-schedule-types.ts`); the capital split is unchanged.
+  `getContractCapitalSchedule` and its vendor twin read the stored
   rows, dated by the capital item's cadence (`customScheduleCadence`), and the
   shortfall ledger follows from that schedule. The same balance check runs at
   entry through `capitalItemsScheduleProblem` (drafts:

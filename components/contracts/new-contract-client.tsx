@@ -64,6 +64,7 @@ import {
   buildSeededCapitalLineItem,
   capitalDraftsScheduleProblem,
   customScheduleRowsToSave,
+  reseedUntouchedCapitalItem,
   resolveSeededFinancedTotal,
   type CapitalLineItemDraft,
 } from "@/components/contracts/capital-line-items-editor"
@@ -87,6 +88,8 @@ interface NewContractClientProps {
   categories: CategoryOption[]
   mappedCategories?: string[]
 }
+
+const AI_FILLED = { shouldDirty: true } as const
 
 export function NewContractClient({
   vendors,
@@ -167,23 +170,34 @@ export function NewContractClient({
     control: form.control,
     name: "categoryIds",
   })
+  const watchedTotalValue = useWatch({ control: form.control, name: "totalValue" })
+  const [seededCapitalItem, setSeededCapitalItem] = useState<CapitalLineItemDraft | null>(null)
   const [prevContractType, setPrevContractType] = useState(watchedContractType)
+  const [prevTotalValue, setPrevTotalValue] = useState(watchedTotalValue)
   if (prevContractType !== watchedContractType) {
     setPrevContractType(watchedContractType)
     if (
       (watchedContractType === "tie_in" || watchedContractType === "capital") &&
       capitalItems.length === 0
     ) {
-      setCapitalItems([
-        buildSeededCapitalLineItem({
-          financedTotal: resolveSeededFinancedTotal({
-            totalValue: form.getValues("totalValue"),
-            fallback: form.getValues("annualValue"),
-          }),
-          contractName: form.getValues("name"),
-          description: form.getValues("description"),
+      const seeded = buildSeededCapitalLineItem({
+        financedTotal: resolveSeededFinancedTotal({
+          totalValue: form.getValues("totalValue"),
+          fallback: form.getValues("annualValue"),
         }),
-      ])
+        contractName: form.getValues("name"),
+        description: form.getValues("description"),
+      })
+      setCapitalItems([seeded])
+      setSeededCapitalItem(seeded)
+    }
+  }
+  if (prevTotalValue !== watchedTotalValue) {
+    setPrevTotalValue(watchedTotalValue)
+    const reseeded = reseedUntouchedCapitalItem(capitalItems, seededCapitalItem, watchedTotalValue)
+    if (reseeded) {
+      setCapitalItems([reseeded])
+      setSeededCapitalItem(reseeded)
     }
   }
 
@@ -210,7 +224,7 @@ export function NewContractClient({
         effectiveDate: watchedEffective || null,
         expirationDate: watchedExpiration || null,
       })
-      return { totalValue: r.totalValue, annualValue: r.annualValue }
+      return { totalValue: r.totalValue }
     },
     [watchedVendorId, watchedEffective, watchedExpiration],
   )
@@ -345,22 +359,22 @@ export function NewContractClient({
     if (fileName) setContractFileName(fileName)
     setExtractionComplete(true)
 
-    form.setValue("name", data.contractName)
-    if (data.contractNumber) form.setValue("contractNumber", data.contractNumber)
-    form.setValue("contractType", data.contractType)
-    form.setValue("effectiveDate", data.effectiveDate ?? "")
-    form.setValue("expirationDate", data.expirationDate ?? "")
+    form.setValue("name", data.contractName, AI_FILLED)
+    if (data.contractNumber) form.setValue("contractNumber", data.contractNumber, AI_FILLED)
+    form.setValue("contractType", data.contractType, AI_FILLED)
+    form.setValue("effectiveDate", data.effectiveDate ?? "", AI_FILLED)
+    form.setValue("expirationDate", data.expirationDate ?? "", AI_FILLED)
     const payPeriod = deriveRebatePayPeriod(data.rebatePayPeriod, data.terms)
     if (payPeriod) {
       form.setValue("performancePeriod", payPeriod)
       form.setValue("rebatePayPeriod", payPeriod)
     }
     if (data.totalValue) {
-      form.setValue("totalValue", data.totalValue)
+      form.setValue("totalValue", data.totalValue, AI_FILLED)
       const years = computeContractYears(data.effectiveDate, data.expirationDate)
-      form.setValue("annualValue", roundToCents(data.totalValue / years))
+      form.setValue("annualValue", roundToCents(data.totalValue / years), AI_FILLED)
     }
-    if (data.description) form.setValue("description", data.description)
+    if (data.description) form.setValue("description", data.description, AI_FILLED)
 
     const prepared = prepareExtractedTerms(data.terms)
     const notes: string[] = [
@@ -925,6 +939,7 @@ export function NewContractClient({
           <CapitalLineItemsEditor
             items={capitalItems}
             onChange={setCapitalItems}
+            effectiveDate={watchedEffective}
           />
         )}
 
@@ -942,6 +957,7 @@ export function NewContractClient({
                 terms={terms}
                 onChange={setTerms}
                 contractType={watchedContractType}
+                contractDates={{ effectiveDate: watchedEffective, expirationDate: watchedExpiration }}
                 availableItems={pricingItems.map((p) => ({
                   vendorItemNo: p.vendorItemNo,
                   description: p.description ?? null,

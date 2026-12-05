@@ -119,14 +119,27 @@ export function buildSeededCapitalLineItem(
   }
 }
 
+export function reseedUntouchedCapitalItem(
+  items: readonly CapitalLineItemDraft[],
+  seeded: CapitalLineItemDraft | null,
+  totalValue: number | null | undefined,
+): CapitalLineItemDraft | null {
+  if (!seeded || items.length !== 1 || items[0] !== seeded) return null
+  const next = Number.isFinite(totalValue) && (totalValue ?? 0) > 0 ? totalValue! : 0
+  if (next === seeded.contractTotal) return null
+  return { ...seeded, contractTotal: next }
+}
+
 interface CapitalLineItemsEditorProps {
   items: CapitalLineItemDraft[]
   onChange: (next: CapitalLineItemDraft[]) => void
+  effectiveDate?: string | null
 }
 
 export function CapitalLineItemsEditor({
   items: itemsProp,
   onChange,
+  effectiveDate,
 }: CapitalLineItemsEditorProps) {
   const items = itemsProp ?? []
   const scheduleProblem = capitalDraftsScheduleProblem(items)
@@ -407,9 +420,7 @@ export function CapitalLineItemsEditor({
                             interestRate={item.interestRatePercent / 100}
                             termMonths={item.termMonths}
                             paymentCadence={item.paymentCadence}
-                            effectiveStart={new Date()
-                              .toISOString()
-                              .slice(0, 10)}
+                            effectiveStart={effectiveDate ?? ""}
                             amortizationShape={
                               item.paymentType === "variable"
                                 ? "custom"

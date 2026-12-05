@@ -22,10 +22,8 @@ import {
 import { INVOICE_FLAG_LABEL, type InvoiceFlag } from "@/lib/invoices/validation"
 import {
   invoiceStatusLabel,
-  isApprovedStatus,
-  isAwaitingReview,
+  invoiceTabBuckets,
   isDisputeOpen,
-  isPaidStatus,
 } from "@/lib/invoices/status"
 import {
   InvoiceValidationHero,
@@ -114,14 +112,8 @@ export function InvoiceValidationClient({
     })
   }, [invoices, searchQuery, disputeFilter])
 
-  const awaitingInvoices = searchFiltered.filter((i) => isAwaitingReview(i.status))
-  const flaggedInvoices = searchFiltered.filter((i) => i.hasFindings)
-  const approvedInvoices = searchFiltered.filter(
-    (i) => isApprovedStatus(i.status) || isPaidStatus(i.status),
-  )
-  const disputedInvoices = searchFiltered.filter(
-    (i) => isDisputeOpen(i.disputeStatus) || i.status === "disputed",
-  )
+  const { awaitingInvoices, flaggedInvoices, approvedInvoices, disputedInvoices } =
+    invoiceTabBuckets(searchFiltered)
 
   const heroStats: InvoiceValidationHeroStats = summary ?? EMPTY_STATS
   const notValidated = summary?.notValidated ?? 0

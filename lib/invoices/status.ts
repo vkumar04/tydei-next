@@ -27,6 +27,9 @@ export function isApprovedStatus(status: string): boolean {
 
 export const VOID_STATUS = "void"
 
+export const VOID_INVOICE_LOCKED_MESSAGE =
+  "This invoice is void. A void invoice cannot be re-validated or disputed."
+
 export const DRAFT_STATUS = "draft"
 
 export function isVoidStatus(status: string): boolean {
@@ -83,4 +86,23 @@ export function isDisputedInvoice(inv: {
   disputeStatus?: string | null
 }): boolean {
   return inv.status === "disputed" || isDisputeOpen(inv.disputeStatus)
+}
+
+export function invoiceTabBuckets<
+  T extends { status: string; disputeStatus?: string | null; hasFindings: boolean },
+>(invoices: readonly T[]): {
+  awaitingInvoices: T[]
+  flaggedInvoices: T[]
+  approvedInvoices: T[]
+  disputedInvoices: T[]
+} {
+  const live = invoices.filter((i) => !isVoidStatus(i.status))
+  return {
+    awaitingInvoices: live.filter((i) => isAwaitingReview(i.status)),
+    flaggedInvoices: live.filter((i) => i.hasFindings),
+    approvedInvoices: live.filter((i) => isApprovedStatus(i.status) || isPaidStatus(i.status)),
+    disputedInvoices: live.filter(
+      (i) => isDisputeOpen(i.disputeStatus) || i.status === "disputed",
+    ),
+  }
 }

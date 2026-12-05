@@ -20,6 +20,10 @@ import {
 } from "./_form/_use-term-form-state"
 import { TermCard } from "./_form/_term-card"
 import { useRowKeys } from "@/hooks/use-row-keys"
+import {
+  withContractTermDates,
+  type NewTermContractDates,
+} from "@/lib/contracts/terms-page-save"
 
 interface ContractTermsEntryProps {
   terms: TermFormValues[]
@@ -27,6 +31,7 @@ interface ContractTermsEntryProps {
   availableCategories?: { id: string; name: string }[]
   availableItems?: VendorItem[]
   contractType?: string
+  contractDates?: NewTermContractDates
 }
 
 export function ContractTermsEntry({
@@ -35,6 +40,7 @@ export function ContractTermsEntry({
   availableCategories = [],
   availableItems = [],
   contractType,
+  contractDates,
 }: ContractTermsEntryProps) {
   const resolvedCategories = useResolvedCategories(availableCategories)
   useTieInTermDefaults(contractType, terms, onChange)
@@ -43,7 +49,7 @@ export function ContractTermsEntry({
 
   function addTerm() {
     termKeys.append()
-    onChange([...terms, createEmptyTerm()])
+    onChange([...terms, withContractTermDates(createEmptyTerm(), contractDates)])
   }
 
   function removeTerm(index: number) {

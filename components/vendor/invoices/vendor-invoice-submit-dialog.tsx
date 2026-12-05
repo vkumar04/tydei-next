@@ -37,6 +37,10 @@ import { getVendorFacilities } from "@/lib/actions/vendor-purchase-orders"
 import { newRowKey } from "@/hooks/use-row-keys"
 import { roundToCents } from "@/lib/money/round"
 import type { SubmitVendorInvoiceInput } from "@/lib/validators/vendor-invoices"
+import {
+  UNFINISHED_LINE_MESSAGE,
+  vendorInvoiceDraftState,
+} from "@/lib/invoices/vendor-invoice-draft"
 
 export interface VendorInvoiceSubmitDialogProps {
   vendorId: string
@@ -117,57 +121,69 @@ export function VendorInvoiceSubmitDialog({
     form.lines.reduce((sum, li) => sum + li.quantity * li.unitPrice, 0),
   )
   const hasLines = form.lines.length > 0
-  const amount = hasLines && form.amount === "" ? lineTotal : Number(form.amount)
+  const draftComplete = vendorInvoiceDraftState(draft).kind === "complete"
 
   function addLine() {
-    const quantity = Math.round(Number(draft.quantity))
-    const unitPrice = Number(draft.unitPrice)
-    if (!draft.itemNumber.trim() || !Number.isFinite(quantity) || quantity === 0) {
-      toast.error("A line needs an item number and a non-zero quantity.")
-      return
-    }
-    if (!Number.isFinite(unitPrice) || unitPrice < 0 || draft.unitPrice === "") {
-      toast.error("A line needs a unit price.")
+    const state = vendorInvoiceDraftState(draft)
+    if (state.kind !== "complete") {
+      toast.error(
+        state.kind === "incomplete"
+          ? state.message
+          : "A line needs an item number and a non-zero quantity.",
+      )
       return
     }
     setForm((f) => ({
       ...f,
-      lines: [
-        ...f.lines,
-        {
-          key: newRowKey("vline"),
-          itemNumber: draft.itemNumber.trim(),
-          description: draft.description.trim(),
-          quantity,
-          uom: draft.uom,
-          unitPrice,
-        },
-      ],
+      lines: [...f.lines, { key: newRowKey("vline"), ...state.line }],
     }))
     setDraft(EMPTY_DRAFT)
   }
 
   function handleSubmit() {
-    if (!form.invoiceNumber.trim() || !form.facilityId || !Number.isFinite(amount) || amount <= 0) {
+    const draftState = vendorInvoiceDraftState(draft)
+    if (draftState.kind === "incomplete") {
+      toast.error(`${UNFINISHED_LINE_MESSAGE} ${draftState.message}`)
+      return
+    }
+    const lines =
+      draftState.kind === "complete"
+        ? [...form.lines, { key: newRowKey("vline"), ...draftState.line }]
+        : form.lines
+    const submitAmount =
+      lines.length > 0 && form.amount === ""
+        ? roundToCents(lines.reduce((sum, li) => sum + li.quantity * li.unitPrice, 0))
+        : Number(form.amount)
+    if (
+      !form.invoiceNumber.trim() ||
+      !form.facilityId ||
+      !Number.isFinite(submitAmount) ||
+      submitAmount <= 0
+    ) {
       toast.error("Please fill in invoice number, facility, and a positive amount.")
       return
+    }
+    if (draftState.kind === "complete") {
+      setForm((f) => ({ ...f, lines }))
+      setDraft(EMPTY_DRAFT)
     }
     submit.mutate({
       invoiceNumber: form.invoiceNumber.trim(),
       facilityId: form.facilityId,
-      totalAmount: amount,
+      totalAmount: submitAmount,
       invoiceDate: form.invoiceDate || undefined,
       poNumber: form.poNumber.trim() || undefined,
       notes: form.notes || undefined,
-      lineItems: hasLines
-        ? form.lines.map((li) => ({
-            inventoryDescription: li.description || li.itemNumber,
-            vendorItemNo: li.itemNumber,
-            invoicePrice: li.unitPrice,
-            invoiceQuantity: li.quantity,
-            uom: li.uom,
-          }))
-        : undefined,
+      lineItems:
+        lines.length > 0
+          ? lines.map((li) => ({
+              inventoryDescription: li.description || li.itemNumber,
+              vendorItemNo: li.itemNumber,
+              invoicePrice: li.unitPrice,
+              invoiceQuantity: li.quantity,
+              uom: li.uom,
+            }))
+          : undefined,
     })
   }
 
@@ -394,7 +410,7 @@ export function VendorInvoiceSubmitDialog({
               submit.isPending ||
               !form.invoiceNumber ||
               !form.facilityId ||
-              (!form.amount && !hasLines)
+              (!form.amount && !hasLines && !draftComplete)
             }
           >
             <Send className="mr-2 h-4 w-4" />

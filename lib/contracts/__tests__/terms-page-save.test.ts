@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { seedTermDates, termsSaveProblem } from "@/lib/contracts/terms-page-save"
+import { seedTermDates, termsSaveProblem, withContractTermDates } from "@/lib/contracts/terms-page-save"
 import type { TermFormValues } from "@/lib/validators/contract-terms"
 
 function term(overrides: Partial<TermFormValues> = {}): TermFormValues {
@@ -76,5 +76,31 @@ describe("termsSaveProblem", () => {
     )
     expect(problem).toMatch(/^"Spend rebate": tier 1 spendMin: /)
     expect(problem?.endsWith(".")).toBe(false)
+  })
+})
+
+describe("withContractTermDates", () => {
+  it("prefills a new term's start and end from the contract dates", () => {
+    const seeded = withContractTermDates(term({ effectiveStart: "", effectiveEnd: "" }), {
+      effectiveDate: "2026-01-01",
+      expirationDate: "2028-12-31T00:00:00.000Z",
+    })
+    expect(seeded.effectiveStart).toBe("2026-01-01")
+    expect(seeded.effectiveEnd).toBe("2028-12-31")
+  })
+
+  it("leaves the end blank for an evergreen contract and keeps dates already set", () => {
+    const seeded = withContractTermDates(term({ effectiveStart: "2027-03-01", effectiveEnd: "" }), {
+      effectiveDate: "2026-01-01",
+      expirationDate: "9999-12-31T00:00:00.000Z",
+    })
+    expect(seeded.effectiveStart).toBe("2027-03-01")
+    expect(seeded.effectiveEnd).toBe("")
+  })
+
+  it("leaves both blank when the contract has no dates yet", () => {
+    const seeded = withContractTermDates(term({ effectiveStart: "", effectiveEnd: "" }), undefined)
+    expect(seeded.effectiveStart).toBe("")
+    expect(seeded.effectiveEnd).toBe("")
   })
 })

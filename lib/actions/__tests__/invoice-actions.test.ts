@@ -60,6 +60,7 @@ import {
   importInvoice,
   markInvoicePaid,
   resolveInvoiceLineItem,
+  revalidateInvoice,
   voidInvoice,
 } from "@/lib/actions/invoices"
 
@@ -495,5 +496,25 @@ describe("voidInvoice", () => {
     expect(where.OR).toEqual([{ duplicateOfId: "inv-1" }, { purchaseOrderId: "po-1" }])
     expect(h.persist.mock.calls.map((c) => c[0])).toEqual(["inv-2", "inv-3"])
     expect(h.recompute).toHaveBeenCalledWith("fac-1", ["ven-1"])
+  })
+})
+
+describe("revalidateInvoice", () => {
+  it("refuses a void invoice without re-running validation", async () => {
+    h.invoiceFindFirst.mockResolvedValue({ status: "void" })
+    expect(await revalidateInvoice("inv-1")).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/void/i),
+    })
+    expect(h.invoiceFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "inv-1", facilityId: "fac-1" } }),
+    )
+    expect(h.persist).not.toHaveBeenCalled()
+  })
+
+  it("re-validates an invoice that is not void", async () => {
+    h.invoiceFindFirst.mockResolvedValue({ status: "pending" })
+    expect(await revalidateInvoice("inv-1")).toMatchObject({ ok: true })
+    expect(h.persist).toHaveBeenCalledWith("inv-1", "fac-1")
   })
 })

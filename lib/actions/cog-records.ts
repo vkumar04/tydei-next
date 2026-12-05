@@ -136,15 +136,6 @@ export async function createCOGRecord(input: CreateCOGRecordInput) {
   }
 }
 
-export async function getVendorCOGSpend(vendorId: string): Promise<number> {
-  const { facility } = await requireFacility()
-  const result = await prisma.cOGRecord.aggregate({
-    where: { facilityId: facility.id, vendorId },
-    _sum: { extendedPrice: true },
-  })
-  return Number(result._sum.extendedPrice ?? 0)
-}
-
 async function distinctCogVendorIds(where: Prisma.COGRecordWhereInput): Promise<string[]> {
   const rows = await prisma.cOGRecord.findMany({
     where: { ...where, vendorId: { not: null } },

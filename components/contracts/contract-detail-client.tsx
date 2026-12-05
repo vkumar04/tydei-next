@@ -708,6 +708,7 @@ export function ContractDetailClient({
             hasCarveOutTerm={
               contract.terms?.some((t) => t.termType === "carve_out") ?? false
             }
+            hasTiers={contract.terms?.some((t) => t.tiers.length > 0) ?? false}
           />
           {(() => {
             const tierTerm = contract.terms?.find((t) =>
