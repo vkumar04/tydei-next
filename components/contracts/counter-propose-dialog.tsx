@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: opened only from the Counter-Propose button in ContractChangeProposalsCard, which sits inside ReadOnlyGuard
+
 import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"

@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: opened only from the PO list New button (ReadOnlyGuard) and the Edit Draft actions in POTable and PODetail, which render only when useCanMutate() is true
+
 import { clientErrorMessage } from "@/lib/action-result"
 import { useState, useMemo, useCallback, useRef, useEffect } from "react"
 import {

@@ -19,6 +19,7 @@ import { Loader2, ExternalLink, FileText, FileSpreadsheet } from "lucide-react"
 import { toast } from "sonner"
 import { getDownloadUrl } from "@/lib/actions/uploads"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
+import { ReadOnlyGuard } from "@/components/shared/auth/can"
 
 type PendingContractWithVendor = PendingContract & {
   vendor: Pick<Vendor, "id" | "name" | "logoUrl">
@@ -276,32 +277,34 @@ export function PendingReviewDialog({
             value="action"
             className="min-h-0 flex-1 space-y-4 overflow-y-auto"
           >
-            <Textarea
-              placeholder="Review notes (required for reject / revision)"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              rows={3}
-            />
-            <div className="flex flex-wrap gap-2">
-              <Button onClick={onApprove} disabled={isSubmitting}>
-                {isSubmitting && <Loader2 className="animate-spin" />}
-                Approve
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => onRequestRevision(notes)}
-                disabled={isSubmitting || !notes.trim()}
-              >
-                Request Revision
-              </Button>
-              <Button
-                variant="destructive"
-                onClick={() => onReject(notes)}
-                disabled={isSubmitting || !notes.trim()}
-              >
-                Reject
-              </Button>
-            </div>
+            <ReadOnlyGuard title="Read-only access can't review submissions">
+              <Textarea
+                placeholder="Review notes (required for reject / revision)"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                rows={3}
+              />
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={onApprove} disabled={isSubmitting}>
+                  {isSubmitting && <Loader2 className="animate-spin" />}
+                  Approve
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => onRequestRevision(notes)}
+                  disabled={isSubmitting || !notes.trim()}
+                >
+                  Request Revision
+                </Button>
+                <Button
+                  variant="destructive"
+                  onClick={() => onReject(notes)}
+                  disabled={isSubmitting || !notes.trim()}
+                >
+                  Reject
+                </Button>
+              </div>
+            </ReadOnlyGuard>
           </TabsContent>
         </Tabs>
       </DialogContent>

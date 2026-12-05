@@ -23,6 +23,7 @@ import {
   saveRenewalAlertSettings,
   type RenewalAlertSettings,
 } from "@/lib/actions/renewals/alert-settings"
+import { ReadOnlyGuard } from "@/components/shared/auth/can"
 
 type Channel = "email" | "in_app" | "slack"
 
@@ -304,16 +305,18 @@ export function RenewalAlertSettingsForm() {
       </section>
 
       <div className="flex justify-end">
-        <Button type="submit" disabled={!canSubmit}>
-          {saveMutation.isPending ? (
-            <>
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Saving…
-            </>
-          ) : (
-            "Save Settings"
-          )}
-        </Button>
+        <ReadOnlyGuard title="Read-only access can't change alert settings">
+          <Button type="submit" disabled={!canSubmit}>
+            {saveMutation.isPending ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Saving…
+              </>
+            ) : (
+              "Save Settings"
+            )}
+          </Button>
+        </ReadOnlyGuard>
       </div>
     </form>
   )

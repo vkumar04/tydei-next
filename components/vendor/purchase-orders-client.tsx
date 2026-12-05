@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: the create dialog opens only from the PO control bar New button, which sits inside ReadOnlyGuard
+
 import { clientErrorMessage } from "@/lib/action-result"
 import { useCallback, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"

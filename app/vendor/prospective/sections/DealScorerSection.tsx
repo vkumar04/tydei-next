@@ -45,6 +45,7 @@ import { DealInputsHeader } from "./deal-scorer/DealInputsHeader"
 import { ConstructsTable } from "./deal-scorer/ConstructsTable"
 import { AssumptionFields } from "./deal-scorer/AssumptionFields"
 import { ResultsView } from "./deal-scorer/DealScorerResults"
+import { ReadOnlyGuard } from "@/components/shared/auth/can"
 
 interface FacilityOption {
   id: string
@@ -579,10 +580,12 @@ export function DealScorerSection({ facilities, proposals, vendorId, onDealAnaly
           />
 
           <div className="flex justify-end">
-            <Button onClick={handleAnalyze} disabled={mutation.isPending}>
-              <Gauge className="mr-2 h-4 w-4" />
-              {mutation.isPending ? "Analyzing…" : "Analyze deal"}
-            </Button>
+            <ReadOnlyGuard title="Read-only access can't analyze deals">
+              <Button onClick={handleAnalyze} disabled={mutation.isPending}>
+                <Gauge className="mr-2 h-4 w-4" />
+                {mutation.isPending ? "Analyzing…" : "Analyze deal"}
+              </Button>
+            </ReadOnlyGuard>
           </div>
         </CardContent>
       </Card>

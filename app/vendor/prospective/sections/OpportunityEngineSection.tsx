@@ -49,6 +49,7 @@ import { cn } from "@/lib/utils"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
 import { queryKeys } from "@/lib/query-keys"
 import { updateProposalOpportunity } from "@/lib/actions/prospective"
+import { useCanMutate } from "@/components/shared/auth/access-context"
 import { useVendorProposalDetail } from "@/hooks/use-prospective"
 import {
   computeOpportunityEngine,
@@ -170,6 +171,7 @@ export const OpportunityEngineSection = forwardRef<
   const [dealCurrentRevenue, setDealCurrentRevenue] = useState<number | null>(null)
   const [dealCurrentSharePct, setDealCurrentSharePct] = useState<number | null>(null)
   const [dealCurrentAsp, setDealCurrentAsp] = useState<number | null>(null)
+  const canMutate = useCanMutate()
   const saveOpportunity = useToastMutation(updateProposalOpportunity, {
     invalidate: [queryKeys.prospective.all],
     success: "Opportunity saved to the proposal",
@@ -457,7 +459,7 @@ export const OpportunityEngineSection = forwardRef<
         audience,
       ),
     saveToProposal: () => {
-      if (!savedProposalId || saveOpportunity.isPending) return false
+      if (!savedProposalId || !canMutate || saveOpportunity.isPending) return false
       saveOpportunity.mutate({
         proposalId: savedProposalId,
         scenario: {

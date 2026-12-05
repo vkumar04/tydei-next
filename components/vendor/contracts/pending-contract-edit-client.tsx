@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: rendered only by the pending submission edit page, which redirects read-only users (redirectUnlessCanMutate)
+
 import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"

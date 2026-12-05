@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: Match Pricing, Re-run match, Clear All and the import/mapping openers are in CogControlBar and COGRecordsTable, both inside ReadOnlyGuard
+
 import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { useSearchParams } from "next/navigation"

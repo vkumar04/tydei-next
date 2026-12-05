@@ -19,6 +19,7 @@ import {
 import { CounterProposeDialog } from "@/components/contracts/counter-propose-dialog"
 import { queryKeys } from "@/lib/query-keys"
 import { proposalChangeRows, proposedTermRows } from "@/lib/contracts/proposal-display"
+import { ReadOnlyGuard } from "@/components/shared/auth/can"
 
 type ProposalRow = Awaited<
   ReturnType<typeof getPendingProposalsForContract>
@@ -155,50 +156,52 @@ export function ContractChangeProposalsCard({
               {changeRows.length === 0 && termRows.length === 0 ? (
                 <p className="text-xs text-muted-foreground">No field changes were included.</p>
               ) : null}
-              <Textarea
-                placeholder="Notes (required for reject / revision)"
-                value={currentNote}
-                onChange={(e) =>
-                  setNotes({ ...notes, [p.id]: e.target.value })
-                }
-                rows={2}
-              />
-              <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  onClick={() => approve.mutate(p.id)}
-                  disabled={approve.isPending}
-                >
-                  Approve
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    revise.mutate({ id: p.id, notes: currentNote })
+              <ReadOnlyGuard title="Read-only access can't review change proposals">
+                <Textarea
+                  placeholder="Notes (required for reject / revision)"
+                  value={currentNote}
+                  onChange={(e) =>
+                    setNotes({ ...notes, [p.id]: e.target.value })
                   }
-                  disabled={revise.isPending || currentNote.trim().length === 0}
-                >
-                  Request revision
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    reject.mutate({ id: p.id, notes: currentNote })
-                  }
-                  disabled={reject.isPending || currentNote.trim().length === 0}
-                >
-                  Reject
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setCounterProposalId(p.id)}
-                >
-                  Counter-Propose
-                </Button>
-              </div>
+                  rows={2}
+                />
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() => approve.mutate(p.id)}
+                    disabled={approve.isPending}
+                  >
+                    Approve
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      revise.mutate({ id: p.id, notes: currentNote })
+                    }
+                    disabled={revise.isPending || currentNote.trim().length === 0}
+                  >
+                    Request revision
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      reject.mutate({ id: p.id, notes: currentNote })
+                    }
+                    disabled={reject.isPending || currentNote.trim().length === 0}
+                  >
+                    Reject
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setCounterProposalId(p.id)}
+                  >
+                    Counter-Propose
+                  </Button>
+                </div>
+              </ReadOnlyGuard>
             </div>
           )
         })}

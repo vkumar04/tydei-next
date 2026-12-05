@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: rendered only by the contract edit page, which redirects read-only users (redirectUnlessCanMutate)
+
 import { clientErrorMessage } from "@/lib/action-result"
 import { useRouter } from "next/navigation"
 import { useEffect, useMemo, useRef, useState } from "react"

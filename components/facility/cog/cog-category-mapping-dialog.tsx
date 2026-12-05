@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: opened only from the CogControlBar Category Mapping button and the contract Pricing tab Map Categories button, both inside ReadOnlyGuard
+
 import { clientErrorMessage } from "@/lib/action-result"
 import { useMemo, useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"

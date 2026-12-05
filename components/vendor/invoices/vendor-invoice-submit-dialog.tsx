@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: opened only from the invoice control bar New invoice button, which sits inside ReadOnlyGuard
+
 import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"

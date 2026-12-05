@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: rendered only by the new contract page, which redirects read-only users (redirectUnlessCanMutate)
+
 import { clientErrorMessage } from "@/lib/action-result"
 import { useState, useCallback, useMemo, useRef } from "react"
 import { useWatch } from "react-hook-form"

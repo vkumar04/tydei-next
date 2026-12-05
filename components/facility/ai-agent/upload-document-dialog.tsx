@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: opened only from the documents tab Upload button, which renders only when useCanMutate() is true
+
 import { clientErrorMessage } from "@/lib/action-result"
 import { useState, type ChangeEvent, type FormEvent } from "react"
 import { Loader2, Upload, FileText } from "lucide-react"

@@ -46,6 +46,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { ReadOnlyGuard } from "@/components/shared/auth/can"
 
 interface ContractPricingTabProps {
   contractId: string
@@ -230,10 +231,12 @@ export function ContractPricingTab({
           </CardDescription>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={() => setCategoryMapOpen(true)}>
-            <Tags className="mr-2 h-4 w-4" />
-            Map Categories
-          </Button>
+          <ReadOnlyGuard title="Read-only access can't map categories">
+            <Button variant="outline" onClick={() => setCategoryMapOpen(true)}>
+              <Tags className="mr-2 h-4 w-4" />
+              Map Categories
+            </Button>
+          </ReadOnlyGuard>
           <Button
             variant="outline"
             onClick={() => {
@@ -244,39 +247,41 @@ export function ContractPricingTab({
             <Download className="mr-2 h-4 w-4" />
             Export CSV
           </Button>
-          <Select
-            value={importMode}
-            onValueChange={(v) => setImportMode(v === "merge" ? "merge" : "replace")}
-          >
-            <SelectTrigger className="w-[230px]" aria-label="Upload mode">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="replace">Upload replaces the list</SelectItem>
-              <SelectItem value="merge">Upload adds or updates items</SelectItem>
-            </SelectContent>
-          </Select>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".csv,.xlsx,.xls"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0]
-              if (file) void handleFile(file)
-            }}
-          />
-          <Button
-            onClick={() => fileInputRef.current?.click()}
-            disabled={uploading}
-          >
-            {uploading ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <Upload className="mr-2 h-4 w-4" />
-            )}
-            Upload Pricing File
-          </Button>
+          <ReadOnlyGuard title="Read-only access can't upload pricing">
+            <Select
+              value={importMode}
+              onValueChange={(v) => setImportMode(v === "merge" ? "merge" : "replace")}
+            >
+              <SelectTrigger className="w-[230px]" aria-label="Upload mode">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="replace">Upload replaces the list</SelectItem>
+                <SelectItem value="merge">Upload adds or updates items</SelectItem>
+              </SelectContent>
+            </Select>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".csv,.xlsx,.xls"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                if (file) void handleFile(file)
+              }}
+            />
+            <Button
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploading}
+            >
+              {uploading ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <Upload className="mr-2 h-4 w-4" />
+              )}
+              Upload Pricing File
+            </Button>
+          </ReadOnlyGuard>
         </div>
       </CardHeader>
       <CardContent>

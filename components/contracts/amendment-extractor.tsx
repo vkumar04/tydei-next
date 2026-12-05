@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: opened only from the contract detail Add Amendment button, which sits inside ReadOnlyGuard
+
 import { clientErrorMessage } from "@/lib/action-result"
 import { keyedBy } from "@/lib/utils/keyed-list"
 import { useState, useRef, useEffect, useCallback } from "react"

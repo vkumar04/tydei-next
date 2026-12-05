@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: rendered only in the organization settings tabs, shown only with settings.view (super tier)
+
 import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { Plus, Pencil, Trash2, Building2, Search } from "lucide-react"

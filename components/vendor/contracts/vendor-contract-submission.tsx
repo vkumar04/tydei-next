@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: rendered only by the vendor new contract page, which redirects read-only users (redirectUnlessCanMutate)
+
 import { clientErrorMessage } from "@/lib/action-result"
 import { listPriceSumHint, sumListPrices } from "@/lib/contracts/list-price-sum"
 import { newRowKey } from "@/hooks/use-row-keys"

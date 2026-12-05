@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: opened only from the invoice control bar Upload invoice button, which sits inside ReadOnlyGuard
+
 import { clientErrorMessage } from "@/lib/action-result"
 import { keyedBy, keyedStrings } from "@/lib/utils/keyed-list"
 import { newRowKey } from "@/hooks/use-row-keys"

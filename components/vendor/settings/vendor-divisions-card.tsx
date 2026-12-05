@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: rendered only on the vendor settings page, which redirects without settings.view (super tier)
+
 import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"

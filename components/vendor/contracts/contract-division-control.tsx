@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: the division select renders only with settings.manage (super tier); everyone else sees a badge
+
 import { clientErrorMessage } from "@/lib/action-result"
 import { useRouter } from "next/navigation"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"

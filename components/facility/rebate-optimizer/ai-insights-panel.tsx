@@ -22,6 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { RebateInsightCard } from "./rebate-insight-card"
 import type { RebateInsight } from "@/lib/ai/rebate-optimizer-schemas"
 import { AI_COMMENTARY_LABEL } from "@/lib/ai/commentary-figures"
+import { MutateOnly } from "@/components/shared/auth/can"
 
 export interface RebateInsightFlag {
   id: string
@@ -229,15 +230,17 @@ export function AiInsightsPanel({
                           {flag.summary}
                         </p>
                       </div>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-6 w-6 shrink-0"
-                        onClick={() => onClearFlag(flag.id)}
-                        disabled={clearPending}
-                      >
-                        <X className="h-3 w-3" />
-                      </Button>
+                      <MutateOnly>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-6 w-6 shrink-0"
+                          onClick={() => onClearFlag(flag.id)}
+                          disabled={clearPending}
+                        >
+                          <X className="h-3 w-3" />
+                        </Button>
+                      </MutateOnly>
                     </li>
                   ))}
                 </ul>
