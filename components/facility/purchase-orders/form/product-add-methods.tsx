@@ -153,7 +153,7 @@ export function ProductAddMethods({
               Type to search contract pricing, the catalog and purchase history (min 2
               characters). Contract items are listed first at the contract price.
             </p>
-            <div className="flex gap-2">
+            <div className="flex items-start gap-2">
               <div className="flex-1 relative">
                 <Input
                   ref={searchInputRef}
@@ -166,12 +166,18 @@ export function ProductAddMethods({
                   onFocus={() =>
                     (searchResults ?? []).length > 0 && onShowResultsChange(true)
                   }
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape" && showResults) {
+                      e.stopPropagation()
+                      onShowResultsChange(false)
+                    }
+                  }}
                   aria-label="Search products"
                   placeholder="Type product code, SKU, or description..."
                   className={selectedResult ? "border-primary" : ""}
                 />
                 {isSearching && (
-                  <div className="absolute right-3 top-1/2 -translate-y-1/2">
+                  <div className="absolute right-3 top-3">
                     <div className="h-4 w-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
                   </div>
                 )}
@@ -179,7 +185,7 @@ export function ProductAddMethods({
                 {showResults && (searchResults ?? []).length > 0 && (
                   <div
                     ref={searchResultsRef}
-                    className="absolute z-50 top-full left-0 right-0 mt-1 max-h-64 overflow-auto bg-background border rounded-lg shadow-lg"
+                    className="mt-1 max-h-64 overflow-auto bg-background border rounded-lg shadow-sm"
                   >
                     {keyedBy(searchResults ?? [], (r) => r.id).map(({ key, item: result }) => (
                       <button
@@ -233,7 +239,7 @@ export function ProductAddMethods({
                   (searchResults ?? []).length === 0 &&
                   searchQuery.length >= 2 &&
                   !isSearching && (
-                    <div className="absolute z-50 top-full left-0 right-0 mt-1 p-3 bg-background border rounded-lg shadow-lg text-center text-sm text-muted-foreground">
+                    <div className="mt-1 p-3 bg-background border rounded-lg shadow-sm text-center text-sm text-muted-foreground">
                       No products found for &quot;{searchQuery}&quot;
                     </div>
                   )}

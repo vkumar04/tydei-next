@@ -1,17 +1,15 @@
 "use client"
 
-import { useId, useState, useEffect, useMemo } from "react"
+import { useId, useEffect, useMemo } from "react"
 import { useWatch, type UseFormReturn } from "react-hook-form"
 import type { CreateContractInput } from "@/lib/validators/contracts"
-import { getVendorCOGSpend } from "@/lib/actions/cog-records"
-import { getContracts } from "@/lib/actions/contracts/list"
 import { computeContractMetrics } from "@/lib/actions/contracts/derived-metrics"
 import { getFacilities } from "@/lib/actions/facilities"
 import { getVendors } from "@/lib/actions/vendors"
 import { FacilityMultiSelect } from "@/components/contracts/facility-multi-select"
 import { useQuery } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
-import { Check, ChevronDown, Link2, X } from "lucide-react"
+import { X } from "lucide-react"
 import { GroupedVendorPicker } from "@/components/contracts/grouped-vendor-picker"
 import { Field } from "@/components/shared/forms/field"
 import { Input } from "@/components/ui/input"
@@ -23,20 +21,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command"
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover"
-import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import {
   Card,
@@ -71,33 +55,6 @@ interface MsbcUiRow {
   commitmentPct: number
 }
 
-export const CONTRACT_LINK_PAGE_SIZE = 25
-
-export function contractLinkQueryArgs(search: string): {
-  search?: string
-  pageSize: number
-} {
-  const trimmed = search.trim()
-  return {
-    ...(trimmed ? { search: trimmed } : {}),
-    pageSize: CONTRACT_LINK_PAGE_SIZE,
-  }
-}
-
-export function contractLinkCapNotice(
-  loaded: number,
-  total: number,
-  search: string,
-): string | null {
-  if (total <= loaded) return null
-  const scope = search.trim() ? "matching contracts" : "contracts"
-  return (
-    `Showing ${loaded} of ${total} ${scope}, most recently updated first. ` +
-    `Type above to reach the other ${total - loaded} — search runs across ` +
-    `every contract, not just this list.`
-  )
-}
-
 export interface ContractMetricsScope {
   cogRowsOnContract: number
   cogRowsTotal: number
@@ -125,15 +82,6 @@ export function describeMarketShareScope(
     `vendors in those categories at this facility, ` +
     `${formatDateRange(m.windowStart, m.windowEnd)}`
   )
-}
-
-function useDebouncedValue<T>(value: T, delayMs: number): T {
-  const [debounced, setDebounced] = useState(value)
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delayMs)
-    return () => clearTimeout(timer)
-  }, [value, delayMs])
-  return debounced
 }
 
 interface ContractFormProps {
@@ -212,15 +160,6 @@ export function ContractFormBasicInfo({
   const removeMsbcRow = (uid: string) => {
     setMsbcRows(msbcRows.filter((row) => row._uid !== uid))
   }
-  const [cogAutoFilledFor, setCogAutoFilledFor] = useState<string | null>(null)
-  const cogAutoFilled = !!vendorId && cogAutoFilledFor === vendorId
-  const [linkedContract, setLinkedContract] = useState<{
-    id: string
-    name: string
-  } | null>(null)
-  const [linkPickerOpen, setLinkPickerOpen] = useState(false)
-  const [linkSearch, setLinkSearch] = useState("")
-  const linkSearchTerm = useDebouncedValue(linkSearch, 250)
   const additionalVendorIds =
     useWatch({ control, name: "additionalVendorIds" }) ?? []
   const setAdditionalVendorIds = (next: string[]) =>
@@ -241,38 +180,6 @@ export function ContractFormBasicInfo({
     () => (liveVendorsData ?? vendors) as VendorOption[],
     [liveVendorsData, vendors],
   )
-
-  const { data: contractsData, isFetching: linkOptionsFetching } = useQuery({
-    queryKey: [...queryKeys.contracts.linkOptions(), linkSearchTerm],
-    queryFn: () => getContracts(contractLinkQueryArgs(linkSearchTerm)),
-    enabled: contractType === "capital",
-    placeholderData: (prev) => prev,
-  })
-  const linkOptions = contractsData?.contracts ?? []
-  const linkTotal = contractsData?.total ?? 0
-  const linkCapNotice = contractLinkCapNotice(
-    linkOptions.length,
-    linkTotal,
-    linkSearchTerm,
-  )
-
-  useEffect(() => {
-    if (!vendorId) return
-    let cancelled = false
-    getVendorCOGSpend(vendorId)
-      .then((spend) => {
-        if (cancelled) return
-        const current = form.getValues("totalValue")
-        if ((!current || current === 0) && spend > 0) {
-          setValue("totalValue", spend)
-          setCogAutoFilledFor(vendorId)
-        }
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [vendorId, form, setValue])
 
   const effectiveDateStr = useWatch({ control, name: "effectiveDate" })
   const expirationDateStr = useWatch({ control, name: "expirationDate" })
@@ -430,107 +337,6 @@ export function ContractFormBasicInfo({
         </CardContent>
       </Card>
 
-      {contractType === "capital" && (
-        <Card className="border-primary/20 bg-primary/5">
-          <CardHeader>
-            <CardTitle className="text-sm flex items-center gap-2">
-              <Link2 className="h-4 w-4" />
-              Linked Contract
-            </CardTitle>
-            <CardDescription>
-              Link this capital equipment contract to an existing contract.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <Field label="Related Contract">
-              <div className="flex gap-2">
-                <div className="flex-1">
-                  <Popover
-                    open={linkPickerOpen}
-                    onOpenChange={setLinkPickerOpen}
-                  >
-                    <PopoverTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/role-has-required-aria-props -- shadcn combobox pattern: Radix Popover trigger keeps role="combobox"; Radix wires aria-controls to the popover content at runtime.
-                        role="combobox"
-                        aria-expanded={linkPickerOpen}
-                        className="w-full justify-between font-normal"
-                      >
-                        <span className="truncate text-left">
-                          {linkedContract?.name ??
-                            "Select a contract to link..."}
-                        </span>
-                        <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent
-                      className="w-[var(--radix-popover-trigger-width)] p-0"
-                      align="start"
-                      sideOffset={4}
-                    >
-                      <Command shouldFilter={false}>
-                        <CommandInput
-                          placeholder="Search every contract..."
-                          value={linkSearch}
-                          onValueChange={setLinkSearch}
-                        />
-                        <CommandList className="!max-h-[50vh]">
-                          <CommandEmpty>
-                            {linkOptionsFetching
-                              ? "Searching..."
-                              : "No contract matches."}
-                          </CommandEmpty>
-                          <CommandGroup>
-                            {linkOptions.map((c) => (
-                              <CommandItem
-                                key={c.id}
-                                value={c.id}
-                                onSelect={() => {
-                                  setLinkedContract({ id: c.id, name: c.name })
-                                  setLinkPickerOpen(false)
-                                }}
-                              >
-                                <span className="truncate">{c.name}</span>
-                                <span className="ml-auto shrink-0 pl-2 text-xs text-muted-foreground">
-                                  {c.vendor?.name}
-                                </span>
-                                {linkedContract?.id === c.id && (
-                                  <Check className="ml-2 h-4 w-4 shrink-0" />
-                                )}
-                              </CommandItem>
-                            ))}
-                          </CommandGroup>
-                        </CommandList>
-                      </Command>
-                      {linkCapNotice && (
-                        <p className="border-t px-3 py-2 text-xs text-muted-foreground">
-                          {linkCapNotice}
-                        </p>
-                      )}
-                    </PopoverContent>
-                  </Popover>
-                </div>
-                {linkedContract && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    onClick={() => setLinkedContract(null)}
-                    aria-label="Unlink contract"
-                    title="Unlink contract"
-                  >
-                    <X className="h-4 w-4" />
-                  </Button>
-                )}
-              </div>
-            </Field>
-
-          </CardContent>
-        </Card>
-      )}
-
       <Card>
         <CardHeader>
           <CardTitle>Financial Details</CardTitle>
@@ -554,11 +360,6 @@ export function ContractFormBasicInfo({
                   placeholder="0"
                 />
               </div>
-              {cogAutoFilled && (
-                <p className="text-xs text-muted-foreground mt-1">
-                  Based on COG spend data
-                </p>
-              )}
               {listPriceHint && (
                 <p
                   className="text-xs text-muted-foreground mt-1"

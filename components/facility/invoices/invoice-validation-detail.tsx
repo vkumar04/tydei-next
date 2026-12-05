@@ -29,6 +29,7 @@ import {
   isDisputeOpen,
   isPaidStatus,
   isVoidStatus,
+  NO_LINE_ITEMS_APPROVE_MESSAGE,
 } from "@/lib/invoices/status"
 import { InvoiceReasonDialog, type InvoiceReasonRequest } from "./invoice-reason-dialog"
 import { DisputeDialog } from "./dispute-dialog"
@@ -158,11 +159,14 @@ export function InvoiceValidationDetail({
   const totals = validation.totals
   const disputeOpen = isDisputeOpen(invoice.disputeStatus)
   const awaiting = isAwaitingReview(invoice.status)
+  const isVoid = isVoidStatus(invoice.status)
   const approveBlocker = invoice.validatedAt === null
     ? "Re-validate the invoice before approving"
     : disputeOpen
       ? "Resolve the open dispute before approving"
-      : null
+      : validation.lineItems.length === 0
+        ? NO_LINE_ITEMS_APPROVE_MESSAGE
+        : null
   const openFindings = invoice.openFindings
   const decide = (action: "approve" | "pay") => {
     if (openFindings.length > 0) {
@@ -193,19 +197,21 @@ export function InvoiceValidationDetail({
         </span>
         {canMutate && (
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={revalidate.isPending}
-              onClick={() => revalidate.mutate(invoice.id, refresh)}
-            >
-              <RefreshCw
-                className={
-                  revalidate.isPending ? "mr-2 h-4 w-4 animate-spin" : "mr-2 h-4 w-4"
-                }
-              />
-              Re-validate
-            </Button>
+            {!isVoid && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={revalidate.isPending}
+                onClick={() => revalidate.mutate(invoice.id, refresh)}
+              >
+                <RefreshCw
+                  className={
+                    revalidate.isPending ? "mr-2 h-4 w-4 animate-spin" : "mr-2 h-4 w-4"
+                  }
+                />
+                Re-validate
+              </Button>
+            )}
             {awaiting && (
               <Button
                 variant="outline"
@@ -230,7 +236,7 @@ export function InvoiceValidationDetail({
                 Mark paid
               </Button>
             )}
-            {!isVoidStatus(invoice.status) && !isPaidStatus(invoice.status) && (
+            {!isVoid && !isPaidStatus(invoice.status) && (
               <Button
                 variant="outline"
                 size="sm"
@@ -248,14 +254,16 @@ export function InvoiceValidationDetail({
                 Void
               </Button>
             )}
-            <Button
-              variant={disputeOpen ? "outline" : "destructive"}
-              size="sm"
-              onClick={() => setInvoiceDisputeOpen(true)}
-            >
-              <Flag className="mr-2 h-4 w-4" />
-              {disputeOpen ? "Resolve Dispute" : "Flag as Disputed"}
-            </Button>
+            {!isVoid && (
+              <Button
+                variant={disputeOpen ? "outline" : "destructive"}
+                size="sm"
+                onClick={() => setInvoiceDisputeOpen(true)}
+              >
+                <Flag className="mr-2 h-4 w-4" />
+                {disputeOpen ? "Resolve Dispute" : "Flag as Disputed"}
+              </Button>
+            )}
           </div>
         )}
       </div>
@@ -264,7 +272,7 @@ export function InvoiceValidationDetail({
         <p className="text-sm text-muted-foreground">{approveBlocker}.</p>
       )}
 
-      {invoice.validatedAt === null && (
+      {invoice.validatedAt === null && !isVoid && (
         <Card className="border-amber-200 bg-amber-50/50 dark:border-amber-900 dark:bg-amber-950/30">
           <CardContent className="p-4 text-sm">
             These results have not been saved yet, so the invoice list shows
@@ -273,7 +281,7 @@ export function InvoiceValidationDetail({
         </Card>
       )}
 
-      {validation.savedResultStale && (
+      {validation.savedResultStale && !isVoid && (
         <Card className="border-amber-200 bg-amber-50/50 dark:border-amber-900 dark:bg-amber-950/30">
           <CardContent className="p-4 text-sm">
             Contract pricing, the purchase order or an earlier invoice changed
@@ -556,7 +564,7 @@ export function InvoiceValidationDetail({
                       )}
                     </TableCell>
                     <TableCell>
-                      {!canMutate ? null : li.isFlagged ? (
+                      {!canMutate || isVoid ? null : li.isFlagged ? (
                         <Button
                           size="sm"
                           variant="outline"

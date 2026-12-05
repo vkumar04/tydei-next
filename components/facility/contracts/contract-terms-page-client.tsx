@@ -242,6 +242,7 @@ export function ContractTermsPageClient({ contractId }: ContractTermsPageClientP
           availableCategories={availableCategories}
           contractType={contract?.contractType}
           availableItems={availableItems}
+          contractDates={contract ?? undefined}
         />
       ) : (
         <ContractTermsDisplay

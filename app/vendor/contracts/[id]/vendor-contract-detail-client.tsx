@@ -111,6 +111,8 @@ export function VendorContractDetailClient({
         <ContractAccrualTimeline
           contractId={contract.id}
           fetcher={getVendorAccrualTimeline}
+          hasTiers={contract.terms?.some((t) => t.tiers.length > 0) ?? false}
+          scope="vendor"
         />
       ),
     },

@@ -24,6 +24,7 @@ import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 import { contractAnchorFacilityId } from "@/lib/contracts/contract-facility-scope"
 import { tieInSiblingContractWhere } from "@/lib/contracts/tie-in-capital-link"
 import type { ReportContractType } from "@/lib/reports/report-contract-scope"
+import { amortizationCardFigures } from "@/lib/contracts/capital-schedule-types"
 
 async function getVendorContractCapitalBalance(
   contractId: string,
@@ -112,12 +113,39 @@ async function getVendorContractCapitalBalance(
       ...ownRebates,
     )
   }
+  const linkedCapitalContract =
+    isTieIn && contract.tieInCapitalContractId && contract.facilityId
+      ? await prisma.contract.findFirst({
+          where: {
+            AND: [
+              { vendorId: contract.vendorId, facilityId: contract.facilityId },
+              primaryContractOwnershipWhereVendor(
+                contract.tieInCapitalContractId,
+                vendorId,
+                divisionIds,
+              ),
+            ],
+          },
+          select: { id: true, name: true },
+        })
+      : null
   const rebateAppliedToCapital = await loadCollectedCapitalPaydown(prisma, allRebates, ledgerScope)
   const paidToDate = rebateAppliedToCapital + paymentsAppliedToCapital
+  const remainingBalance = Math.max(0, financedPrincipal - paidToDate)
+  const figures = amortizationCardFigures({
+    capitalCost,
+    financedPrincipal,
+    remainingBalance,
+    paidToDate,
+    rebateAppliedToCapital,
+    paymentsAppliedToCapital,
+    projectedEndOfTermBalance: null,
+    linkedCapitalContract,
+  })
   return {
     capitalCost,
-    paidToDate,
-    remainingBalance: Math.max(0, financedPrincipal - paidToDate),
+    paidToDate: figures.paidToDate,
+    remainingBalance: figures.remainingBalance,
   }
 }
 

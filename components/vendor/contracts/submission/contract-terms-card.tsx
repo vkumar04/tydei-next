@@ -9,15 +9,18 @@ import {
 } from "@/components/ui/card"
 import { ContractTermsEntry } from "@/components/contracts/contract-terms-entry"
 import type { TermFormValues } from "@/lib/validators/contract-terms"
+import type { NewTermContractDates } from "@/lib/contracts/terms-page-save"
 
 export interface ContractTermsCardProps {
   contractTerms: TermFormValues[]
   onContractTermsChange: (terms: TermFormValues[]) => void
+  contractDates?: NewTermContractDates
 }
 
 export function ContractTermsCard({
   contractTerms,
   onContractTermsChange,
+  contractDates,
 }: ContractTermsCardProps) {
   return (
     <Card>
@@ -32,6 +35,7 @@ export function ContractTermsCard({
         <ContractTermsEntry
           terms={contractTerms}
           onChange={onContractTermsChange}
+          contractDates={contractDates}
         />
       </CardContent>
     </Card>

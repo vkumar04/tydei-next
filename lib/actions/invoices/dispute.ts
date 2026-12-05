@@ -8,6 +8,7 @@ import { logAudit } from "@/lib/audit"
 import { toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
 import { InvoiceActionError, type InvoiceDisputeResult } from "@/lib/invoices/action-types"
 import { syncPricingErrorAlertsSafely } from "@/lib/alerts/invoice-pricing-alerts"
+import { isVoidStatus, VOID_INVOICE_LOCKED_MESSAGE } from "@/lib/invoices/status"
 
 export async function flagInvoiceAsDisputed(input: {
   invoiceId: string
@@ -29,10 +30,13 @@ export async function flagInvoiceAsDisputed(input: {
 
     const existing = await prisma.invoice.findUnique({
       where: { id: input.invoiceId, facilityId: facility.id },
-      select: { id: true, invoiceNumber: true, disputeStatus: true },
+      select: { id: true, invoiceNumber: true, disputeStatus: true, status: true },
     })
     if (!existing) {
       throw new InvoiceActionError("Invoice not found")
+    }
+    if (isVoidStatus(existing.status)) {
+      throw new InvoiceActionError(VOID_INVOICE_LOCKED_MESSAGE)
     }
     if (existing.disputeStatus === "disputed") {
       throw new InvoiceActionError(
@@ -94,10 +98,14 @@ export async function resolveInvoiceDispute(input: {
         id: true,
         invoiceNumber: true,
         disputeStatus: true,
+        status: true,
       },
     })
     if (!existing) {
       throw new InvoiceActionError("Invoice not found")
+    }
+    if (isVoidStatus(existing.status)) {
+      throw new InvoiceActionError(VOID_INVOICE_LOCKED_MESSAGE)
     }
     if (existing.disputeStatus !== "disputed") {
       throw new InvoiceActionError("Only disputed invoices can be resolved")

@@ -79,6 +79,7 @@ export function vendorInvoicePricingVisible(
   visibility: Pick<VendorInvoiceVisibility, "primaryContractIds">,
 ): boolean {
   if (inv.validatedAt === null) return false
+  if (inv.lineItems.length === 0) return false
   return inv.lineItems.every(
     (li) => li.pricingContractId !== null && visibility.primaryContractIds.has(li.pricingContractId),
   )

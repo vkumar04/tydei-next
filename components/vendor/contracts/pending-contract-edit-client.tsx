@@ -809,6 +809,7 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
         <ContractTermsCard
           contractTerms={contractTerms}
           onContractTermsChange={setContractTerms}
+          contractDates={{ effectiveDate, expirationDate }}
         />
       ) : (
         <div className="pointer-events-none opacity-60">

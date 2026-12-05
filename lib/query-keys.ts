@@ -51,7 +51,6 @@ export const queryKeys = {
       ["contracts", "perf-history", contractId] as const,
     proposals: (contractId: string) =>
       ["contracts", "proposals", contractId] as const,
-    linkOptions: () => ["contracts", "link-options"] as const,
     tieInCandidates: () => ["contracts", "tie-in-candidates"] as const,
     derivedMetrics: (
       vendorId: string | undefined,
