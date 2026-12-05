@@ -525,7 +525,10 @@ describe("createVendorPurchaseOrder", () => {
   it("refuses a facility the vendor has no relationship with", async () => {
     m.contractCount.mockResolvedValue(0)
     m.poCount.mockResolvedValue(0)
-    await expect(createVendorPurchaseOrder(vendorInput)).rejects.toThrow(/No relationship/)
+    await expect(createVendorPurchaseOrder(vendorInput)).resolves.toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/No relationship/),
+    })
     expect(m.poCreate).not.toHaveBeenCalled()
     expect(m.logAudit).not.toHaveBeenCalled()
   })
@@ -533,7 +536,7 @@ describe("createVendorPurchaseOrder", () => {
   it("rejects an unknown PO type", async () => {
     await expect(
       createVendorPurchaseOrder({ ...vendorInput, poType: "rush" as never }),
-    ).rejects.toThrow()
+    ).resolves.toMatchObject({ ok: false })
     expect(m.poCreate).not.toHaveBeenCalled()
   })
 })
