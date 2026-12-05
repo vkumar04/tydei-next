@@ -102,7 +102,7 @@ export function ThresholdOpportunitiesCard({ facilityId }: { facilityId: string 
                 {row.nextTierThreshold != null && !thresholdIsPercent && (
                   <span className="text-amber-700 dark:text-amber-400">
                     Next tier threshold is {formatCurrency(row.nextTierThreshold)}:{" "}
-                    {NON_PERCENT_THRESHOLD_NOTE}
+                    {NON_PERCENT_THRESHOLD_NOTE}.
                   </span>
                 )}
                 {row.nextTierThreshold != null && thresholdIsPercent && (
@@ -123,7 +123,7 @@ export function ThresholdOpportunitiesCard({ facilityId }: { facilityId: string 
                   </span>{" "}
                   this period so far
                 </span>
-                {row.nextTierNumber != null && row.projection.judgeable ? (
+                {!thresholdIsPercent ? null : row.nextTierNumber != null && row.projection.judgeable ? (
                   row.projectedAnnualUplift != null && row.projectedAnnualUplift > 0 && (
                     <span className="text-emerald-600">
                       Unlocks:{" "}

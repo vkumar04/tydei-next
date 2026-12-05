@@ -27,14 +27,14 @@ describe("Reports open on the last 3 months (r5-reports-default-range)", () => {
     expect(reportMonthsRange(6, now)).toEqual({ from: "2026-06-05", to: "2026-12-05" })
   })
 
-  it("rolls over a short month the way the vendor range and pre-Dec-1 did", () => {
+  it("rolls over a short month the way pre-Dec-1 setMonth did", () => {
     expect(reportMonthsRange(3, new Date(2026, 4, 31, 12, 0))).toEqual({
       from: "2026-03-03",
       to: "2026-05-31",
     })
   })
 
-  it("matches the vendor portal's default window", () => {
+  it("uses the same rolling rule as the vendor portal (facility in local time, vendor in UTC)", () => {
     const facility = src("lib/reports/date-presets.ts")
     expect(facility).toContain("from.setMonth(from.getMonth() - span)")
     const vendor = src("components/vendor/reports/vendor-reports-queries.ts")

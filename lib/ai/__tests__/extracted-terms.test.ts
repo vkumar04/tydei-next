@@ -443,6 +443,43 @@ function extraction(terms: unknown[], extra: Partial<ExtractedContractData> = {}
   } as ExtractedContractData
 }
 
+describe("sub-1% rebate review warning", () => {
+  it("flags a 0.5 percent tier even when the AI names the type loosely", () => {
+    const data = extraction([
+      {
+        termName: "Annual Spend Rebate",
+        termType: "spend_rebate",
+        appliesTo: "all_products",
+        tiers: [
+          { tierNumber: 1, spendMin: 0, rebateType: "percentage", rebateValue: 0.5 },
+          { tierNumber: 2, spendMin: 250000, rebateType: "percent_of_spend", rebateValue: 1 },
+        ],
+      },
+    ])
+    const lines = findContractWarnings(data).filter((w) => w.message.includes("under 1%"))
+    expect(lines).toHaveLength(1)
+    expect(lines[0]!.message).toContain('"Annual Spend Rebate" tier 1')
+  })
+
+  it("does not flag a fixed-dollar tier or a flat-period term's tier", () => {
+    const data = extraction([
+      {
+        termName: "Spend Bonus",
+        termType: "spend_rebate",
+        appliesTo: "all_products",
+        tiers: [{ tierNumber: 1, spendMin: 0, rebateType: "fixed_rebate", rebateValue: 0.5 }],
+      },
+      {
+        termName: "Share Bonus",
+        termType: "market_share",
+        appliesTo: "all_products",
+        tiers: [{ tierNumber: 1, spendMin: 60, rebateType: "percent_of_spend", rebateValue: 0.5 }],
+      },
+    ])
+    expect(findContractWarnings(data).filter((w) => w.message.includes("under 1%"))).toEqual([])
+  })
+})
+
 describe("review warnings", () => {
   const arthrex = extraction(
     [

@@ -230,5 +230,6 @@ describe("threshold display guard", () => {
     )
     expect(card).toContain("isPercentThreshold(row.nextTierThreshold)")
     expect(card).toMatch(/nextTierThreshold != null && thresholdIsPercent &&/)
+    expect(card).toContain("{!thresholdIsPercent ? null : row.nextTierNumber != null && row.projection.judgeable")
   })
 })

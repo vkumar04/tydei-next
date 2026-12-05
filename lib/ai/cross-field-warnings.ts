@@ -7,6 +7,7 @@ import {
   prepareExtractedTerms,
 } from "@/lib/ai/extracted-terms"
 import {
+  aiTierRebateTypeForTerm,
   normalizeAIRebateValueChecked,
   subOnePercentRebateMessage,
   rejectedRebateValueMessage,
@@ -147,7 +148,7 @@ export function findContractWarnings(
   }
   for (const term of prepared.rebateTerms) {
     for (const tier of term.tiers ?? []) {
-      const rebateType = tier.rebateType ?? "percent_of_spend"
+      const rebateType = aiTierRebateTypeForTerm(term.mappedTermType, tier.rebateType)
       const checked = normalizeAIRebateValueChecked(rebateType, tier.rebateValue)
       if (checked.rejected !== null) {
         warnings.push({
