@@ -98,9 +98,9 @@ test.describe("admin portal: rate import, global mappings, health systems, divis
       await page.goto("/admin/health-systems")
       await page.getByRole("button", { name: "Delete Lighthouse Health" }).click()
       const refuse = page.getByRole("dialog", { name: "Delete Health System" })
-      await refuse.getByLabel('Type "Lighthouse Health" to confirm').fill("Lighthouse Health")
-      await refuse.getByRole("button", { name: "Delete" }).click()
-      await expect(page.getByText(/3 facilities still belong to it/)).toBeVisible(SLOW)
+      await expect(refuse.getByText(/3 facilities still belong to it/)).toBeVisible(SLOW)
+      await expect(refuse.getByLabel('Type "Lighthouse Health" to confirm')).toBeDisabled()
+      await expect(refuse.getByRole("button", { name: "Delete" })).toBeDisabled()
       expect(await scalar<string>(`select count(*)::text from health_system where name = 'Lighthouse Health'`)).toBe("1")
       await refuse.getByRole("button", { name: "Cancel" }).click()
 
