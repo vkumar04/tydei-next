@@ -145,26 +145,29 @@ export function ContractTermsPageClient({ contractId }: ContractTermsPageClientP
     setEditTerms(termsToSave)
     setSaving(true)
     const saved = [...termsToSave]
+    let wrote = false
     try {
-      const existingIds = new Set((terms ?? []).map((t) => t.id))
       const editIds = new Set(termsToSave.filter((t) => t.id).map((t) => t.id!))
 
       for (const term of terms ?? []) {
         if (!editIds.has(term.id)) {
           await deleteContractTerm(term.id)
+          wrote = true
         }
       }
 
       for (const [index, term] of termsToSave.entries()) {
-        if (term.id && existingIds.has(term.id)) {
+        if (term.id) {
           const { id, tiers, ...rest } = term
-          await updateContractTerm(id!, rest)
-          await upsertContractTiers(id!, tiers)
+          await updateContractTerm(id, rest)
+          wrote = true
+          await upsertContractTiers(id, tiers)
         } else {
           const { id: _id, ...rest } = term
           const created = await createContractTerm({ ...rest, contractId })
           saved[index] = { ...term, id: created.id }
         }
+        wrote = true
       }
 
       await invalidateContractLedgerQueries(queryClient, contractId)
@@ -178,8 +181,11 @@ export function ContractTermsPageClient({ contractId }: ContractTermsPageClientP
         queryKey: queryKeys.contractTerms.list(contractId),
       })
       setEditTerms(saved)
+      const reason = clientErrorMessage(error, "Failed to save terms").replace(/\.+$/, "")
       toast.error(
-        `${clientErrorMessage(error, "Failed to save terms").replace(/\.+$/, "")}. Terms before the failure were saved; fix the problem and save again.`,
+        wrote
+          ? `${reason}. Changes before the failure were saved; fix the problem and save again.`
+          : `${reason}. Nothing was saved.`,
       )
     } finally {
       setSaving(false)

@@ -2,7 +2,6 @@ import {
   createTermSchema,
   createTermSchemaWithTierCheck,
   refineCategoryScopeChosen,
-  refineProductCategoryScope,
   refineRebateMethod,
   type TermFormValues,
 } from "@/lib/validators/contract-terms"
@@ -12,7 +11,6 @@ export interface TermsPageContractDates {
 }
 
 const existingTermSchema = createTermSchema.superRefine((value, ctx) => {
-  refineProductCategoryScope(value, ctx)
   refineCategoryScopeChosen(value, ctx)
   refineRebateMethod(value, ctx)
 })
