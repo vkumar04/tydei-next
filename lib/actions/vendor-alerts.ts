@@ -10,6 +10,7 @@ import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import type { AlertFilters } from "@/lib/validators/alerts"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { serialize } from "@/lib/serialize"
+import { logAudit } from "@/lib/audit"
 import { vendorAlertDivisionWhere, vendorAlertScope } from "@/lib/alerts/vendor-alert-scope"
 import { aggregateAlertCounts } from "@/lib/alerts/alert-counts"
 
@@ -124,7 +125,7 @@ export async function markVendorAlertsUnread(
   ids: string[],
 ): Promise<{ updated: number } | ActionFailure> {
   try {
-    const { vendor, divisionIds } = await requireVendorDivisionScope()
+    const { vendor, user, divisionIds } = await requireVendorDivisionScope()
     await requireCanMutate()
     const alertIds = vendorAlertIdsSchema.parse(ids)
     if (alertIds.length === 0) return { updated: 0 }
@@ -135,6 +136,12 @@ export async function markVendorAlertsUnread(
         AND: [...vendorAlertScope(vendor.id, divisionIds), { status: "read" }],
       },
       data: { status: "new_alert", readAt: null },
+    })
+    await logAudit({
+      userId: user.id,
+      action: "alerts.vendor_mark_unread",
+      entityType: "alert",
+      metadata: { vendorId: vendor.id, requested: alertIds.length, updated: result.count },
     })
     return { updated: result.count }
   } catch (err) {

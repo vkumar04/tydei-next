@@ -65,6 +65,7 @@ import type {
   UpdatePayorContractInput,
 } from "@/lib/validators/payor-contracts"
 import type { FacilityPayorContract } from "@/lib/actions/payor-contracts"
+import { ConfirmDialog } from "@/components/shared/forms/confirm-dialog"
 import { MultiProcedureRuleFields } from "@/components/shared/payor-contracts/multi-procedure-rule-fields"
 import {
   EMPTY_MULTI_PROCEDURE_RULE_FORM,
@@ -116,6 +117,10 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
   const importRatesMutation = useImportPayorRates()
   const updateMutation = useUpdatePayorContract()
   const canMutate = useCanMutate()
+  const [pendingDelete, setPendingDelete] = useState<{
+    id: string
+    payorName: string
+  } | null>(null)
 
   const [showUploadDialog, setShowUploadDialog] = useState(false)
   const [uploadTab, setUploadTab] = useState<"new" | "add-rates">("new")
@@ -410,6 +415,7 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
                   <Button
                     variant="ghost"
                     size="sm"
+                    aria-label={`View rates for ${contract.payorName}`}
                     onClick={() => {
                       setPreviewContractId(contract.id)
                       setShowPreviewDialog(true)
@@ -431,7 +437,13 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => deleteMutation.mutate(contract.id)}
+                      aria-label={`Delete ${contract.payorName}`}
+                      onClick={() =>
+                        setPendingDelete({
+                          id: contract.id,
+                          payorName: contract.payorName,
+                        })
+                      }
                       disabled={deleteMutation.isPending}
                     >
                       <Trash2 className="h-4 w-4 text-destructive" />
@@ -833,6 +845,22 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
           )}
         </DialogContent>
       </Dialog>
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null)
+        }}
+        title="Delete payor contract"
+        description={`Delete payor contract "${pendingDelete?.payorName ?? ""}" and its CPT rates? Cases linked to it go back to pooled contract rates.`}
+        onConfirm={() => {
+          if (!pendingDelete) return
+          deleteMutation.mutate(pendingDelete.id, {
+            onSettled: () => setPendingDelete(null),
+          })
+        }}
+        isLoading={deleteMutation.isPending}
+        variant="destructive"
+      />
     </div>
   )
 }
@@ -881,6 +909,20 @@ function PreviewRuleEditor({
 }
 
 const PAYOR_CONTRACT_STATUSES = ["active", "expired", "pending", "draft"] as const
+
+const PAYOR_CONTRACT_STATUS_LABELS: Record<string, string> = {
+  active: "Active (prices cases)",
+  expired: "Expired (prices cases in term)",
+  pending: "Pending (does not price cases)",
+  draft: "Draft (does not price cases)",
+}
+
+export function payorContractStatusLabel(status: string): string {
+  return (
+    PAYOR_CONTRACT_STATUS_LABELS[status] ??
+    status.charAt(0).toUpperCase() + status.slice(1).replace(/_/g, " ")
+  )
+}
 
 export interface PayorTermStatusForm {
   effectiveDate: string
@@ -978,7 +1020,7 @@ function PayorTermStatusDialog({
               <SelectContent>
                 {statusOptions.map((s) => (
                   <SelectItem key={s} value={s}>
-                    {s}
+                    {payorContractStatusLabel(s)}
                   </SelectItem>
                 ))}
               </SelectContent>

@@ -571,9 +571,14 @@ function TieInCapitalLinkCard({
   const contractType = useWatch({ control, name: "contractType" })
   const vendorId = useWatch({ control, name: "vendorId" })
   const linkedId = useWatch({ control, name: "tieInCapitalContractId" })
+  const facilityId = useWatch({ control, name: "facilityId" })
   const visible = showTieInCapitalLinkField(contractType, linkedId)
   const { data: options, isFetched } = useQuery({
-    queryKey: queryKeys.contracts.tieInCapitalLinkOptions(vendorId ?? "", contractId ?? null),
+    queryKey: queryKeys.contracts.tieInCapitalLinkOptions(
+      facilityId ?? "",
+      vendorId ?? "",
+      contractId ?? null,
+    ),
     queryFn: () => getTieInCapitalLinkOptions(vendorId!, contractId ?? null),
     enabled: visible && Boolean(vendorId),
   })

@@ -24,7 +24,7 @@ import {
 import { ReadOnlyGuard } from "@/components/shared/auth/can"
 import { useCaseDetail, useSetCasePayorContract } from "@/hooks/use-case-costing"
 import { calculateMargin } from "@/lib/case-costing/score-calc"
-import { formatCurrency, formatDate, formatPercent } from "@/lib/formatting"
+import { formatCalendarDate, formatCurrency, formatPercent } from "@/lib/formatting"
 import { cn } from "@/lib/utils"
 import type { CaseDetail, CasePayorContractOption } from "@/lib/actions/cases"
 import { ReimbursementBasisBadge } from "./reimbursement-basis"
@@ -63,7 +63,7 @@ function CaseDetailView({ detail }: { detail: CaseDetail }) {
         <div>
           <h1 className="text-xl font-semibold">Case {detail.caseNumber}</h1>
           <p className="text-sm text-muted-foreground">
-            {detail.surgeonName ?? "Unknown surgeon"} · {formatDate(detail.dateOfSurgery)}
+            {detail.surgeonName ?? "Unknown surgeon"} · {formatCalendarDate(detail.dateOfSurgery)}
             {detail.primaryCptCode ? ` · CPT ${detail.primaryCptCode}` : ""}
             {detail.payorClass ? ` · ${detail.payorClass}` : ""}
           </p>

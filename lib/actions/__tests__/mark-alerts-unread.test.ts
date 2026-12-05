@@ -94,7 +94,7 @@ beforeEach(() => {
     { id: "v-other-vendor", facilityId: "fac-1", vendorId: "ven-2", portalType: "vendor", status: "read", readAt: new Date() },
   ]
   m.requireFacility.mockResolvedValue({ facility: { id: "fac-1" }, user: { id: "u-1" } })
-  m.requireVendorDivisionScope.mockResolvedValue({ vendor: { id: "ven-1" }, divisionIds: undefined })
+  m.requireVendorDivisionScope.mockResolvedValue({ vendor: { id: "ven-1" }, user: { id: "vu-1" }, divisionIds: undefined })
   m.requireCanMutate.mockImplementation(async () => {
     if (!state.canMutate) throw new AccessDeniedError("Your access is read-only")
     return { tier: "advanced", side: "facility" }
@@ -146,10 +146,17 @@ describe("markVendorAlertsUnread", () => {
     expect(row("v-read")).toMatchObject({ status: "new_alert", readAt: null })
     expect(row("v-resolved").status).toBe("resolved")
     expect(row("v-other-vendor").status).toBe("read")
+    expect(m.logAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: "vu-1",
+        action: "alerts.vendor_mark_unread",
+        metadata: expect.objectContaining({ vendorId: "ven-1", updated: 1 }),
+      }),
+    )
   })
 
   it("filters through vendorAlertScope, including the division clause", async () => {
-    m.requireVendorDivisionScope.mockResolvedValue({ vendor: { id: "ven-1" }, divisionIds: ["div-a"] })
+    m.requireVendorDivisionScope.mockResolvedValue({ vendor: { id: "ven-1" }, user: { id: "vu-1" }, divisionIds: ["div-a"] })
     await markVendorAlertsUnread(["v-read"])
     const where = state.updateManyCalls[0]!.where
     const and = where.AND as Array<Record<string, unknown>>

@@ -2,7 +2,7 @@
 
 import { clientErrorMessage } from "@/lib/action-result"
 import { useState, useMemo } from "react"
-import { Download, Plus, List } from "lucide-react"
+import { Download, List } from "lucide-react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { getVendors } from "@/lib/actions/vendors"
 import { toast } from "sonner"
@@ -36,6 +36,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { VendorFilterCombobox } from "@/components/shared/vendor-filter-combobox"
+import { buildPricingListCsv } from "@/components/facility/cog/pricing-list-csv"
+import { buildReportFilename } from "@/lib/reports/csv-export"
 
 interface PricingFilesTableProps {
   facilityId: string
@@ -94,6 +96,19 @@ export function PricingFilesTable({ facilityId }: PricingFilesTableProps) {
     return files.filter((f) => f.category === categoryFilter)
   }, [files, categoryFilter])
 
+  function handleExportAll() {
+    const csv = buildPricingListCsv(filteredFiles)
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement("a")
+    a.href = url
+    a.download = buildReportFilename("Pricing List")
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+  }
+
   return (
     <Card>
       <CardHeader>
@@ -104,17 +119,18 @@ export function PricingFilesTable({ facilityId }: PricingFilesTableProps) {
               Pricing List
             </CardTitle>
             <CardDescription>
-              All contracted pricing items from uploaded pricing files. Edit prices or add one-off items manually.
+              All contracted pricing items from uploaded pricing files and contract pricing.
             </CardDescription>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleExportAll}
+              disabled={filteredFiles.length === 0}
+            >
               <Download className="mr-2 h-4 w-4" />
               Export All
-            </Button>
-            <Button size="sm">
-              <Plus className="mr-2 h-4 w-4" />
-              Add Item
             </Button>
           </div>
         </div>

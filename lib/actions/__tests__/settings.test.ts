@@ -19,8 +19,10 @@ const {
   facilityAssignmentDeleteManyMock,
   divisionMemberDeleteManyMock,
   invitationUpdateManyMock,
+  logAuditMock,
 } = vi.hoisted(() => ({
   invitationUpdateManyMock: vi.fn(),
+  logAuditMock: vi.fn(),
   facilityAssignmentDeleteManyMock: vi.fn(),
   divisionMemberDeleteManyMock: vi.fn(),
   memberFindFirstMock: vi.fn(),
@@ -77,6 +79,7 @@ vi.mock("@/lib/auth-server", () => ({
   },
 }))
 
+vi.mock("@/lib/audit", () => ({ logAudit: logAuditMock }))
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }))
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
@@ -213,6 +216,14 @@ describe("Charles audit — settings.ts role-escalation gates", () => {
         where: { id: "inv-10", organizationId: "org-1" },
         data: { accessTier: "advanced" },
       })
+      expect(logAuditMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: "u-admin",
+          action: "invitation.created",
+          entityId: "inv-10",
+          metadata: expect.objectContaining({ accessTier: "advanced", role: "member" }),
+        }),
+      )
     })
 
     it("refuses an unknown access tier before creating anything", async () => {

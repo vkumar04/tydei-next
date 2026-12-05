@@ -3,6 +3,7 @@ import {
   parseCPTRatesFromText,
   payorTermStatusInitial,
   payorTermStatusPayload,
+  payorContractStatusLabel,
   payorTermStatusProblem,
 } from "@/components/facility/case-costing/payor-contracts-manager"
 
@@ -73,5 +74,13 @@ describe("payor contract term and status edit", () => {
       /before the effective date/,
     )
     expect(payorTermStatusProblem({ ...initial, effectiveDate: "" })).toMatch(/both/)
+  })
+})
+
+describe("payorContractStatusLabel", () => {
+  it("names each status and whether it prices cases", () => {
+    expect(payorContractStatusLabel("active")).toBe("Active (prices cases)")
+    expect(payorContractStatusLabel("draft")).toBe("Draft (does not price cases)")
+    expect(payorContractStatusLabel("under_review")).toBe("Under review")
   })
 })

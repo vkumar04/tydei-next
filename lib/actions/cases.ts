@@ -16,7 +16,7 @@ import {
 import type { ReimbursementBasis } from "@/lib/case-costing/reimbursement-basis"
 import {
   loadPayorRateSchedule,
-  payorRateEligibleWhere,
+  loadPayorRateScheduleWithContracts,
 } from "@/lib/case-costing/payor-rate-schedule"
 import { payorContractTermContains } from "@/lib/case-costing/payor-contract-term"
 import {
@@ -248,21 +248,16 @@ export async function getCase(id: string): Promise<CaseDetail | null> {
   })
   if (!c) return null
 
-  const [cptRateSchedule, eligibleContracts, linkedContract] = await Promise.all([
-    loadPayorRateSchedule(facility.id),
-    prisma.payorContract.findMany({
-      where: payorRateEligibleWhere(facility.id),
-      select: casePayorContractOptionSelect,
-      orderBy: [{ payorName: "asc" }, { effectiveDate: "desc" }],
-      take: 500,
-    }),
-    c.payorContractId
-      ? prisma.payorContract.findFirst({
-          where: { id: c.payorContractId, facilityId: facility.id },
-          select: casePayorContractOptionSelect,
-        })
-      : Promise.resolve(null),
-  ])
+  const [{ schedule: cptRateSchedule, contracts: eligibleContracts }, linkedContract] =
+    await Promise.all([
+      loadPayorRateScheduleWithContracts(facility.id),
+      c.payorContractId
+        ? prisma.payorContract.findFirst({
+            where: { id: c.payorContractId, facilityId: facility.id },
+            select: casePayorContractOptionSelect,
+          })
+        : Promise.resolve(null),
+    ])
   const reimbursement = resolveCaseReimbursement(
     {
       storedReimbursement: Number(c.totalReimbursement),
@@ -275,9 +270,11 @@ export async function getCase(id: string): Promise<CaseDetail | null> {
     c.dateOfSurgery,
   )
   const priced = pricedCaseFields(reimbursement)
-  const linkHonored = Boolean(
-    linkedContract && eligibleContracts.some((e) => e.id === linkedContract.id),
-  )
+  const linkHonored =
+    cptRateSchedule.contractSelection({
+      payorClass: c.payorClass,
+      payorContractId: c.payorContractId,
+    }).basis === "linked"
 
   return serialize({
     id: c.id,

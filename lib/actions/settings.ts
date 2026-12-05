@@ -31,6 +31,7 @@ import {
   withOrgNotificationPrefs,
 } from "@/lib/notifications/prefs"
 import { serialize } from "@/lib/serialize"
+import { logAudit } from "@/lib/audit"
 import { rateLimit } from "@/lib/rate-limit"
 import { requireCan } from "@/lib/actions/auth-permissions"
 import { ACCESS_TIERS, type AccessTier } from "@/lib/auth/permissions"
@@ -45,6 +46,7 @@ async function sendInvitation(
     resend?: boolean
   },
   accessTier: AccessTier | null = null,
+  actorUserId: string | null = null,
 ): Promise<SafeResult<null>> {
   try {
     const requestHeaders = await headers()
@@ -55,6 +57,19 @@ async function sendInvitation(
       await prisma.invitation.updateMany({
         where: { id: result.id, organizationId: body.organizationId },
         data: { accessTier },
+      })
+    }
+    if (actorUserId && result?.id) {
+      await logAudit({
+        userId: actorUserId,
+        action: body.resend ? "invitation.resent" : "invitation.created",
+        entityType: "invitation",
+        entityId: result.id,
+        metadata: {
+          organizationId: body.organizationId,
+          role: body.role,
+          accessTier: accessTier ?? "user",
+        },
       })
     }
     if (emailFailed) {
@@ -490,6 +505,7 @@ export async function inviteTeamMember(input: {
         organizationId: parsed.organizationId,
       },
       parsed.accessTier,
+      session.user.id,
     )
   } catch (err) {
     unstable_rethrow(err)
@@ -609,6 +625,7 @@ export async function resendTeamInvitation(
         resend: !expired,
       },
       invitation.accessTier,
+      session.user.id,
     )
     if (expired && (sent.ok || sent.code === "EMAIL_NOT_SENT")) {
       const cancelled = await cancelInvitationViaAuth(invitation.id).catch((err: unknown) => {
