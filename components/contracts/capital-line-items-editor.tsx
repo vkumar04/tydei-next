@@ -48,6 +48,10 @@ export function customScheduleRowsToSave(
   return { rows: variable[0]!.customRows ?? [], unsupported: false }
 }
 
+export function capitalScheduleSaveBlockedMessage(problem: string): string {
+  return `Capital schedule needs a correction before saving. ${problem}`
+}
+
 export function capitalDraftsScheduleProblem(
   items: readonly CapitalLineItemDraft[],
 ): string | null {

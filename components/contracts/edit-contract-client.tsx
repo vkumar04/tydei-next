@@ -23,6 +23,7 @@ import { ContractTermsEntry } from "@/components/contracts/contract-terms-entry"
 import {
   CapitalLineItemsEditor,
   capitalDraftsScheduleProblem,
+  capitalScheduleSaveBlockedMessage,
   customScheduleRowsToSave,
   type CapitalLineItemDraft,
 } from "@/components/contracts/capital-line-items-editor"
@@ -239,6 +240,7 @@ function EditContractForm({
 
   const [capitalItems, setCapitalItems] = useState<CapitalLineItemDraft[]>([])
   const [capitalLoad, setCapitalLoad] = useState<CapitalItemsLoadState>("loading")
+  const [capitalSaveBlocked, setCapitalSaveBlocked] = useState(false)
   const hadCustomScheduleRef = useRef(false)
 
   useEffect(() => {
@@ -358,9 +360,10 @@ function EditContractForm({
     const isCapitalType = t === "tie_in" || t === "capital"
     const capitalProblem = isCapitalType ? capitalDraftsScheduleProblem(capitalItems) : null
     if (capitalProblem) {
-      toast.error(`Capital schedule needs a correction before saving. ${capitalProblem}`)
+      setCapitalSaveBlocked(true)
       return
     }
+    setCapitalSaveBlocked(false)
 
     const contractStart = contract
       ? new Date(contract.effectiveDate).toISOString().split("T")[0]
@@ -506,6 +509,12 @@ function EditContractForm({
     }
   }
 
+  const capitalSaveProblem =
+    capitalSaveBlocked &&
+    (watchedContractType === "tie_in" || watchedContractType === "capital")
+      ? capitalDraftsScheduleProblem(capitalItems)
+      : null
+
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center gap-4">
@@ -535,6 +544,14 @@ function EditContractForm({
           </Button>
         </div>
       </div>
+      {capitalSaveProblem && (
+        <p
+          role="alert"
+          className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
+        >
+          {capitalScheduleSaveBlockedMessage(capitalSaveProblem)}
+        </p>
+      )}
 
       <Tabs defaultValue="basic">
         <TabsList>
