@@ -15,17 +15,46 @@ import {
   recomputeAccrualForContractWithFacility,
   type RecomputeAccrualResult,
 } from "@/lib/contracts/recompute/accrual-engine"
+import { isAccessDenied } from "@/lib/auth/access-denied"
+import { readOnlyRefusal } from "@/lib/contracts/pending-review-result"
+import type { SafeResult } from "@/lib/actions/safe-result"
 
 export type { RecomputeAccrualResult } from "@/lib/contracts/recompute/accrual-engine"
+
+export async function recomputeEarnedRebatesFromButton(
+  contractId: string,
+): Promise<SafeResult<RecomputeAccrualResult>> {
+  const session = await requireFacility()
+  try {
+    await requireCanMutate()
+  } catch (err) {
+    if (isAccessDenied(err)) return readOnlyRefusal(err.message)
+    throw err
+  }
+  return {
+    ok: true,
+    data: await runRecompute(contractId, session.facility.id, session.user?.id, {
+      trigger: "recompute_button",
+    }),
+  }
+}
 
 export async function recomputeAccrualForContract(
   contractId: string,
   options?: { trigger?: "recompute_button" },
 ): Promise<RecomputeAccrualResult> {
   const session = await requireFacility()
-  const { facility } = session
-  const userId = session.user?.id
   await requireCanMutate()
+  return runRecompute(contractId, session.facility.id, session.user?.id, options)
+}
+
+async function runRecompute(
+  contractId: string,
+  facilityId: string,
+  userId: string | undefined,
+  options?: { trigger?: "recompute_button" },
+): Promise<RecomputeAccrualResult> {
+  const facility = { id: facilityId }
   try {
     await refreshContractMetricsWithFacility(contractId, facility.id)
   } catch (err) {
