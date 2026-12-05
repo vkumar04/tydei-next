@@ -42,12 +42,14 @@ import {
 import { insensitiveContains } from "@/lib/db/insensitive-equals"
 import { mergePayorCptRates } from "@/lib/case-costing/payor-cpt-rates-merge"
 import {
+  MAX_CPT_RATE,
   MAX_CPT_RATE_FILE_BYTES,
+  MAX_CPT_RATE_ROWS,
   parseCptRateMatrix,
   type ParsedCptRateFile,
 } from "@/lib/case-costing/cpt-rate-file"
 import { parseXlsxMatrixBounded } from "@/lib/xlsx/parse-xlsx-bounded"
-import { parseCsvTextToMatrixBounded } from "@/lib/csv/parse-csv-bounded"
+import { parseCsvTextToMatrixQuoted } from "@/lib/csv/parse-csv-bounded"
 import { excelCellToString } from "@/lib/actions/imports/shared"
 
 export interface PayorContractRef {
@@ -390,7 +392,6 @@ export async function updatePayorContract(
           implantPassthrough: true,
           implantMarkup: true,
           notes: true,
-          cptRates: true,
           grouperRates: true,
           multiProcedureRule: true,
         },
@@ -410,8 +411,6 @@ export async function updatePayorContract(
         data.implantPassthrough = parsed.implantPassthrough
       if (parsed.implantMarkup !== undefined) data.implantMarkup = parsed.implantMarkup
       if (parsed.notes !== undefined) data.notes = parsed.notes
-      if (parsed.cptRates !== undefined)
-        data.cptRates = parsed.cptRates as Prisma.InputJsonValue
       if (parsed.grouperRates !== undefined)
         data.grouperRates = parsed.grouperRates as Prisma.InputJsonValue
       if (parsed.multiProcedureRule !== undefined)
@@ -446,12 +445,6 @@ export async function updatePayorContract(
         const from = auditValue(existing[field])
         const to = auditValue(updated[field])
         if (from !== to) diff[field] = { from, to }
-      }
-      if (parsed.cptRates !== undefined) {
-        diff.cptRates = {
-          from: Array.isArray(existing.cptRates) ? existing.cptRates.length : 0,
-          to: parsed.cptRates.length,
-        }
       }
       if (parsed.grouperRates !== undefined) {
         diff.grouperRates = {
@@ -545,10 +538,15 @@ export async function importCPTRates(
     if (!Array.isArray(rates)) {
       throw new Error("importCPTRates: rates must be an array")
     }
+    if (rates.length > MAX_CPT_RATE_ROWS) {
+      throw new Error(
+        `Import at most ${MAX_CPT_RATE_ROWS.toLocaleString()} rates at a time; this request has ${rates.length.toLocaleString()}.`,
+      )
+    }
     const valid: PayorContractRate[] = []
     for (const row of rates) {
       const parsed = importCptRateRowSchema.safeParse(row)
-      if (parsed.success) valid.push(parsed.data)
+      if (parsed.success && parsed.data.rate <= MAX_CPT_RATE) valid.push(parsed.data)
     }
     const skipped = rates.length - valid.length
 
@@ -609,7 +607,7 @@ export async function previewCPTRateFile(
         (v) => excelCellToString(v).trim(),
       )
     } else if (ext === "csv") {
-      matrix = parseCsvTextToMatrixBounded(await file.text())
+      matrix = parseCsvTextToMatrixQuoted(await file.text())
     } else {
       throw new Error("Upload a .csv or .xlsx file. Save a legacy .xls workbook as .xlsx first.")
     }

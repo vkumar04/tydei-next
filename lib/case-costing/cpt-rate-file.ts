@@ -114,15 +114,34 @@ function resolveHeader(matrix: string[][]): ResolvedHeader | null {
   return null
 }
 
+const US_AMOUNT = /^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$|^\.\d+$/
+
 export function parseCptRateAmount(raw: string): number | null {
   const trimmed = raw.trim()
   if (!trimmed || !/\d/.test(trimmed) || trimmed.includes("%")) return null
   if (/^\(.*\)$/.test(trimmed) || trimmed.startsWith("-")) return null
-  const cleaned = trimmed.replace(/[$,\s]/g, "")
-  if (!/^\d+(\.\d+)?$|^\.\d+$/.test(cleaned)) return null
-  const n = Number(cleaned)
+  const cleaned = trimmed.replace(/^\$\s*/, "").replace(/\s/g, "")
+  if (!US_AMOUNT.test(cleaned)) return null
+  const n = Number(cleaned.replace(/,/g, ""))
   if (!Number.isFinite(n) || n < 0 || n > MAX_CPT_RATE) return null
   return n
+}
+
+export function cptRateAmountProblem(raw: string): string {
+  const trimmed = raw.trim()
+  if (/\d,\d{1,2}$/.test(trimmed) || /\d\.\d{3},/.test(trimmed)) {
+    return "Rate uses a decimal comma; write it like 1,234.56"
+  }
+  if (/,/.test(trimmed)) return "Rate has unrecognised digit grouping; write it like 1,234.56"
+  return "Rate is missing or not a dollar amount"
+}
+
+const CPT_CODE_SHAPE = /^(?:\d{5}|\d{4}[A-Z]|[A-Z]\d{4})(?:[-\s]?[A-Z0-9]{2})?$/i
+
+export function normalizeCptCode(raw: string): string | null {
+  const trimmed = raw.trim()
+  const padded = /^\d{1,4}$/.test(trimmed) ? trimmed.padStart(5, "0") : trimmed
+  return CPT_CODE_SHAPE.test(padded) ? padded.toUpperCase() : null
 }
 
 const pad = (n: number) => String(n).padStart(2, "0")
@@ -184,18 +203,20 @@ export function parseCptRateMatrix(matrix: string[][]): ParsedCptRateFile {
     const cells = matrix[r] ?? []
     const line = r + 1
     if (cells.every((c) => (c ?? "").trim() === "")) continue
-    const cptCode = (cells[header.cpt] ?? "").trim()
-    if (!cptCode) {
+    const rawCode = (cells[header.cpt] ?? "").trim()
+    if (!rawCode) {
       skip(line, "No CPT code")
       continue
     }
-    if (cptCode.length > 20) {
-      skip(line, "CPT code is longer than 20 characters")
+    const cptCode = normalizeCptCode(rawCode)
+    if (!cptCode) {
+      skip(line, "Not a CPT/HCPCS code (5 digits, 4 digits and a letter, or a letter and 4 digits; optional 2-character modifier)")
       continue
     }
-    const rate = parseCptRateAmount(cells[header.rate] ?? "")
+    const rawRate = cells[header.rate] ?? ""
+    const rate = parseCptRateAmount(rawRate)
     if (rate === null) {
-      skip(line, "Rate is missing or not a dollar amount")
+      skip(line, cptRateAmountProblem(rawRate))
       continue
     }
     let effectiveDate: string | undefined
@@ -211,8 +232,10 @@ export function parseCptRateMatrix(matrix: string[][]): ParsedCptRateFile {
       }
     }
     const description =
-      header.description >= 0 ? (cells[header.description] ?? "").trim().slice(0, 500) : ""
-    const key = `${cptCode.toUpperCase()}|${effectiveDate ?? ""}`
+      header.description >= 0
+        ? (cells[header.description] ?? "").replace(/\s+/g, " ").trim().slice(0, 500)
+        : ""
+    const key = `${cptCode}|${effectiveDate ?? ""}`
     if (seenKeys.has(key)) duplicateKeysInFile++
     seenKeys.add(key)
     rates.push({

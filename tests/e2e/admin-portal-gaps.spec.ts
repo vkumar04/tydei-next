@@ -3,6 +3,11 @@ import { createScratchContract, deleteContract, facilityIdByName, scalar, vendor
 
 test.describe.configure({ mode: "serial", timeout: 120_000 })
 
+test.skip(
+  Boolean(process.env.E2E_BASE_URL),
+  "Writes payor rates, health systems, divisions and global mappings: local runs only, never against a deployed environment",
+)
+
 const SLOW = { timeout: 30_000 }
 
 test.describe("admin portal: rate import, global mappings, health systems, divisions, audit log", () => {

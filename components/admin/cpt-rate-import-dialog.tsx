@@ -33,7 +33,7 @@ import {
 import type { SafeResult } from "@/lib/actions/safe-result"
 import { clientErrorMessage } from "@/lib/action-result"
 import { queryKeys } from "@/lib/query-keys"
-import { formatCurrency, formatDate } from "@/lib/formatting"
+import { formatCalendarDate, formatCurrency } from "@/lib/formatting"
 import { keyedBy } from "@/lib/utils/keyed-list"
 import { MAX_CPT_RATE_FILE_BYTES } from "@/lib/case-costing/cpt-rate-file"
 import { cptRateImportSummary, CPT_RATE_IMPORT_MODE_NOTE } from "./cpt-rate-import-copy"
@@ -200,7 +200,7 @@ function CptRateImportForm({
                     <TableCell className="font-mono">{r.cptCode}</TableCell>
                     <TableCell>{r.description ?? "—"}</TableCell>
                     <TableCell className="text-right">{formatCurrency(r.rate, true)}</TableCell>
-                    <TableCell>{r.effectiveDate ? formatDate(r.effectiveDate) : "—"}</TableCell>
+                    <TableCell>{formatCalendarDate(r.effectiveDate)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

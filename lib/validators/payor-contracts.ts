@@ -122,6 +122,7 @@ export const adminUpdatePayorContractSchema = updatePayorContractSchema.omit({
   facilityId: true,
   fileName: true,
   s3Key: true,
+  cptRates: true,
 })
 
 export type AdminUpdatePayorContractInput = z.input<

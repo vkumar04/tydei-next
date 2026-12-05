@@ -4,6 +4,8 @@ import { insensitiveContains } from "@/lib/db/insensitive-equals"
 
 export const AUDIT_LOG_DEFAULT_PAGE_SIZE = 50
 export const AUDIT_LOG_MAX_PAGE_SIZE = 100
+export const AUDIT_FACILITY_FILTER_HINT =
+  "Matches only entries that record a facility id, or changes to the facility itself. Most contract, invoice, PO and case changes do not record one, so they are not included."
 
 const optionalText = z
   .string()

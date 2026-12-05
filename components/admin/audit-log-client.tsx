@@ -9,7 +9,7 @@ import {
   type AdminAuditLogRow,
 } from "@/lib/actions/admin/audit-log"
 import { adminGetFacilityOptions } from "@/lib/actions/admin/facilities"
-import { auditMetadataSections } from "@/lib/admin/audit-log-query"
+import { AUDIT_FACILITY_FILTER_HINT, auditMetadataSections } from "@/lib/admin/audit-log-query"
 import { clientErrorMessage } from "@/lib/action-result"
 import { queryKeys } from "@/lib/query-keys"
 import { Button } from "@/components/ui/button"
@@ -170,12 +170,12 @@ export function AuditLogClient() {
               />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="audit-facility">Facility</Label>
+              <Label htmlFor="audit-facility">Entries recording this facility</Label>
               <Select
                 value={draft.facilityId || ALL}
                 onValueChange={(v) => set("facilityId")(v === ALL ? "" : v)}
               >
-                <SelectTrigger id="audit-facility">
+                <SelectTrigger id="audit-facility" aria-describedby="audit-facility-hint">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -187,6 +187,9 @@ export function AuditLogClient() {
                   ))}
                 </SelectContent>
               </Select>
+              <p id="audit-facility-hint" className="text-xs text-muted-foreground">
+                {AUDIT_FACILITY_FILTER_HINT}
+              </p>
             </div>
             <div className="space-y-1">
               <Label htmlFor="audit-from">From</Label>

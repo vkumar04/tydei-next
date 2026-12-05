@@ -672,7 +672,6 @@ export function PayorContractTable() {
               <Input
                 aria-label="Search payor contracts"
                 placeholder="Search contracts..."
-                aria-label="Search payor contracts"
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value)

@@ -34,6 +34,9 @@ import {
 } from "@/components/ui/table"
 import { ConfirmDialog } from "@/components/shared/forms/confirm-dialog"
 
+const GLOBAL_MAPPING_DESCRIPTION =
+  "A global mapping renames a COG category to a contract category at every facility. A facility's own mapping for the same COG category overrides it. Adding or deleting one changes new imports and matching; existing COG matches and rebate accruals stay as they are until the facility re-runs matching and accruals are recomputed."
+
 function unwrap<T>(result: SafeResult<T>): T {
   if (!result.ok) throw new Error(result.error)
   return result.data
@@ -93,8 +96,7 @@ export function GlobalCategoryMappings({ sharedCategories }: { sharedCategories:
           <div className="space-y-1.5">
             <CardTitle>Global mappings</CardTitle>
             <CardDescription>
-              A global mapping renames a COG category to a contract category at every facility. A
-              facility&apos;s own mapping for the same COG category overrides it.
+              {GLOBAL_MAPPING_DESCRIPTION}
             </CardDescription>
           </div>
           <Input

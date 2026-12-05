@@ -11,18 +11,63 @@ interface Fn {
   body: ts.Node
 }
 
+function isExported(node: ts.Node): boolean {
+  return (
+    ts.canHaveModifiers(node) &&
+    (ts.getModifiers(node) ?? []).some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
+  )
+}
+
 function functions(sf: ts.SourceFile): Fn[] {
   const out: Fn[] = []
   for (const stmt of sf.statements) {
     if (ts.isFunctionDeclaration(stmt) && stmt.name && stmt.body) {
-      const exported = (ts.getModifiers(stmt) ?? []).some(
-        (m) => m.kind === ts.SyntaxKind.ExportKeyword,
-      )
-      out.push({ name: stmt.name.text, exported, body: stmt.body })
+      out.push({ name: stmt.name.text, exported: isExported(stmt), body: stmt.body })
+    } else if (ts.isVariableStatement(stmt)) {
+      for (const decl of stmt.declarationList.declarations) {
+        const init = decl.initializer
+        if (init && ts.isIdentifier(decl.name) && (ts.isArrowFunction(init) || ts.isFunctionExpression(init))) {
+          out.push({ name: decl.name.text, exported: isExported(stmt), body: init.body })
+        }
+      }
     }
   }
   return out
 }
+
+function exportedNonFunctionValues(sf: ts.SourceFile): string[] {
+  const out: string[] = []
+  for (const stmt of sf.statements) {
+    if (!ts.isVariableStatement(stmt) || !isExported(stmt)) continue
+    for (const decl of stmt.declarationList.declarations) {
+      const init = decl.initializer
+      if (!init || !(ts.isArrowFunction(init) || ts.isFunctionExpression(init))) {
+        out.push(decl.name.getText(sf))
+      }
+    }
+  }
+  return out
+}
+
+function firstIndex(node: ts.Node, sf: ts.SourceFile, test: (n: ts.Node) => boolean): number {
+  let found = -1
+  const visit = (n: ts.Node): void => {
+    if (found >= 0) return
+    if (test(n)) {
+      found = n.getStart(sf)
+      return
+    }
+    ts.forEachChild(n, visit)
+  }
+  visit(node)
+  return found
+}
+
+const isRequireAdminCall = (n: ts.Node): boolean =>
+  ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "requireAdmin"
+
+const isPrismaAccess = (n: ts.Node): boolean =>
+  ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "prisma"
 
 function calledNames(node: ts.Node): Set<string> {
   const out = new Set<string>()
@@ -70,6 +115,56 @@ describe("admin action scanner", () => {
       for (const f of fns) if (f.exported && !gated(f.name)) missing.push(`${file.rel}: ${f.name}`)
     }
     expect(missing).toEqual([])
+  })
+
+  it("every exported action calls requireAdmin before its first Prisma call, and exports only functions", async () => {
+    const lateGate: string[] = []
+    const nonFunctions: string[] = []
+    for (const file of await adminFiles()) {
+      if (!/^\s*["']use server["']/.test(file.text)) continue
+      for (const name of exportedNonFunctionValues(file.sf)) nonFunctions.push(`${file.rel}: ${name}`)
+      for (const f of functions(file.sf)) {
+        if (!f.exported) continue
+        const prismaAt = firstIndex(f.body, file.sf, isPrismaAccess)
+        if (prismaAt < 0) continue
+        const gateAt = firstIndex(f.body, file.sf, isRequireAdminCall)
+        if (gateAt < 0 || gateAt > prismaAt) lateGate.push(`${file.rel}: ${f.name}`)
+      }
+    }
+    expect(nonFunctions).toEqual([])
+    expect(lateGate).toEqual([])
+  })
+
+  it("no admin payor-contract action writes cptRates except through importPayorCptRatesAtomically", async () => {
+    const file = (await adminFiles()).find((f) => f.rel === "payor-contracts.ts")
+    expect(file).toBeDefined()
+    if (!file) return
+    const offenders: string[] = []
+    const visit = (n: ts.Node, inWrite: boolean): void => {
+      let write = inWrite
+      if (ts.isCallExpression(n)) {
+        const e = n.expression
+        const name = ts.isPropertyAccessExpression(e) ? e.name.text : ts.isIdentifier(e) ? e.text : ""
+        if (["update", "updateMany", "upsert", "$executeRaw", "$executeRawUnsafe"].includes(name)) write = true
+      }
+      if (write && ts.isPropertyAssignment(n) && n.name.getText(file.sf) === "cptRates") {
+        offenders.push(`line ${file.sf.getLineAndCharacterOfPosition(n.getStart(file.sf)).line + 1}`)
+      }
+      if (
+        ts.isBinaryExpression(n) &&
+        n.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+        ts.isPropertyAccessExpression(n.left) &&
+        n.left.name.text === "cptRates"
+      ) {
+        offenders.push(`line ${file.sf.getLineAndCharacterOfPosition(n.getStart(file.sf)).line + 1}`)
+      }
+      if (write && ts.isTemplateLiteral(n) && /cptRates/.test(n.getText(file.sf))) {
+        offenders.push(`line ${file.sf.getLineAndCharacterOfPosition(n.getStart(file.sf)).line + 1}`)
+      }
+      ts.forEachChild(n, (c) => visit(c, write))
+    }
+    visit(file.sf, false)
+    expect(offenders).toEqual([])
   })
 
   it("admin division actions take the vendor from their input, never the session vendor", async () => {

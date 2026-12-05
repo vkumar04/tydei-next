@@ -111,6 +111,24 @@ describe("previewCPTRateFile", () => {
     expect(findUnique).not.toHaveBeenCalled()
   })
 
+  it("keeps a quoted multi-line description in its row, so the effective date is not lost", async () => {
+    const csv = 'CPT,Description,Rate,Effective Date\n29881,"Knee scope\nwith meniscectomy",1200,2026-02-01\n27447,Total knee,18000,2026-02-01\n'
+    const res = await previewCPTRateFile("pc-1", formWith(new File([csv], "rates.csv")))
+    expect(res.ok).toBe(true)
+    if (!res.ok) return
+    expect(res.data.skippedCount).toBe(0)
+    expect(res.data.rates).toEqual([
+      { cptCode: "29881", rate: 1200, description: "Knee scope with meniscectomy", effectiveDate: "2026-02-01" },
+      { cptCode: "27447", rate: 18000, description: "Total knee", effectiveDate: "2026-02-01" },
+    ])
+  })
+
+  it("refuses a CSV whose quoted field is never closed", async () => {
+    const csv = 'CPT,Description,Rate\n29881,"Knee scope,1200\n27447,Total knee,18000\n'
+    const res = await previewCPTRateFile("pc-1", formWith(new File([csv], "rates.csv")))
+    expect(res).toMatchObject({ ok: false, error: expect.stringMatching(/never closed/) })
+  })
+
   it("returns a readable error when the columns cannot be found", async () => {
     const res = await previewCPTRateFile("pc-1", formWith(new File(["Item,Price\nA,1"], "r.csv")))
     expect(res).toMatchObject({ ok: false, error: expect.stringMatching(/CPT code column/) })

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest"
 import {
   MAX_CPT_RATE_ROWS,
+  normalizeCptCode,
   parseCptRateAmount,
   parseCptRateDate,
   parseCptRateMatrix,
@@ -87,6 +88,62 @@ describe("parseCptRateMatrix", () => {
   })
 })
 
+describe("European decimals, CPT shape and footers", () => {
+  it("skips decimal-comma and odd-grouping rates with a reason instead of misreading them", () => {
+    const parsed = parseCptRateMatrix([
+      ["CPT", "Rate"],
+      ["29881", "1.234,56"],
+      ["29882", "1234,5"],
+      ["29883", "12,34,567"],
+      ["29884", "1,234.56"],
+      ["29885", "1234.56"],
+    ])
+    expect(parsed.rates).toEqual([
+      { cptCode: "29884", rate: 1234.56 },
+      { cptCode: "29885", rate: 1234.56 },
+    ])
+    expect(parsed.skipped.map((s) => s.reason)).toEqual([
+      expect.stringMatching(/decimal comma/),
+      expect.stringMatching(/decimal comma/),
+      expect.stringMatching(/grouping/),
+    ])
+  })
+
+  it("skips formulas, totals and footers that are not CPT/HCPCS codes", () => {
+    const parsed = parseCptRateMatrix([
+      ["CPT", "Rate"],
+      ["29881", "100"],
+      ["=1+1", "2"],
+      ["Total", "100"],
+      ["Rates effective through 2027", "1"],
+      ["G0105-59", "50"],
+      ["0001U", "75"],
+    ])
+    expect(parsed.rates.map((r) => r.cptCode)).toEqual(["29881", "G0105-59", "0001U"])
+    expect(parsed.skippedCount).toBe(3)
+    expect(parsed.skipped.every((s) => /Not a CPT\/HCPCS code/.test(s.reason))).toBe(true)
+  })
+
+  it("restores leading zeros lost by a numeric spreadsheet cell", () => {
+    const parsed = parseCptRateMatrix([
+      ["CPT", "Rate"],
+      ["100", "450"],
+    ])
+    expect(parsed.rates).toEqual([{ cptCode: "00100", rate: 450 }])
+    expect(normalizeCptCode("29881")).toBe("29881")
+    expect(normalizeCptCode("g0105")).toBe("G0105")
+    expect(normalizeCptCode("123456")).toBeNull()
+  })
+
+  it("flattens a multi-line description", () => {
+    const parsed = parseCptRateMatrix([
+      ["CPT", "Description", "Rate"],
+      ["29881", "Knee\nscope", "100"],
+    ])
+    expect(parsed.rates[0]?.description).toBe("Knee scope")
+  })
+})
+
 describe("parseCptRateAmount", () => {
   it("accepts plain and formatted dollar amounts only", () => {
     expect(parseCptRateAmount("1,200.00")).toBe(1200)
@@ -97,6 +154,9 @@ describe("parseCptRateAmount", () => {
     expect(parseCptRateAmount("1e5")).toBeNull()
     expect(parseCptRateAmount("")).toBeNull()
     expect(parseCptRateAmount("2000000")).toBeNull()
+    expect(parseCptRateAmount("1.234,56")).toBeNull()
+    expect(parseCptRateAmount("12,5")).toBeNull()
+    expect(parseCptRateAmount("1,2345")).toBeNull()
   })
 })
 

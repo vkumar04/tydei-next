@@ -174,4 +174,17 @@ describe("importCPTRates", () => {
     expect(result.error).toMatch(/must be an array/)
     expect(update).not.toHaveBeenCalled()
   })
+
+  it("refuses more than 5,000 rows and drops rates above the $1M ceiling", async () => {
+    const tooMany = Array.from({ length: 5001 }, (_, i) => ({ cptCode: String(10000 + i), rate: 1 }))
+    const refused = await importCPTRates("pc-1", tooMany)
+    expect(refused).toMatchObject({ ok: false, error: expect.stringMatching(/at most 5,000/) })
+    expect(update).not.toHaveBeenCalled()
+
+    const result = await importCPTRates("pc-1", [
+      { cptCode: "29881", rate: 1200 },
+      { cptCode: "29882", rate: 1_000_001 },
+    ])
+    expect(result).toMatchObject({ ok: true, data: { imported: 1, skipped: 1 } })
+  })
 })

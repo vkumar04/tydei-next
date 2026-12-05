@@ -146,3 +146,71 @@ export function parseCsvTextBounded(
   }
   return { headers, rows }
 }
+
+export function parseCsvTextToMatrixQuoted(
+  text: string,
+  options: ParseCsvBoundedOptions = {},
+): string[][] {
+  const maxRows = options.maxRows ?? DEFAULT_MAX_ROWS
+  const maxColumns = options.maxColumns ?? DEFAULT_MAX_COLUMNS
+  const body = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
+
+  const rows: string[][] = []
+  let row: string[] = []
+  let cur = ""
+  let inQuotes = false
+
+  const pushField = (): void => {
+    row.push(cur.trim())
+    cur = ""
+    if (row.length > maxColumns) {
+      throw new CsvLimitError(
+        `CSV row ${rows.length + 1} has more than ${maxColumns.toLocaleString()} fields. This does not look like a tabular export.`,
+      )
+    }
+  }
+  const pushRow = (): void => {
+    pushField()
+    if (row.some((c) => c !== "")) {
+      if (rows.length >= maxRows) {
+        throw new CsvLimitError(
+          `CSV has more than ${maxRows.toLocaleString()} rows; max is ${maxRows.toLocaleString()}. Split it into smaller files.`,
+        )
+      }
+      rows.push(row)
+    }
+    row = []
+  }
+
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i]
+    if (inQuotes) {
+      if (ch === '"') {
+        if (body[i + 1] === '"') {
+          cur += '"'
+          i++
+        } else {
+          inQuotes = false
+        }
+      } else {
+        cur += ch
+      }
+    } else if (ch === '"') {
+      inQuotes = true
+    } else if (ch === ",") {
+      pushField()
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && body[i + 1] === "\n") i++
+      pushRow()
+    } else {
+      cur += ch
+    }
+  }
+  if (inQuotes) {
+    throw new CsvLimitError(
+      `CSV has a quoted field that is never closed (it starts on row ${rows.length + 1}). Check the file's quotes and upload it again.`,
+    )
+  }
+  if (cur !== "" || row.length > 0) pushRow()
+  return rows
+}
