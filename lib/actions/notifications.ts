@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db"
 import { requireAuth, requireFacility } from "@/lib/actions/auth"
+import { facilityVisiblePendingContractWhere } from "@/lib/contracts/pending-facility-visibility"
 import { createInAppNotificationsInternal } from "@/lib/notifications/in-app-helper"
 import { sendEmail } from "@/lib/email"
 import {
@@ -106,7 +107,10 @@ export async function notifyVendorOfPendingDecision(input: {
 }): Promise<{ sent: number }> {
   const session = await requireFacility()
   const pending = await prisma.pendingContract.findUniqueOrThrow({
-    where: { id: input.pendingId },
+    where: {
+      id: input.pendingId,
+      AND: [facilityVisiblePendingContractWhere(session.facility.id)],
+    },
     select: { vendorId: true, facilityId: true, vendorDivisionId: true },
   })
   if (pending.facilityId !== session.facility.id) {

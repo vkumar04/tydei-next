@@ -1,4 +1,5 @@
 import type { Prisma } from "@/lib/generated/prisma/client"
+import { FACILITY_HIDDEN_PENDING_STATUSES } from "@/lib/contracts/pending-facility-visibility"
 
 export function vendorRelatedFacilityWhere(
   vendorId: string,
@@ -16,7 +17,11 @@ export function vendorRelatedFacilityWhere(
         },
       },
       { cogRecords: { some: { vendorId } } },
-      { pendingContracts: { some: { vendorId } } },
+      {
+        pendingContracts: {
+          some: { vendorId, status: { notIn: [...FACILITY_HIDDEN_PENDING_STATUSES] } },
+        },
+      },
       { connections: { some: { vendorId, status: "accepted" } } },
     ],
   }

@@ -17,3 +17,12 @@ export function excludeProspectiveProposalRows(): Prisma.PendingContractWhereInp
     ],
   }
 }
+
+export function isProspectiveProposalPayload(pricingData: unknown): boolean {
+  return (
+    pricingData !== null &&
+    typeof pricingData === "object" &&
+    !Array.isArray(pricingData) &&
+    (pricingData as { kind?: unknown }).kind === PROSPECTIVE_PROPOSAL_KIND
+  )
+}
