@@ -1,3 +1,5 @@
+import { meetsBundleMinimum } from "@/lib/contracts/tie-in-compliance"
+
 export interface TieInMemberInput {
   name: string
   minimumSpend: number
@@ -14,6 +16,7 @@ export interface TieInMemberCompliance {
   proratedMinimum: number
   currentSpend: number
   metPct: number
+  met: boolean
   periodStart: string | null
   periodEnd: string | null
 }
@@ -64,11 +67,12 @@ export function tieInMemberCompliance(
       proratedMinimum,
       currentSpend,
       metPct: metRatio(currentSpend, proratedMinimum) * 100,
+      met: meetsBundleMinimum(currentSpend, proratedMinimum),
       periodStart: m.open?.periodStart ?? null,
       periodEnd: m.open?.periodEnd ?? null,
     }
   })
-  const membersMet = members.filter((m) => m.metPct >= 100).length
+  const membersMet = members.filter((m) => m.met).length
   const overallCompliance =
     members.length > 0
       ? members.reduce((s, m) => s + metRatio(m.currentSpend, m.proratedMinimum), 0) /
