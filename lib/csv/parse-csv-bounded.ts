@@ -195,7 +195,8 @@ export function parseCsvTextToMatrixQuoted(
       } else {
         cur += ch
       }
-    } else if (ch === '"') {
+    } else if (ch === '"' && cur.trim() === "") {
+      cur = ""
       inQuotes = true
     } else if (ch === ",") {
       pushField()

@@ -153,6 +153,14 @@ describe("parseCsvTextToMatrixQuoted", () => {
     ])
   })
 
+  it("treats a quote in the middle of an unquoted field as a literal character", () => {
+    expect(parseCsvTextToMatrixQuoted('CPT,Description,Rate\n29881,5" plate,1200\n27447,3.5" screw kit,18000\n')).toEqual([
+      ["CPT", "Description", "Rate"],
+      ["29881", '5" plate', "1200"],
+      ["27447", '3.5" screw kit', "18000"],
+    ])
+  })
+
   it("refuses an unterminated quote and enforces the row and column caps", () => {
     expect(() => parseCsvTextToMatrixQuoted('a,b\n"open,1\n2,3')).toThrow(/never closed/)
     expect(() => parseCsvTextToMatrixQuoted("a\nb\nc", { maxRows: 2 })).toThrow(/more than 2 rows/)
