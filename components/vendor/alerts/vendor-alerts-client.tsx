@@ -20,6 +20,7 @@ import {
   useBulkResolveVendorAlerts,
   useDismissVendorAlert,
   useMarkAllVendorAlertsRead,
+  useMarkVendorAlertsUnread,
   useResolveVendorAlert,
   useVendorAlerts,
 } from "@/hooks/use-vendor-alerts"
@@ -40,6 +41,7 @@ export function VendorAlertsClient() {
   const bulkDismiss = useBulkDismissVendorAlerts()
   const bulkMarkRead = useBulkMarkVendorAlertsRead()
   const markAllRead = useMarkAllVendorAlertsRead()
+  const markUnread = useMarkVendorAlertsUnread()
 
   const alerts = useMemo(
     () => (data?.alerts ?? []) as AlertRowItem[],
@@ -151,8 +153,12 @@ export function VendorAlertsClient() {
         onBulkResolve={(ids) => bulkResolve.mutate(ids)}
         onBulkDismiss={(ids) => bulkDismiss.mutate(ids)}
         onBulkMarkRead={(ids) => bulkMarkRead.mutate(ids)}
+        onBulkMarkUnread={(ids) => markUnread.mutate(ids)}
         isBulkPending={
-          bulkResolve.isPending || bulkDismiss.isPending || bulkMarkRead.isPending
+          bulkResolve.isPending ||
+          bulkDismiss.isPending ||
+          bulkMarkRead.isPending ||
+          markUnread.isPending
         }
         detailHrefFor={(a) => a.actionLink ?? undefined}
       />

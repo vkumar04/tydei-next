@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { logAudit } from "@/lib/audit"
+import { toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
 import { payorRateEligibleContractWhere } from "@/lib/case-costing/payor-rate-schedule"
 import { lockPayorContractRow } from "@/lib/case-costing/payor-contract-writes"
 import {
@@ -27,10 +28,26 @@ export interface CasePayorLinkResult {
 export async function setCasePayorContract(
   caseId: string,
   payorContractId: string | null,
-): Promise<CasePayorLinkResult> {
-  const { facility, user } = await requireFacility()
-  await requireCanMutate()
+): Promise<SafeResult<CasePayorLinkResult>> {
+  const ctx: { facilityId: string | null; caseId: string; payorContractId: string | null } = {
+    facilityId: null,
+    caseId,
+    payorContractId,
+  }
+  return toSafeResult("setCasePayorContract", ctx, async () => {
+    const { facility, user } = await requireFacility()
+    ctx.facilityId = facility.id
+    await requireCanMutate()
+    return linkCase(facility.id, user.id, caseId, payorContractId)
+  })
+}
 
+async function linkCase(
+  facilityId: string,
+  userId: string,
+  caseId: string,
+  payorContractId: string | null,
+): Promise<CasePayorLinkResult> {
   const input = setCasePayorContractSchema.parse({ caseId, payorContractId })
   const payorLinkSource = input.payorContractId ? "manual" : null
 
@@ -38,11 +55,11 @@ export async function setCasePayorContract(
     if (input.payorContractId) {
       await lockPayorContractRow(tx, {
         id: input.payorContractId,
-        facilityId: facility.id,
+        facilityId,
       })
     }
     const existing = await tx.case.findFirst({
-      where: { id: input.caseId, facilityId: facility.id },
+      where: { id: input.caseId, facilityId: facilityId },
       select: {
         id: true,
         dateOfSurgery: true,
@@ -54,7 +71,7 @@ export async function setCasePayorContract(
 
     if (input.payorContractId) {
       const contract = await tx.payorContract.findFirst({
-        where: payorRateEligibleContractWhere(facility.id, input.payorContractId),
+        where: payorRateEligibleContractWhere(facilityId, input.payorContractId),
         select: { id: true, effectiveDate: true, expirationDate: true },
       })
       if (!contract) {
@@ -70,7 +87,7 @@ export async function setCasePayorContract(
     }
 
     await tx.case.update({
-      where: { id: existing.id, facilityId: facility.id },
+      where: { id: existing.id, facilityId: facilityId },
       data: { payorContractId: input.payorContractId, payorLinkSource },
       select: { id: true },
     })
@@ -78,7 +95,7 @@ export async function setCasePayorContract(
   })
 
   await logAudit({
-    userId: user.id,
+    userId: userId,
     action: input.payorContractId
       ? "case.payor_contract_linked"
       : "case.payor_contract_unlinked",

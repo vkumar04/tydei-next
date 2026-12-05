@@ -11,6 +11,7 @@ import {
   bulkDismissVendorAlerts,
   bulkMarkVendorAlertsRead,
   markAllVendorAlertsRead,
+  markVendorAlertsUnread,
 } from "@/lib/actions/vendor-alerts"
 import type { AlertType, AlertSeverity, AlertStatus } from "@/lib/generated/prisma/client"
 
@@ -79,5 +80,14 @@ export function useMarkAllVendorAlertsRead() {
     success: (d) =>
       d.updated > 0 ? `${d.updated} alert(s) marked read` : "No unread alerts",
     error: "Failed to mark all read",
+  })
+}
+
+export function useMarkVendorAlertsUnread() {
+  return useAlertMutation(markVendorAlertsUnread, {
+    invalidate: INVALIDATE,
+    success: (d) =>
+      d.updated > 0 ? `${d.updated} alert(s) marked unread` : "No read alerts selected",
+    error: "Failed to mark unread",
   })
 }

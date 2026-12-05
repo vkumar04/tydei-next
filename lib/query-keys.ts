@@ -5,6 +5,8 @@ export const queryKeys = {
     all: ["contracts"] as const,
     list: (facilityId: string, filters?: Record<string, unknown>) =>
       ["contracts", "list", facilityId, filters] as const,
+    tieInCapitalLinkOptions: (vendorId: string, contractId: string | null) =>
+      ["contracts", "tieInCapitalLinkOptions", vendorId, contractId] as const,
     detail: (id: string, periodId?: string) =>
       ["contracts", "detail", id, periodId ?? null] as const,
     stats: (facilityId: string, scope?: string) =>

@@ -52,7 +52,7 @@ beforeEach(() => {
 })
 
 describe("acceptOrganizationInvitation", () => {
-  it("accepts through better-auth and then finalizes role and tier", async () => {
+  it("accepts through better-auth and then finalizes role and tier from that invitation", async () => {
     await expect(acceptOrganizationInvitation("inv-1")).resolves.toEqual({ ok: true, data: null })
     expect(acceptInvitationMock).toHaveBeenCalledWith(
       expect.objectContaining({ body: { invitationId: "inv-1" } }),
@@ -61,6 +61,7 @@ describe("acceptOrganizationInvitation", () => {
       userId: "u-1",
       organizationId: "org-v",
       resetAccessTier: true,
+      invitationId: "inv-1",
     })
     expect(undoMock).not.toHaveBeenCalled()
   })

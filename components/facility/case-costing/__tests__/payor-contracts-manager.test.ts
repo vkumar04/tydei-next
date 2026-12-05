@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest"
-import { parseCPTRatesFromText } from "@/components/facility/case-costing/payor-contracts-manager"
+import {
+  parseCPTRatesFromText,
+  payorTermStatusInitial,
+  payorTermStatusPayload,
+  payorTermStatusProblem,
+} from "@/components/facility/case-costing/payor-contracts-manager"
 
 describe("parseCPTRatesFromText", () => {
   it("parses comma-separated code, description, rate lines", () => {
@@ -34,5 +39,39 @@ describe("parseCPTRatesFromText", () => {
 
   it("returns empty for empty input", () => {
     expect(parseCPTRatesFromText("")).toEqual([])
+  })
+})
+
+describe("payor contract term and status edit", () => {
+  const initial = payorTermStatusInitial({
+    effectiveDate: "2025-01-01T00:00:00.000Z",
+    expirationDate: "2025-12-31T00:00:00.000Z",
+    storedStatus: "active",
+  })
+
+  it("starts from the stored status and calendar dates", () => {
+    expect(initial).toEqual({
+      effectiveDate: "2025-01-01",
+      expirationDate: "2025-12-31",
+      status: "active",
+    })
+  })
+
+  it("sends only the fields that changed, so an unchanged save writes nothing", () => {
+    expect(payorTermStatusPayload(initial, initial)).toEqual({})
+    expect(payorTermStatusPayload(initial, { ...initial, expirationDate: "2025-06-30" })).toEqual({
+      expirationDate: "2025-06-30",
+    })
+    expect(payorTermStatusPayload(initial, { ...initial, status: "draft" })).toEqual({
+      status: "draft",
+    })
+  })
+
+  it("refuses an expiration before the effective date or a blank date", () => {
+    expect(payorTermStatusProblem(initial)).toBeNull()
+    expect(payorTermStatusProblem({ ...initial, expirationDate: "2024-12-31" })).toMatch(
+      /before the effective date/,
+    )
+    expect(payorTermStatusProblem({ ...initial, effectiveDate: "" })).toMatch(/both/)
   })
 })

@@ -118,6 +118,12 @@ vi.mock("next/cache", () => ({
 
 import { setCasePayorContract } from "@/lib/actions/case-costing/payor-link"
 
+async function link(caseId: string, payorContractId: string | null) {
+  const result = await setCasePayorContract(caseId, payorContractId)
+  if (!result.ok) throw new Error(result.error)
+  return result.data
+}
+
 beforeEach(() => {
   for (const fn of Object.values(m)) fn.mockReset()
   state.facilityId = "fac-1"
@@ -157,7 +163,7 @@ const caseById = (id: string) => state.cases.find((c) => c.id === id)!
 
 describe("setCasePayorContract", () => {
   it("links a case to a contract of the same facility and marks it manual", async () => {
-    const result = await setCasePayorContract("case-1", "pc-2")
+    const result = await link("case-1", "pc-2")
     expect(result).toEqual({
       caseId: "case-1",
       payorContractId: "pc-2",
@@ -175,7 +181,7 @@ describe("setCasePayorContract", () => {
   })
 
   it("locks the contract row inside the caller's facility before it reads the case or the contract", async () => {
-    await setCasePayorContract("case-1", "pc-2")
+    await link("case-1", "pc-2")
     expect(state.events).toEqual([
       'lock:true:SELECT id FROM payor_contract WHERE id = ? AND "facilityId" = ? FOR UPDATE:pc-2,fac-1',
       "case.read",
@@ -184,7 +190,7 @@ describe("setCasePayorContract", () => {
   })
 
   it("clearing a link takes no contract lock", async () => {
-    await setCasePayorContract("case-linked", null)
+    await link("case-linked", null)
     expect(state.events).toEqual(["case.read"])
   })
 
@@ -192,7 +198,7 @@ describe("setCasePayorContract", () => {
     state.onLock = () => {
       state.contracts.find((c) => c.id === "pc-2")!.facilityId = "fac-2"
     }
-    await expect(setCasePayorContract("case-1", "pc-2")).rejects.toThrow(
+    await expect(link("case-1", "pc-2")).rejects.toThrow(
       /payor contract not found or not rate-eligible/,
     )
     expect(m.update).not.toHaveBeenCalled()
@@ -200,7 +206,7 @@ describe("setCasePayorContract", () => {
   })
 
   it("replaces an imported link and records the previous one in the audit log", async () => {
-    await setCasePayorContract("case-linked", "pc-2")
+    await link("case-linked", "pc-2")
     expect(caseById("case-linked")).toMatchObject({
       payorContractId: "pc-2",
       payorLinkSource: "manual",
@@ -219,7 +225,7 @@ describe("setCasePayorContract", () => {
   })
 
   it("clearing the link nulls the source as well", async () => {
-    const result = await setCasePayorContract("case-linked", null)
+    const result = await link("case-linked", null)
     expect(result).toEqual({
       caseId: "case-linked",
       payorContractId: null,
@@ -235,13 +241,13 @@ describe("setCasePayorContract", () => {
   })
 
   it("revalidates the case-costing dashboard", async () => {
-    await setCasePayorContract("case-1", "pc-1")
+    await link("case-1", "pc-1")
     expect(m.revalidatePath).toHaveBeenCalledWith("/dashboard/case-costing")
   })
 
   it("refuses a case that belongs to another facility", async () => {
-    await expect(setCasePayorContract("case-other", "pc-1")).rejects.toThrow(/case not found/)
-    await expect(setCasePayorContract("case-other", null)).rejects.toThrow(/case not found/)
+    await expect(link("case-other", "pc-1")).rejects.toThrow(/case not found/)
+    await expect(link("case-other", null)).rejects.toThrow(/case not found/)
     expect(m.update).not.toHaveBeenCalled()
     expect(m.logAudit).not.toHaveBeenCalled()
     expect(m.revalidatePath).not.toHaveBeenCalled()
@@ -249,7 +255,7 @@ describe("setCasePayorContract", () => {
   })
 
   it("refuses a payor contract that belongs to another facility", async () => {
-    await expect(setCasePayorContract("case-1", "pc-other")).rejects.toThrow(
+    await expect(link("case-1", "pc-other")).rejects.toThrow(
       /payor contract not found or not rate-eligible/,
     )
     expect(m.update).not.toHaveBeenCalled()
@@ -259,12 +265,12 @@ describe("setCasePayorContract", () => {
 
   it("the other facility's user cannot reach this facility's case or contract", async () => {
     state.facilityId = "fac-2"
-    await expect(setCasePayorContract("case-1", "pc-other")).rejects.toThrow(/case not found/)
-    await expect(setCasePayorContract("case-other", "pc-1")).rejects.toThrow(
+    await expect(link("case-1", "pc-other")).rejects.toThrow(/case not found/)
+    await expect(link("case-other", "pc-1")).rejects.toThrow(
       /payor contract not found or not rate-eligible/,
     )
     expect(m.update).not.toHaveBeenCalled()
-    await setCasePayorContract("case-other", "pc-other")
+    await link("case-other", "pc-other")
     expect(caseById("case-other")).toMatchObject({
       payorContractId: "pc-other",
       payorLinkSource: "manual",
@@ -273,7 +279,7 @@ describe("setCasePayorContract", () => {
 
   it("refuses a pending or draft contract, which would not price the case", async () => {
     for (const id of ["pc-pending", "pc-draft"]) {
-      await expect(setCasePayorContract("case-1", id)).rejects.toThrow(
+      await expect(link("case-1", id)).rejects.toThrow(
         /not rate-eligible\. Only active and expired contracts price cases/,
       )
     }
@@ -283,7 +289,7 @@ describe("setCasePayorContract", () => {
   })
 
   it("accepts an expired contract whose term covers the surgery date", async () => {
-    await setCasePayorContract("case-1", "pc-expired")
+    await link("case-1", "pc-expired")
     expect(caseById("case-1")).toMatchObject({
       payorContractId: "pc-expired",
       payorLinkSource: "manual",
@@ -291,7 +297,7 @@ describe("setCasePayorContract", () => {
   })
 
   it("refuses a surgery date before the contract's term", async () => {
-    await expect(setCasePayorContract("case-early", "pc-1")).rejects.toThrow(
+    await expect(link("case-early", "pc-1")).rejects.toThrow(
       "Could not link the case: its surgery date 2024-12-31 is outside the contract's term (2025-01-01 to 2025-12-31).",
     )
     expect(m.update).not.toHaveBeenCalled()
@@ -299,7 +305,7 @@ describe("setCasePayorContract", () => {
   })
 
   it("refuses a surgery date after the contract's term and keeps the existing link", async () => {
-    await expect(setCasePayorContract("case-late", "pc-2")).rejects.toThrow(
+    await expect(link("case-late", "pc-2")).rejects.toThrow(
       /surgery date 2026-01-01 is outside the contract's term/,
     )
     expect(m.update).not.toHaveBeenCalled()
@@ -311,33 +317,42 @@ describe("setCasePayorContract", () => {
   })
 
   it("accepts the first and the last day of the term", async () => {
-    await setCasePayorContract("case-first-day", "pc-1")
-    await setCasePayorContract("case-last-day", "pc-1")
+    await link("case-first-day", "pc-1")
+    await link("case-last-day", "pc-1")
     expect(caseById("case-first-day").payorContractId).toBe("pc-1")
     expect(caseById("case-last-day").payorContractId).toBe("pc-1")
   })
 
   it("clearing never checks the term", async () => {
-    await setCasePayorContract("case-late", null)
+    await link("case-late", null)
     expect(caseById("case-late")).toMatchObject({ payorContractId: null, payorLinkSource: null })
   })
 
   it("refuses an unknown contract id", async () => {
-    await expect(setCasePayorContract("case-1", "pc-missing")).rejects.toThrow(
+    await expect(link("case-1", "pc-missing")).rejects.toThrow(
       /payor contract not found or not rate-eligible/,
     )
   })
 
   it("blocks the read-only tier before reading anything", async () => {
     state.canMutate = false
-    await expect(setCasePayorContract("case-1", "pc-1")).rejects.toThrow(/read-only/)
+    await expect(link("case-1", "pc-1")).rejects.toThrow(/read-only/)
     expect(m.update).not.toHaveBeenCalled()
     expect(m.logAudit).not.toHaveBeenCalled()
   })
 
   it("rejects an empty id instead of treating it as a clear", async () => {
-    await expect(setCasePayorContract("case-1", "")).rejects.toThrow()
-    await expect(setCasePayorContract("", "pc-1")).rejects.toThrow()
+    await expect(link("case-1", "")).rejects.toThrow()
+    await expect(link("", "pc-1")).rejects.toThrow()
     expect(m.update).not.toHaveBeenCalled()
+  })
+
+  it("returns the refusal as a readable failure instead of throwing", async () => {
+    const result = await setCasePayorContract("case-early", "pc-1")
+    expect(result).toEqual({
+      ok: false,
+      error:
+        "Could not link the case: its surgery date 2024-12-31 is outside the contract's term (2025-01-01 to 2025-12-31).",
+    })
   })
 })

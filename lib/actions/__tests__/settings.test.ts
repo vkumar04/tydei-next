@@ -18,7 +18,9 @@ const {
   authCreateInvitationMock,
   facilityAssignmentDeleteManyMock,
   divisionMemberDeleteManyMock,
+  invitationUpdateManyMock,
 } = vi.hoisted(() => ({
+  invitationUpdateManyMock: vi.fn(),
   facilityAssignmentDeleteManyMock: vi.fn(),
   divisionMemberDeleteManyMock: vi.fn(),
   memberFindFirstMock: vi.fn(),
@@ -48,7 +50,7 @@ vi.mock("@/lib/db", () => {
       delete: memberDeleteMock,
       update: memberUpdateMock,
     },
-    invitation: { create: invitationCreateMock },
+    invitation: { create: invitationCreateMock, updateMany: invitationUpdateManyMock },
     vendor: {
       findUniqueOrThrow: vendorFindUniqueOrThrowMock,
       update: vendorUpdateMock,
@@ -177,6 +179,55 @@ describe("Charles audit — settings.ts role-escalation gates", () => {
           }),
         }),
       )
+    })
+
+    it("stores read-only access on the invitation by default", async () => {
+      asUser("u-admin", "facility")
+      memberFindFirstMock.mockResolvedValue({ role: "owner" })
+      authCreateInvitationMock.mockResolvedValue({ id: "inv-9" })
+      await expect(
+        inviteTeamMember({ organizationId: "org-1", email: "ro@example.com", role: "member" }),
+      ).resolves.toEqual({ ok: true, data: null })
+      expect(invitationUpdateManyMock).toHaveBeenCalledWith({
+        where: { id: "inv-9", organizationId: "org-1" },
+        data: { accessTier: "user" },
+      })
+    })
+
+    it("stores the access tier the inviter chose, separately from the role", async () => {
+      asUser("u-admin", "facility")
+      memberFindFirstMock.mockResolvedValue({ role: "owner" })
+      authCreateInvitationMock.mockResolvedValue({ id: "inv-10" })
+      await inviteTeamMember({
+        organizationId: "org-1",
+        email: "adv@example.com",
+        role: "member",
+        accessTier: "advanced",
+      })
+      expect(authCreateInvitationMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.not.objectContaining({ accessTier: expect.anything() }),
+        }),
+      )
+      expect(invitationUpdateManyMock).toHaveBeenCalledWith({
+        where: { id: "inv-10", organizationId: "org-1" },
+        data: { accessTier: "advanced" },
+      })
+    })
+
+    it("refuses an unknown access tier before creating anything", async () => {
+      asUser("u-admin", "facility")
+      memberFindFirstMock.mockResolvedValue({ role: "owner" })
+      await expect(
+        inviteTeamMember({
+          organizationId: "org-1",
+          email: "x@example.com",
+          role: "member",
+          accessTier: "root",
+        }),
+      ).resolves.toMatchObject({ ok: false })
+      expect(authCreateInvitationMock).not.toHaveBeenCalled()
+      expect(invitationUpdateManyMock).not.toHaveBeenCalled()
     })
 
     it("returns the hook's refusal message instead of throwing", async () => {

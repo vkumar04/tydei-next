@@ -37,17 +37,26 @@ import { ACCESS_TIERS, type AccessTier } from "@/lib/auth/permissions"
 
 const INVITE_LIMIT_PER_HOUR = 20
 
-async function sendInvitation(body: {
-  email: string
-  role: "admin" | "member"
-  organizationId: string
-  resend?: boolean
-}): Promise<SafeResult<null>> {
+async function sendInvitation(
+  body: {
+    email: string
+    role: "admin" | "member"
+    organizationId: string
+    resend?: boolean
+  },
+  accessTier: AccessTier | null = null,
+): Promise<SafeResult<null>> {
   try {
     const requestHeaders = await headers()
-    const { emailFailed } = await trackEmailDelivery(() =>
+    const { result, emailFailed } = await trackEmailDelivery(() =>
       auth.api.createInvitation({ body, headers: requestHeaders }),
     )
+    if (accessTier && result?.id) {
+      await prisma.invitation.updateMany({
+        where: { id: result.id, organizationId: body.organizationId },
+        data: { accessTier },
+      })
+    }
     if (emailFailed) {
       return {
         ok: false,
@@ -73,6 +82,7 @@ const inviteTeamMemberInputSchema = z.object({
   organizationId: z.string().min(1),
   email: z.email(),
   role: inviteRoleSchema,
+  accessTier: accessTierSchema.default("user"),
 })
 
 const safeRoleSegment = z
@@ -463,6 +473,7 @@ export async function inviteTeamMember(input: {
   organizationId: string
   email: string
   role: string
+  accessTier?: string
 }): Promise<SafeResult<null>> {
   try {
     const parsed = inviteTeamMemberInputSchema.parse(input)
@@ -472,11 +483,14 @@ export async function inviteTeamMember(input: {
     if (!withinInviteLimit(parsed.organizationId)) {
       return { ok: false, error: INVITE_LIMIT_MESSAGE }
     }
-    return await sendInvitation({
-      email: parsed.email,
-      role: parsed.role,
-      organizationId: parsed.organizationId,
-    })
+    return await sendInvitation(
+      {
+        email: parsed.email,
+        role: parsed.role,
+        organizationId: parsed.organizationId,
+      },
+      parsed.accessTier,
+    )
   } catch (err) {
     unstable_rethrow(err)
     return failAction("[inviteTeamMember]", err, "Could not send the invitation. Try again.", {
@@ -496,6 +510,7 @@ export interface PendingInvitation {
   id: string
   email: string
   role: string
+  accessTier: AccessTier
   createdAt: string
   expiresAt: string
   expired: boolean
@@ -509,7 +524,14 @@ export async function getPendingInvitations(
   await assertCallerCanManage(session.user.id, organizationId)
   const rows = await prisma.invitation.findMany({
     where: { organizationId, status: "pending" },
-    select: { id: true, email: true, role: true, createdAt: true, expiresAt: true },
+    select: {
+      id: true,
+      email: true,
+      role: true,
+      accessTier: true,
+      createdAt: true,
+      expiresAt: true,
+    },
     orderBy: { createdAt: "desc" },
   })
   const now = Date.now()
@@ -517,6 +539,7 @@ export async function getPendingInvitations(
     id: r.id,
     email: r.email,
     role: baseRoleSegment(r.role ?? "member"),
+    accessTier: r.accessTier ?? "user",
     createdAt: r.createdAt.toISOString(),
     expiresAt: r.expiresAt.toISOString(),
     expired: r.expiresAt.getTime() <= now,
@@ -530,6 +553,7 @@ async function callerPendingInvitation(
   id: string
   email: string
   role: string | null
+  accessTier: AccessTier | null
   organizationId: string
   expiresAt: Date
 }> {
@@ -546,7 +570,14 @@ async function callerPendingInvitation(
       organizationId: callerMember.organizationId,
       status: "pending",
     },
-    select: { id: true, email: true, role: true, organizationId: true, expiresAt: true },
+    select: {
+      id: true,
+      email: true,
+      role: true,
+      accessTier: true,
+      organizationId: true,
+      expiresAt: true,
+    },
   })
   if (!invitation) throw new UserFacingError("Invitation not found")
   await assertCallerCanManage(userId, invitation.organizationId)
@@ -570,12 +601,15 @@ export async function resendTeamInvitation(
       .catch("member")
       .parse(baseRoleSegment(invitation.role ?? "member"))
     const expired = invitation.expiresAt.getTime() <= Date.now()
-    const sent = await sendInvitation({
-      email: invitation.email,
-      role,
-      organizationId: invitation.organizationId,
-      resend: !expired,
-    })
+    const sent = await sendInvitation(
+      {
+        email: invitation.email,
+        role,
+        organizationId: invitation.organizationId,
+        resend: !expired,
+      },
+      invitation.accessTier,
+    )
     if (expired && (sent.ok || sent.code === "EMAIL_NOT_SENT")) {
       const cancelled = await cancelInvitationViaAuth(invitation.id).catch((err: unknown) => {
         unstable_rethrow(err)

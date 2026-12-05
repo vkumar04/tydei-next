@@ -179,6 +179,7 @@ export async function finalizeAcceptedMembership(args: {
   userId: string
   organizationId: string
   resetAccessTier: boolean
+  invitationId?: string | null
 }): Promise<void> {
   const portal = await organizationPortal(args.organizationId)
   await prisma.$transaction(async (tx) => {
@@ -187,9 +188,15 @@ export async function finalizeAcceptedMembership(args: {
       await tx.user.update({ where: { id: args.userId }, data: { role: portal } })
     }
     if (args.resetAccessTier) {
+      const invitation = args.invitationId
+        ? await tx.invitation.findFirst({
+            where: { id: args.invitationId, organizationId: args.organizationId },
+            select: { accessTier: true },
+          })
+        : null
       await tx.member.updateMany({
         where: { userId: args.userId, organizationId: args.organizationId },
-        data: { accessTier: "user" },
+        data: { accessTier: invitation?.accessTier ?? "user" },
       })
     }
   })
@@ -221,6 +228,7 @@ export async function _hookAfterRemoveMember(userId: string): Promise<void> {
 export async function _hookAfterAcceptInvitation(args: {
   userId: string
   organizationId: string
+  invitationId?: string | null
 }): Promise<void> {
   try {
     await finalizeAcceptedMembership({ ...args, resetAccessTier: true })
@@ -489,10 +497,11 @@ export const auth = betterAuth({
         beforeCancelInvitation: async ({ cancelledBy, organization: org }) => {
           await _hookAssertActorCan({ userId: cancelledBy.id, organizationId: org.id, permission: "members.manage" })
         },
-        afterAcceptInvitation: async ({ member, user, organization: org }) => {
+        afterAcceptInvitation: async ({ invitation, member, user, organization: org }) => {
           await _hookAfterAcceptInvitation({
             userId: member.userId ?? user.id,
             organizationId: org.id,
+            invitationId: invitation.id,
           })
         },
         beforeUpdateOrganization: async ({ user, member }) => {

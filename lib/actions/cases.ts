@@ -9,11 +9,16 @@ import type { CaseInput, CaseSupplyInput } from "@/lib/validators/cases"
 import { serialize } from "@/lib/serialize"
 import { logAudit } from "@/lib/audit"
 import {
+  pricedCaseFields,
   resolveCaseReimbursement,
   scheduleContractName,
 } from "@/lib/case-costing/cpt-rate-map"
 import type { ReimbursementBasis } from "@/lib/case-costing/reimbursement-basis"
-import { loadPayorRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
+import {
+  loadPayorRateSchedule,
+  payorRateEligibleWhere,
+} from "@/lib/case-costing/payor-rate-schedule"
+import { payorContractTermContains } from "@/lib/case-costing/payor-contract-term"
 import {
   avgMarginPerPricedCase,
   pricedCaseMargin,
@@ -46,6 +51,14 @@ export interface CaseWithRelations {
   supplyCount: number
 }
 
+export interface CasePayorContractOption {
+  id: string
+  payorName: string
+  contractNumber: string
+  effectiveDate: string
+  expirationDate: string
+}
+
 export interface CaseDetail {
   id: string
   caseNumber: string
@@ -54,12 +67,21 @@ export interface CaseDetail {
   primaryCptCode: string | null
   timeInOr: string | null
   timeOutOr: string | null
+  payorClass: string | null
   totalSpend: number
   totalReimbursement: number
   reimbursementBasis: ReimbursementBasis
   reimbursementContractName: string | null
   margin: number
   complianceStatus: string
+  payorLink: {
+    payorContractId: string | null
+    source: string | null
+    contract: CasePayorContractOption | null
+    honored: boolean
+    inTerm: boolean
+  }
+  payorContractOptions: CasePayorContractOption[]
   procedures: { id: string; cptCode: string; description: string | null }[]
   supplies: {
     id: string
@@ -190,18 +212,56 @@ export async function getCases(input: {
   })
 }
 
-export async function getCase(id: string): Promise<CaseDetail> {
+function payorContractOption(c: {
+  id: string
+  payorName: string
+  contractNumber: string
+  effectiveDate: Date
+  expirationDate: Date
+}): CasePayorContractOption {
+  return {
+    id: c.id,
+    payorName: c.payorName,
+    contractNumber: c.contractNumber,
+    effectiveDate: c.effectiveDate.toISOString().slice(0, 10),
+    expirationDate: c.expirationDate.toISOString().slice(0, 10),
+  }
+}
+
+const casePayorContractOptionSelect = {
+  id: true,
+  payorName: true,
+  contractNumber: true,
+  effectiveDate: true,
+  expirationDate: true,
+} satisfies Prisma.PayorContractSelect
+
+export async function getCase(id: string): Promise<CaseDetail | null> {
   const { facility } = await requireFacility()
 
-  const [c, cptRateSchedule] = await Promise.all([
-    prisma.case.findUniqueOrThrow({
-      where: { id, facilityId: facility.id },
-      include: {
-        procedures: true,
-        supplies: true,
-      },
-    }),
+  const c = await prisma.case.findFirst({
+    where: { id, facilityId: facility.id },
+    include: {
+      procedures: true,
+      supplies: true,
+    },
+  })
+  if (!c) return null
+
+  const [cptRateSchedule, eligibleContracts, linkedContract] = await Promise.all([
     loadPayorRateSchedule(facility.id),
+    prisma.payorContract.findMany({
+      where: payorRateEligibleWhere(facility.id),
+      select: casePayorContractOptionSelect,
+      orderBy: [{ payorName: "asc" }, { effectiveDate: "desc" }],
+      take: 500,
+    }),
+    c.payorContractId
+      ? prisma.payorContract.findFirst({
+          where: { id: c.payorContractId, facilityId: facility.id },
+          select: casePayorContractOptionSelect,
+        })
+      : Promise.resolve(null),
   ])
   const reimbursement = resolveCaseReimbursement(
     {
@@ -214,7 +274,10 @@ export async function getCase(id: string): Promise<CaseDetail> {
     cptRateSchedule,
     c.dateOfSurgery,
   )
-  const effectiveReimbursement = reimbursement.amount
+  const priced = pricedCaseFields(reimbursement)
+  const linkHonored = Boolean(
+    linkedContract && eligibleContracts.some((e) => e.id === linkedContract.id),
+  )
 
   return serialize({
     id: c.id,
@@ -224,15 +287,27 @@ export async function getCase(id: string): Promise<CaseDetail> {
     primaryCptCode: c.primaryCptCode,
     timeInOr: c.timeInOr,
     timeOutOr: c.timeOutOr,
+    payorClass: c.payorClass,
     totalSpend: Number(c.totalSpend),
-    totalReimbursement: effectiveReimbursement,
-    reimbursementBasis: reimbursement.basis,
+    ...priced,
     reimbursementContractName: scheduleContractName(
       cptRateSchedule,
       reimbursement.payorContractId,
     ),
-    margin: effectiveReimbursement - Number(c.totalSpend),
+    margin: priced.totalReimbursement - Number(c.totalSpend),
     complianceStatus: c.complianceStatus,
+    payorLink: {
+      payorContractId: c.payorContractId,
+      source: c.payorContractId ? c.payorLinkSource : null,
+      contract: linkedContract ? payorContractOption(linkedContract) : null,
+      honored: linkHonored,
+      inTerm: linkedContract
+        ? payorContractTermContains(linkedContract, c.dateOfSurgery)
+        : false,
+    },
+    payorContractOptions: eligibleContracts
+      .filter((e) => payorContractTermContains(e, c.dateOfSurgery))
+      .map(payorContractOption),
     procedures: c.procedures.map((p) => ({
       id: p.id,
       cptCode: p.cptCode,

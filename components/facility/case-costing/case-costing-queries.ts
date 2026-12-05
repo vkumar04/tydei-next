@@ -11,9 +11,15 @@ import {
 import { getFacilityCaseCompliance } from "@/lib/actions/case-costing/compliance"
 import { getFacilityPayorMix } from "@/lib/actions/case-costing/payor-mix"
 import { getPayorContractsForFacility } from "@/lib/actions/case-costing/payor-margin"
+import { getCase } from "@/lib/actions/cases"
 import { queryKeys } from "@/lib/query-keys"
 
 export const caseCostingQueries = {
+  caseDetail: (id: string) =>
+    queryOptions({
+      queryKey: queryKeys.cases.detail(id),
+      queryFn: () => getCase(id),
+    }),
   cases: (facilityId: string, filters: GetCasesForFacilityFilters) =>
     queryOptions({
       queryKey: queryKeys.cases.costingCases(facilityId, filters),

@@ -116,6 +116,7 @@ function contractToFormValues(
         : null,
     isGrouped: undefined,
     additionalFacilityIds: undefined,
+    tieInCapitalContractId: contract.tieInCapitalContractId ?? null,
   }
 }
 

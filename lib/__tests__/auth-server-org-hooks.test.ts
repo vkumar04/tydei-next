@@ -15,7 +15,9 @@ const {
   invitationUpdateManyMock,
   facilityAssignmentDeleteManyMock,
   divisionMemberDeleteManyMock,
+  invitationFindFirstMock,
 } = vi.hoisted(() => ({
+  invitationFindFirstMock: vi.fn(),
   memberUpdateManyMock: vi.fn(),
   memberDeleteManyMock: vi.fn(),
   invitationUpdateManyMock: vi.fn(),
@@ -48,7 +50,11 @@ vi.mock("@/lib/db", () => {
       update: userUpdateMock,
     },
     organization: { findUnique: organizationFindUniqueMock },
-    invitation: { findMany: invitationFindManyMock, updateMany: invitationUpdateManyMock },
+    invitation: {
+      findMany: invitationFindManyMock,
+      findFirst: invitationFindFirstMock,
+      updateMany: invitationUpdateManyMock,
+    },
     facilityAssignment: { deleteMany: facilityAssignmentDeleteManyMock },
     divisionMember: { deleteMany: divisionMemberDeleteManyMock },
     $transaction: (arg: unknown): Promise<unknown> =>
@@ -261,6 +267,40 @@ describe("organizationHooks — after accept", () => {
       where: { userId: "u-1", organizationId: "org-v" },
       data: { accessTier: "user" },
     })
+  })
+
+  it("gives the new member the access tier stored on the invitation it accepted", async () => {
+    userFindUniqueMock.mockResolvedValue({ role: "facility" })
+    organizationFindUniqueMock.mockResolvedValue({ facility: { id: "f-1" }, vendor: null })
+    invitationFindFirstMock.mockResolvedValue({ accessTier: "advanced" })
+    await _hookAfterAcceptInvitation({ userId: "u-1", organizationId: "org-f", invitationId: "inv-1" })
+    expect(invitationFindFirstMock).toHaveBeenCalledWith({
+      where: { id: "inv-1", organizationId: "org-f" },
+      select: { accessTier: true },
+    })
+    expect(memberUpdateManyMock).toHaveBeenCalledWith({
+      where: { userId: "u-1", organizationId: "org-f" },
+      data: { accessTier: "advanced" },
+    })
+  })
+
+  it("a read-only invitation, or one with no stored tier, makes the member read-only", async () => {
+    userFindUniqueMock.mockResolvedValue({ role: "facility" })
+    organizationFindUniqueMock.mockResolvedValue({ facility: { id: "f-1" }, vendor: null })
+    for (const stored of [{ accessTier: "user" }, { accessTier: null }, null]) {
+      memberUpdateManyMock.mockClear()
+      invitationFindFirstMock.mockResolvedValue(stored)
+      await finalizeAcceptedMembership({
+        userId: "u-1",
+        organizationId: "org-f",
+        resetAccessTier: true,
+        invitationId: "inv-1",
+      })
+      expect(memberUpdateManyMock).toHaveBeenCalledWith({
+        where: { userId: "u-1", organizationId: "org-f" },
+        data: { accessTier: "user" },
+      })
+    }
   })
 
   it("never throws, so better-auth's accept is not failed by a fix-up error", async () => {
