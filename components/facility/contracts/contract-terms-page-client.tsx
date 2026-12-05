@@ -144,6 +144,7 @@ export function ContractTermsPageClient({ contractId }: ContractTermsPageClientP
     }
     setEditTerms(termsToSave)
     setSaving(true)
+    const saved = [...termsToSave]
     try {
       const existingIds = new Set((terms ?? []).map((t) => t.id))
       const editIds = new Set(termsToSave.filter((t) => t.id).map((t) => t.id!))
@@ -154,14 +155,15 @@ export function ContractTermsPageClient({ contractId }: ContractTermsPageClientP
         }
       }
 
-      for (const term of termsToSave) {
+      for (const [index, term] of termsToSave.entries()) {
         if (term.id && existingIds.has(term.id)) {
           const { id, tiers, ...rest } = term
           await updateContractTerm(id!, rest)
           await upsertContractTiers(id!, tiers)
         } else {
           const { id: _id, ...rest } = term
-          await createContractTerm({ ...rest, contractId })
+          const created = await createContractTerm({ ...rest, contractId })
+          saved[index] = { ...term, id: created.id }
         }
       }
 
@@ -175,7 +177,10 @@ export function ContractTermsPageClient({ contractId }: ContractTermsPageClientP
       await queryClient.invalidateQueries({
         queryKey: queryKeys.contractTerms.list(contractId),
       })
-      toast.error(clientErrorMessage(error, "Failed to save terms. Reload to see what was saved."))
+      setEditTerms(saved)
+      toast.error(
+        `${clientErrorMessage(error, "Failed to save terms").replace(/\.+$/, "")}. Terms before the failure were saved; fix the problem and save again.`,
+      )
     } finally {
       setSaving(false)
     }
