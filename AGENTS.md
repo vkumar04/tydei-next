@@ -765,7 +765,9 @@ never the test.
   dashboard's rebate yield is rebates earned YTD (pay period ended Jan 1 –
   today) over the spend those rebates were paid on, inside the same pay
   periods (`loadFacilityRebateYield`, `lib/dashboard/rebate-yield.ts`, on the
-  Compare helpers below), so it can never exceed the contracts' tier rates.
+  Compare helpers below), so numerator and denominator share one basis. It
+  can still read above a percent tier rate when a rebate row has no pay
+  period start (earned, no spend interval) or a tier pays fixed dollars.
   Cash received
   in the window (`sumCollectedRebatesInWindow`, `totalRebatesCollectedYTD`) is
   a separate figure — a prior-year rebate paid this year belongs to it and
