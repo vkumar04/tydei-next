@@ -86,7 +86,7 @@ export function VendorTieInMembershipsCard() {
               <Progress
                 value={bundle.self.metPct}
                 className={
-                  bundle.self.metPct >= 100
+                  bundle.self.compliant
                     ? "[&>div]:bg-emerald-500"
                     : bundle.self.metPct >= 75
                       ? "[&>div]:bg-yellow-500"

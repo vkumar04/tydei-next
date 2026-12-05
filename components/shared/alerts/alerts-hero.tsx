@@ -5,6 +5,7 @@ import { Bell, Check, CheckCircle2 } from "lucide-react"
 import { HeroStat } from "@/components/shared/stats/hero-stat"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { markAllReadTitle } from "@/lib/alerts/mark-all-read-title"
 
 export interface AlertsHeroProps {
   offContractCount: number
@@ -71,15 +72,17 @@ export function AlertsHero({
               All clear
             </Badge>
           )}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onMarkAllRead}
-            disabled={isMarkingAllRead || unreadCount === 0}
-          >
-            <Check className="mr-2 h-4 w-4" />
-            Mark All Read
-          </Button>
+          <span title={markAllReadTitle(unreadCount)}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onMarkAllRead}
+              disabled={isMarkingAllRead || unreadCount === 0}
+            >
+              <Check className="mr-2 h-4 w-4" />
+              Mark All Read
+            </Button>
+          </span>
         </div>
       </div>
 

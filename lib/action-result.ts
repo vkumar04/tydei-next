@@ -33,11 +33,83 @@ export function isActionFailure(value: unknown): value is ActionFailure {
   )
 }
 
+type ZodIssue = ZodError["issues"][number]
+
+function humanizeFieldName(name: string): string {
+  const words = name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .toLowerCase()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+function singular(name: string): string {
+  const words = humanizeFieldName(name)
+  return words.endsWith("ies")
+    ? `${words.slice(0, -3)}y`
+    : words.endsWith("s")
+      ? words.slice(0, -1)
+      : words
+}
+
+function zodIssueLocation(path: readonly PropertyKey[]): { field: string | null; within: string } {
+  const parts: string[] = []
+  let field: string | null = null
+  for (let i = 0; i < path.length; i++) {
+    const key = path[i]
+    const next = path[i + 1]
+    if (typeof key === "string" && typeof next === "number") {
+      const label = singular(key)
+      parts.push(`${parts.length > 0 ? label.toLowerCase() : label} ${next + 1}`)
+      i++
+    } else if (typeof key === "string") {
+      field = key
+    }
+  }
+  return { field: field ? humanizeFieldName(field) : null, within: parts.join(", ") }
+}
+
+function formatBound(value: unknown): string {
+  if (typeof value === "bigint") return value.toString()
+  return typeof value === "number" ? value.toLocaleString("en-US") : String(value)
+}
+
+function zodIssueRule(issue: ZodIssue): string | null {
+  if (issue.code === "too_small") {
+    const min = formatBound(issue.minimum)
+    if (issue.origin === "string") return `must be at least ${min} characters`
+    if (issue.origin === "array" || issue.origin === "set") return `needs at least ${min}`
+    return issue.inclusive === false ? `must be more than ${min}` : `must be ${min} or more`
+  }
+  if (issue.code === "too_big") {
+    const max = formatBound(issue.maximum)
+    if (issue.origin === "string") return `must be at most ${max} characters`
+    if (issue.origin === "array" || issue.origin === "set") return `allows at most ${max}`
+    return issue.inclusive === false ? `must be less than ${max}` : `must be ${max} or less`
+  }
+  if (issue.code === "invalid_value" && issue.values.length > 0 && issue.values.length <= 12) {
+    return `must be one of ${issue.values.map((v) => String(v)).join(", ")}`
+  }
+  if (issue.code === "invalid_type") {
+    return issue.input === undefined || issue.input === null
+      ? "is required"
+      : `must be a ${issue.expected}`
+  }
+  return null
+}
+
 export function zodIssueMessage(err: ZodError): string {
   const first = err.issues[0]
   if (!first) return "The request was not valid."
-  const path = first.path.map(String).join(".")
-  return path ? `${path}: ${first.message}` : first.message
+  const { field, within } = zodIssueLocation(first.path)
+  const rule = field ? zodIssueRule(first) : null
+  const sentence = field
+    ? rule
+      ? `${field} ${rule}`
+      : `${field}: ${first.message}`
+    : first.message
+  return within ? `${within}: ${sentence}` : sentence
 }
 
 export function userFacingMessage(err: unknown, fallback: string): string {

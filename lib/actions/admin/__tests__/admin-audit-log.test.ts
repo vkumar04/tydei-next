@@ -73,6 +73,19 @@ describe("adminListAuditLog", () => {
     })
   })
 
+  it("lists each entity type once, whichever spelling the rows used", async () => {
+    groupBy.mockResolvedValue([
+      { entityType: "cogRecord" },
+      { entityType: "cog_record" },
+      { entityType: "contractDocument" },
+      { entityType: "contract_document" },
+      { entityType: "contract" },
+    ])
+    expect(await adminGetAuditLogFacets()).toEqual({
+      entityTypes: ["cog_record", "contract", "contract_document"],
+    })
+  })
+
   it("lists entity types for the filter", async () => {
     groupBy.mockResolvedValue([{ entityType: "contract" }, { entityType: "facility" }])
     expect(await adminGetAuditLogFacets()).toEqual({ entityTypes: ["contract", "facility"] })
@@ -101,7 +114,7 @@ describe("auditLogWhere", () => {
     expect(where).toEqual({
       AND: [
         { action: { contains: "contract.", mode: "insensitive" } },
-        { entityType: "contract" },
+        { entityType: { in: ["contract"] } },
         {
           user: {
             OR: [
@@ -123,6 +136,12 @@ describe("auditLogWhere", () => {
           },
         },
       ],
+    })
+  })
+
+  it("matches both spellings of a deduped entity type", () => {
+    expect(auditLogWhere(parse({ entityType: "cog_record" }))).toEqual({
+      AND: [{ entityType: { in: ["cog_record", "cogRecord"] } }],
     })
   })
 

@@ -167,6 +167,29 @@ describe("importCPTRates", () => {
     )
   })
 
+  it("records the rows the file preview skipped and the duplicate keys it collapsed", async () => {
+    storedCptRates = []
+    await importCPTRates("pc-1", [{ cptCode: "29881", rate: 1250 }], {
+      skippedInFile: 4,
+      duplicateKeysInFile: 2,
+    })
+    expect(logAuditMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "payor_contract.rates_imported",
+        metadata: expect.objectContaining({ skipped: 0, skippedInFile: 4, duplicateKeysInFile: 2 }),
+      }),
+    )
+  })
+
+  it("refuses malformed file stats without writing", async () => {
+    const result = await importCPTRates("pc-1", [{ cptCode: "29881", rate: 1250 }], {
+      skippedInFile: -1,
+      duplicateKeysInFile: 0,
+    })
+    expect(result.ok).toBe(false)
+    expect(logAuditMock).not.toHaveBeenCalled()
+  })
+
   it("returns a readable error for a non-array payload and never writes", async () => {
     const result = await importCPTRates("pc-1", "not-an-array")
     expect(result.ok).toBe(false)

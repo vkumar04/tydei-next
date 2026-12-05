@@ -21,9 +21,11 @@ import {
 } from "@/lib/reports/export-formatters"
 import { INVOICE_FLAG_LABEL, type InvoiceFlag } from "@/lib/invoices/validation"
 import {
+  allInvoicesTabLabel,
   invoiceStatusLabel,
   invoiceTabBuckets,
   isDisputeOpen,
+  isVoidStatus,
 } from "@/lib/invoices/status"
 import {
   InvoiceValidationHero,
@@ -317,7 +319,12 @@ export function InvoiceValidationClient({
           <TabsTrigger value="disputed">
             Disputed ({disputedInvoices.length})
           </TabsTrigger>
-          <TabsTrigger value="all">All ({searchFiltered.length})</TabsTrigger>
+          <TabsTrigger value="all">
+            {allInvoicesTabLabel(
+              searchFiltered.length,
+              searchFiltered.filter((inv) => isVoidStatus(inv.status)).length,
+            )}
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="awaiting" className="mt-4">
           {renderTable(awaitingInvoices, "No invoices awaiting review.")}

@@ -107,3 +107,7 @@ export async function importPayorCptRatesAtomically(
     }
   })
 }
+
+export function defaultPayorContractNumber(effectiveDate: string): string {
+  return `Effective ${effectiveDate}`
+}

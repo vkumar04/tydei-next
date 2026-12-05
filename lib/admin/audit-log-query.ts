@@ -45,6 +45,29 @@ export const adminAuditLogQuerySchema = z.object({
 export type AdminAuditLogQueryInput = z.input<typeof adminAuditLogQuerySchema>
 export type AdminAuditLogQuery = z.output<typeof adminAuditLogQuerySchema>
 
+export function normalizeAuditEntityType(entityType: string): string {
+  return entityType
+    .trim()
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/[\s-]+/g, "_")
+    .toLowerCase()
+}
+
+function camelAuditEntityType(snake: string): string {
+  return snake.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase())
+}
+
+export function auditEntityTypeVariants(entityType: string): string[] {
+  const snake = normalizeAuditEntityType(entityType)
+  return [...new Set([entityType, snake, camelAuditEntityType(snake)])]
+}
+
+export function auditEntityTypeFacets(stored: readonly string[]): string[] {
+  return [...new Set(stored.map(normalizeAuditEntityType))]
+    .filter((t) => t.length > 0)
+    .sort((a, b) => a.localeCompare(b))
+}
+
 function nextDay(day: string): Date {
   const d = new Date(`${day}T00:00:00Z`)
   d.setUTCDate(d.getUTCDate() + 1)
@@ -54,7 +77,7 @@ function nextDay(day: string): Date {
 export function auditLogWhere(q: AdminAuditLogQuery): Prisma.AuditLogWhereInput {
   const and: Prisma.AuditLogWhereInput[] = []
   if (q.action) and.push({ action: insensitiveContains(q.action) })
-  if (q.entityType) and.push({ entityType: q.entityType })
+  if (q.entityType) and.push({ entityType: { in: auditEntityTypeVariants(q.entityType) } })
   if (q.actor) {
     and.push({
       user: {

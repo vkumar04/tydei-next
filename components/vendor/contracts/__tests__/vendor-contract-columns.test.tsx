@@ -8,6 +8,8 @@ import {
   type ContractWithFacility,
 } from "@/components/vendor/contracts/vendor-contract-columns"
 import { DataTable } from "@/components/shared/tables/data-table"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 
 const base: ContractWithFacility = {
   id: "c-own",
@@ -104,5 +106,22 @@ describe("vendor contract list — rows managed by the primary vendor", () => {
   it("keeps a grouped-secondary row unlinked", () => {
     expect(vendorContractHref(restricted)).toBeNull()
     expect(cellHtml(column("name"), restricted)).not.toContain("<a ")
+  })
+})
+
+describe("vendor contract list — a draft with no dates", () => {
+  it("shows a dash for a missing end date, never today", () => {
+    const draft: ContractWithFacility = { ...base, id: "p-1", effectiveDate: null, expirationDate: null, pendingStatus: "draft" }
+    expect(cellHtml(column("expirationDate"), draft)).toBe("—")
+  })
+
+  it("maps a pending submission's missing dates to null", () => {
+    const src = readFileSync(
+      join(process.cwd(), "components/vendor/contracts/vendor-contract-list.tsx"),
+      "utf8",
+    )
+    expect(src).toContain("effectiveDate: pc.effectiveDate ? new Date(pc.effectiveDate) : null")
+    expect(src).toContain("expirationDate: pc.expirationDate ? new Date(pc.expirationDate) : null")
+    expect(src).not.toMatch(/Date\) : new Date\(\)/)
   })
 })

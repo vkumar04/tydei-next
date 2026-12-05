@@ -134,7 +134,8 @@ describe("POST /api/import-pending-contract", () => {
     const res = await postJson({ ...payload, submission: { ...payload.submission, contractName: "" } })
     expect(res.status).toBe(400)
     const body = (await res.json()) as { error: string }
-    expect(body.error).toMatch(/^Invalid contract submission: submission\.contractName: /)
+    expect(body.error).toMatch(/^Invalid contract submission: Contract name /)
+    expect(body.error).not.toContain("submission.")
   })
 
   it("accepts an 80,000-SKU submission well past the server-action limit", async () => {

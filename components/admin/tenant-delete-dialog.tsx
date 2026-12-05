@@ -35,6 +35,7 @@ interface TenantDeleteDialogProps {
   onOpenChange: (open: boolean) => void
   onConfirm: (input: { id: string; confirmName: string }) => Promise<void> | void
   isLoading: boolean
+  blockedReason?: string | null
 }
 
 export function TenantDeleteDialog({
@@ -43,6 +44,7 @@ export function TenantDeleteDialog({
   onOpenChange,
   onConfirm,
   isLoading,
+  blockedReason = null,
 }: TenantDeleteDialogProps) {
   return (
     <Dialog open={!!target} onOpenChange={onOpenChange}>
@@ -55,6 +57,7 @@ export function TenantDeleteDialog({
             onCancel={() => onOpenChange(false)}
             onConfirm={onConfirm}
             isLoading={isLoading}
+            blockedReason={blockedReason}
           />
         )}
       </DialogContent>
@@ -62,18 +65,20 @@ export function TenantDeleteDialog({
   )
 }
 
-function TenantDeleteForm({
+export function TenantDeleteForm({
   noun,
   target,
   onCancel,
   onConfirm,
   isLoading,
+  blockedReason = null,
 }: {
   noun: TenantNoun
   target: { id: string; name: string }
   onCancel: () => void
   onConfirm: TenantDeleteDialogProps["onConfirm"]
   isLoading: boolean
+  blockedReason?: string | null
 }) {
   const [typed, setTyped] = useState("")
   const matches = typed.trim() === target.name.trim()
@@ -84,7 +89,7 @@ function TenantDeleteForm({
     <form
       onSubmit={async (e) => {
         e.preventDefault()
-        if (matches) await onConfirm({ id: target.id, confirmName: typed })
+        if (matches && !blockedReason) await onConfirm({ id: target.id, confirmName: typed })
       }}
       className="space-y-4"
     >
@@ -94,6 +99,11 @@ function TenantDeleteForm({
           {tenantDeleteDescription(noun, target.name)}
         </DialogDescription>
       </DialogHeader>
+      {blockedReason && (
+        <p role="alert" className="text-sm text-destructive">
+          {blockedReason}
+        </p>
+      )}
       <div className="space-y-2">
         <Label htmlFor={inputId}>
           {`Type "${target.name}" to confirm`}
@@ -103,13 +113,14 @@ function TenantDeleteForm({
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
           autoComplete="off"
+          disabled={!!blockedReason}
         />
       </div>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onCancel} disabled={isLoading}>
           Cancel
         </Button>
-        <Button type="submit" variant="destructive" disabled={!matches || isLoading}>
+        <Button type="submit" variant="destructive" disabled={!matches || isLoading || !!blockedReason}>
           {isLoading && <Loader2 className="animate-spin" />}
           Delete
         </Button>

@@ -22,6 +22,7 @@ import { deleteFile as deleteObjectFromStorage } from "@/lib/storage"
 import {
   assertNoDuplicatePayorContract,
   assertPayorTermOrder,
+  defaultPayorContractNumber,
   importPayorCptRatesAtomically,
   lockPayorContractRow,
 } from "@/lib/case-costing/payor-contract-writes"
@@ -37,7 +38,7 @@ export async function createFacilityPayorContract(input: CreatePayorContractInpu
   const parsed = createPayorContractSchema.parse(input)
 
   const contractNumber =
-    parsed.contractNumber?.trim() || `${parsed.payorName} (${parsed.effectiveDate})`
+    parsed.contractNumber?.trim() || defaultPayorContractNumber(parsed.effectiveDate)
 
   const cptRates = z.array(payorContractRateSchema).parse(parsed.cptRates)
   const grouperRates = parsed.grouperRates

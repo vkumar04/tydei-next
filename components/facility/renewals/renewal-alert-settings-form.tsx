@@ -75,13 +75,17 @@ export function RenewalAlertSettingsForm() {
   }
 
   const saveMutation = useMutation({
-    mutationFn: (input: {
+    mutationFn: async (input: {
       renewalReminderDaysBefore: number[]
       expirationAlertDays: number
       includeUnderperformingContracts: boolean
       includeOverperformingContracts: boolean
       notifyChannels: Channel[]
-    }) => saveRenewalAlertSettings(input),
+    }) => {
+      const result = await saveRenewalAlertSettings(input)
+      if (!result.ok) throw new Error(result.error)
+      return result.data
+    },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.renewalAlertSettings.base })
       toast.success("Alert settings saved")

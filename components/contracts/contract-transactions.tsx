@@ -56,7 +56,7 @@ import {
 import { sumCollectedRebates } from "@/lib/contracts/rebate-collected-filter"
 import { presentOutstanding } from "@/lib/contracts/rebate-outstanding"
 import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
-import { recomputeAccrualForContract } from "@/lib/actions/contracts/recompute-accrual"
+import { recomputeEarnedRebatesFromButton } from "@/lib/actions/contracts/recompute-accrual"
 import { mapRebateRowsToLedger } from "@/components/contracts/contract-transactions-display"
 import {
   type LedgerCollectionStatus,
@@ -130,9 +130,11 @@ function AddTransactionButtons({
 
   const recompute = useMutation({
     mutationFn: async () => {
-      const result = await recomputeAccrualForContract(contractId, {
+      const outcome = await recomputeEarnedRebatesFromButton(contractId, {
         trigger: "recompute_button",
       })
+      if (!outcome.ok) throw new Error(outcome.error)
+      const result = outcome.data
       try {
         const { recomputeTieInShortfallLedger } = await import(
           "@/lib/actions/contracts/tie-in-shortfall"
@@ -162,8 +164,8 @@ function AddTransactionButtons({
       }
       void invalidateContractLedgerQueries(queryClient, contractId)
     },
-    onError: () => {
-      toast.error("Failed to recompute earned rebates")
+    onError: (err: unknown) => {
+      toast.error(clientErrorMessage(err, "Failed to recompute earned rebates"))
     },
   })
 

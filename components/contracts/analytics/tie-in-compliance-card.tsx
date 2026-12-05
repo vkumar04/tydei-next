@@ -24,6 +24,7 @@ import { queryKeys } from "@/lib/query-keys"
 import { toneSublabelClass } from "@/lib/ui/tone-colors"
 import { formatDateRange } from "@/lib/formatting"
 import { keyedBy } from "@/lib/utils/keyed-list"
+import { bundleMinimumMetPctLabel } from "@/lib/contracts/bundle-labels"
 
 export const TIE_IN_COMPLIANCE_BASIS_NOTE: Record<"facility" | "vendor", string> = {
   facility:
@@ -161,7 +162,7 @@ export function TieInComplianceCard({
                       <span className="font-medium">{m.name}</span>
                       <span className="font-mono text-muted-foreground">
                         {m.periodStart && m.periodEnd
-                          ? `${fmtUsd(m.currentSpend)} of ${fmtUsd(m.proratedMinimum)} prorated · ${fmtUsd(m.minimumSpend)} annual (${m.metPct.toFixed(0)}%) · ${formatDateRange(m.periodStart, m.periodEnd)}`
+                          ? `${fmtUsd(m.currentSpend)} of ${fmtUsd(m.proratedMinimum)} prorated · ${fmtUsd(m.minimumSpend)} annual (${bundleMinimumMetPctLabel(m.metPct, m.met)}) · ${formatDateRange(m.periodStart, m.periodEnd)}`
                           : `No open evaluation period · ${fmtUsd(m.minimumSpend)} annual minimum`}
                       </span>
                     </div>

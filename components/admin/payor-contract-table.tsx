@@ -98,14 +98,9 @@ import {
   type MultiProcedureRuleForm,
 } from "@/lib/case-costing/multi-procedure-rule"
 import { queryKeys } from "@/lib/query-keys"
-import { formatCalendarDate } from "@/lib/formatting"
+import { formatCalendarDate, formatCurrency } from "@/lib/formatting"
 
-const formatCurrency = (value: number) =>
-  new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 0,
-  }).format(value)
+const formatRate = (value: number) => formatCurrency(value, true)
 
 export const PAYOR_CONTRACT_PAGE_SIZE = 20
 
@@ -879,7 +874,7 @@ export function PayorContractTable() {
                           </TableCell>
                           <TableCell>{rate.description}</TableCell>
                           <TableCell className="text-right font-medium text-green-600 dark:text-green-400">
-                            {formatCurrency(rate.rate)}
+                            {formatRate(rate.rate)}
                           </TableCell>
                           <TableCell className="text-sm text-muted-foreground">
                             {rate.effectiveDate
@@ -921,7 +916,7 @@ export function PayorContractTable() {
                               {grouper.grouperName}
                             </TableCell>
                             <TableCell className="text-right font-medium text-green-600 dark:text-green-400">
-                              {formatCurrency(grouper.rate)}
+                              {formatRate(grouper.rate)}
                             </TableCell>
                             <TableCell className="text-sm text-muted-foreground">
                               {grouper.cptCodes?.length

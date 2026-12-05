@@ -123,5 +123,7 @@ export function subOnePercentRebateMessage(
   tierNumber: number | null | undefined,
   value: number,
 ): string {
-  return `"${termName}" tier ${tierNumber ?? "?"}: the extracted rebate is ${value.toLocaleString("en-US", { maximumFractionDigits: 6 })}%, under 1%. Check the contract: if the rate is ${(value * 100).toLocaleString("en-US", { maximumFractionDigits: 4 })}%, correct the tier.`
+  const read = value.toLocaleString("en-US", { maximumFractionDigits: 6 })
+  const scaled = (value * 100).toLocaleString("en-US", { maximumFractionDigits: 4 })
+  return `"${termName}" tier ${tierNumber ?? "?"} rate read as ${read}% (under 1%). If the contract says ${scaled}%, correct the tier.`
 }

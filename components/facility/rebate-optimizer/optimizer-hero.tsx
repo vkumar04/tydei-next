@@ -5,6 +5,10 @@ import { HeroStat } from "@/components/shared/stats/hero-stat"
 import { Badge } from "@/components/ui/badge"
 import { formatCurrency } from "@/lib/formatting"
 import type { RebateOpportunity } from "@/lib/actions/rebate-optimizer"
+import {
+  formatThresholdGap,
+  thresholdNoteSentence,
+} from "@/lib/contracts/threshold-metric-display"
 
 export interface RebateOptimizerHeroStats {
   totalProjected: number
@@ -41,7 +45,7 @@ export function RebateOptimizerHero({
 
   const headline =
     totalPotential > 0
-      ? `Up to ${formatCurrency(totalPotential)} in additional rebates across ${contractCount} contracts.`
+      ? `Up to ${formatCurrency(totalPotential)} in additional rebates across ${contractCount} ${contractCount === 1 ? "contract" : "contracts"}.`
       : contractCount > 0
         ? `Tracking ${contractCount} tiered rebate contracts.`
         : "No tiered rebate contracts to optimize yet."
@@ -121,7 +125,10 @@ export function RebateOptimizerHero({
               const upside = bestOpportunity.projectedAdditionalRebate
               const roi = spend > 0 ? (upside / spend) * 100 : 0
               const urgency: "high" | "medium" | "low" =
-                spend < 100_000
+                bestOpportunity.thresholdUnit !== "dollars" ||
+                bestOpportunity.thresholdNote
+                  ? "low"
+                  : spend < 100_000
                   ? "high"
                   : spend < 250_000
                     ? "medium"
@@ -148,11 +155,25 @@ export function RebateOptimizerHero({
                     {bestOpportunity.vendorName}
                   </p>
                   <p className="mt-3 text-sm leading-relaxed">
-                    Spend{" "}
-                    <span className="font-semibold tabular-nums text-foreground">
-                      {formatCurrency(spend)}
-                    </span>{" "}
-                    more →{" "}
+                    {bestOpportunity.thresholdNote ? (
+                      <>Reach Tier {bestOpportunity.nextTier} →{" "}</>
+                    ) : bestOpportunity.thresholdUnit === "dollars" ? (
+                      <>
+                        Spend{" "}
+                        <span className="font-semibold tabular-nums text-foreground">
+                          {formatCurrency(spend)}
+                        </span>{" "}
+                        more →{" "}
+                      </>
+                    ) : (
+                      <>
+                        Raise {bestOpportunity.thresholdMetricName}{" "}
+                        <span className="font-semibold tabular-nums text-foreground">
+                          {formatThresholdGap(bestOpportunity.thresholdUnit, spend)}
+                        </span>{" "}
+                        →{" "}
+                      </>
+                    )}
                     <span className="font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
                       {formatCurrency(upside)}
                     </span>{" "}
@@ -160,12 +181,18 @@ export function RebateOptimizerHero({
                       rebate at Tier {bestOpportunity.nextTier}
                     </span>
                   </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    ROI{" "}
-                    <span className="font-semibold tabular-nums">
-                      {roi.toFixed(1)}%
-                    </span>
-                  </p>
+                  {bestOpportunity.thresholdNote ? (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {thresholdNoteSentence(bestOpportunity.thresholdNote)}
+                    </p>
+                  ) : bestOpportunity.thresholdUnit === "dollars" ? (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      ROI{" "}
+                      <span className="font-semibold tabular-nums">
+                        {roi.toFixed(1)}%
+                      </span>
+                    </p>
+                  ) : null}
                 </>
               )
             })()

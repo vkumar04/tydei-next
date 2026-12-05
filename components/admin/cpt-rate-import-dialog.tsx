@@ -92,7 +92,12 @@ function CptRateImportForm({
 
   const importMut = useMutation({
     mutationFn: async (p: AdminCptRatePreview): Promise<AdminImportCptRatesResult> =>
-      unwrap(await importCPTRates(contract.id, p.rates)),
+      unwrap(
+        await importCPTRates(contract.id, p.rates, {
+          skippedInFile: p.skippedCount,
+          duplicateKeysInFile: p.duplicateKeysInFile,
+        }),
+      ),
     onSuccess: (result) => {
       qc.invalidateQueries({ queryKey: queryKeys.admin.payorContracts() })
       toast.success(cptRateImportSummary(result))

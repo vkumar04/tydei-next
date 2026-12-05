@@ -21,8 +21,10 @@ export const RESTRICTED_CONTRACT_TOOLTIP = "Managed by the primary vendor"
 
 export type ContractWithFacility = Pick<
   Contract,
-  "id" | "name" | "contractNumber" | "contractType" | "status" | "effectiveDate" | "expirationDate"
+  "id" | "name" | "contractNumber" | "contractType" | "status"
 > & {
+  effectiveDate: Date | null
+  expirationDate: Date | null
   totalValue: Contract["totalValue"] | number | string | null
   facility: Pick<Facility, "id" | "name"> | null
   productCategory: Pick<ProductCategory, "id" | "name"> | null

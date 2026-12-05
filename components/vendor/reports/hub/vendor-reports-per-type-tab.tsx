@@ -211,7 +211,9 @@ export function VendorReportsPerTypeTab({
               {dateRange.from} — {dateRange.to}
             </CardDescription>
           </div>
-          <Badge variant="outline">{aggregates.length} contracts</Badge>
+          <Badge variant="outline">
+            {aggregates.length} {aggregates.length === 1 ? "contract" : "contracts"}
+          </Badge>
         </div>
       </CardHeader>
       <CardContent>

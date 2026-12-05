@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { formatCurrency } from "@/lib/formatting"
+import { formatThresholdMetric } from "@/lib/contracts/threshold-metric-display"
 import type { RebateOpportunity } from "@/lib/actions/rebate-optimizer"
 import {
   opportunityTierRateLabel,
@@ -61,9 +62,16 @@ export function RebateCalculatorDialog({
             <div className="p-4 rounded-lg bg-muted/50">
               <div className="grid grid-cols-2 gap-4 text-sm">
                 <div>
-                  <p className="text-muted-foreground">Current Spend</p>
+                  <p className="text-muted-foreground">
+                    {contract.thresholdUnit === "dollars"
+                      ? "Current Spend"
+                      : `Current ${contract.thresholdMetricName}`}
+                  </p>
                   <p className="font-medium tabular-nums">
-                    {formatCurrency(contract.currentSpend)}
+                    {formatThresholdMetric(
+                      contract.thresholdUnit,
+                      contract.currentMetricValue,
+                    )}
                   </p>
                 </div>
                 <div>
@@ -86,7 +94,13 @@ export function RebateCalculatorDialog({
                 <div>
                   <p className="text-muted-foreground">Next Tier</p>
                   <p className="font-medium tabular-nums">
-                    {formatCurrency(contract.nextTierThreshold)} (
+                    {contract.thresholdNote
+                      ? `Tier ${contract.nextTier}`
+                      : formatThresholdMetric(
+                          contract.thresholdUnit,
+                          contract.nextTierThreshold,
+                        )}{" "}
+                    (
                     {opportunityTierRateLabel(
                       contract.nextRebatePercent,
                       contract.nextTierFixedAmount,

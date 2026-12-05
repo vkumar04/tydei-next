@@ -9,7 +9,11 @@ import {
   type AdminAuditLogRow,
 } from "@/lib/actions/admin/audit-log"
 import { adminGetFacilityOptions } from "@/lib/actions/admin/facilities"
-import { AUDIT_FACILITY_FILTER_HINT, auditMetadataSections } from "@/lib/admin/audit-log-query"
+import {
+  AUDIT_FACILITY_FILTER_HINT,
+  auditMetadataSections,
+  normalizeAuditEntityType,
+} from "@/lib/admin/audit-log-query"
 import { clientErrorMessage } from "@/lib/action-result"
 import { queryKeys } from "@/lib/query-keys"
 import { Button } from "@/components/ui/button"
@@ -264,7 +268,7 @@ export function AuditLogClient() {
                       </TableCell>
                       <TableCell className="font-mono text-sm">{r.action}</TableCell>
                       <TableCell className="text-sm">
-                        <span className="block">{r.entityType}</span>
+                        <span className="block">{normalizeAuditEntityType(r.entityType)}</span>
                         {r.entityId && (
                           <span className="block font-mono text-xs text-muted-foreground">
                             {r.entityId}

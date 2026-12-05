@@ -39,6 +39,16 @@ export function computeAvailableVendorTabs(
   return typeTab ? [typeTab, ...base] : base
 }
 
+export function tabAfterContractChange(
+  activeTab: ReportTabKey,
+  availableTabs: readonly ReportTabKey[],
+  typeTab: ReportTabKey | undefined,
+): ReportTabKey {
+  if (availableTabs.includes(activeTab)) return activeTab
+  if (typeTab && availableTabs.includes(typeTab)) return typeTab
+  return "overview"
+}
+
 export function VendorReportsTabRouter({
   selectedContract,
 }: VendorReportsTabRouterProps) {
