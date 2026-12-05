@@ -36,6 +36,11 @@ describe("vendorInvoiceDraftState", () => {
 
   it("treats an untouched draft as empty", () => {
     expect(vendorInvoiceDraftState(draft())).toEqual({ kind: "empty" })
+    expect(vendorInvoiceDraftState(draft({ quantity: "" }))).toEqual({ kind: "empty" })
+  })
+
+  it("blocks a draft where only the quantity was typed", () => {
+    expect(vendorInvoiceDraftState(draft({ quantity: "5" }))).toMatchObject({ kind: "incomplete" })
   })
 
   it("returns the line for a complete draft so submit can include it", () => {

@@ -45,6 +45,7 @@ export interface ContractCapitalScheduleResult {
   monthsRemaining: number
   capitalLineItems: NormalizedCapitalLineItem[]
   linkedCapitalContract: { id: string; name: string } | null
+  linkedTieInCount: number
 }
 
 export interface ContractCapitalProjection {
@@ -86,6 +87,7 @@ export function emptyCapitalScheduleResult(
     monthsRemaining: 0,
     capitalLineItems: [],
     linkedCapitalContract: null,
+    linkedTieInCount: 0,
   }
 }
 

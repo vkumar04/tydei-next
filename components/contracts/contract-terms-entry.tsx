@@ -15,6 +15,7 @@ import type { VendorItem } from "./specific-items-picker"
 import { createEmptyTerm, createEmptyTier } from "./_form/_term-type-config"
 import {
   useResolvedCategories,
+  useReseedNewTermDates,
   useTermShapeSelfHeal,
   useTieInTermDefaults,
 } from "./_form/_use-term-form-state"
@@ -45,6 +46,7 @@ export function ContractTermsEntry({
   const resolvedCategories = useResolvedCategories(availableCategories)
   useTieInTermDefaults(contractType, terms, onChange)
   useTermShapeSelfHeal(terms, onChange)
+  useReseedNewTermDates(terms, onChange, contractDates)
   const termKeys = useRowKeys(terms.length)
 
   function addTerm() {

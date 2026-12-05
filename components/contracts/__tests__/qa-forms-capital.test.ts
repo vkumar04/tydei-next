@@ -7,6 +7,10 @@ import {
 } from "@/components/contracts/capital-line-items-editor"
 import { rebateSplitLabel } from "@/components/contracts/tie-in-rebate-split"
 import { accrualTimelineEmptyMessage } from "@/components/contracts/contract-accrual-timeline"
+import {
+  CAPITAL_ITEMS_LOAD_FAILED_MESSAGE,
+  capitalLoadSaveBlock,
+} from "@/lib/contracts/capital-items-load"
 
 const source = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8")
 
@@ -99,8 +103,14 @@ describe("reseedUntouchedCapitalItem", () => {
 
 describe("rebateSplitLabel", () => {
   it("says on a capital contract that the paydown is collected rebates including linked tie-ins", () => {
-    expect(rebateSplitLabel("capital", { capitalPaydown: 60_000, cash: 0 })).toBe(
+    expect(rebateSplitLabel("capital", { capitalPaydown: 60_000, cash: 0 }, 1)).toBe(
       "$60,000 of collected rebates applied to capital, including linked tie-in contracts · $0 cash rebate",
+    )
+  })
+
+  it("does not mention linked tie-ins on a capital contract that has none", () => {
+    expect(rebateSplitLabel("capital", { capitalPaydown: 5_000, cash: 0 }, 0)).toBe(
+      "$5,000 applied to capital · $0 cash rebate",
     )
   })
 
@@ -122,5 +132,27 @@ describe("accrualTimelineEmptyMessage", () => {
     expect(
       accrualTimelineEmptyMessage({ hasCarveOutTerm: false, hasTiers: false, scope: "facility" }),
     ).toMatch(/No tiers defined/)
+  })
+})
+
+describe("the edit form never saves capital items it has not loaded", () => {
+  const code = source("components/contracts/edit-contract-client.tsx")
+
+  it("blocks a capital or tie-in save while the items load or after the load failed", () => {
+    expect(capitalLoadSaveBlock("capital", "loading")).toMatch(/still loading/)
+    expect(capitalLoadSaveBlock("tie_in", "failed")).toBe(CAPITAL_ITEMS_LOAD_FAILED_MESSAGE)
+    expect(capitalLoadSaveBlock("tie_in", "loaded")).toBeNull()
+    expect(capitalLoadSaveBlock("usage", "failed")).toBeNull()
+  })
+
+  it("checks the load state before the first write and records a load failure", () => {
+    const block = code.indexOf("capitalLoadSaveBlock(t, capitalLoad)")
+    expect(block).toBeGreaterThan(-1)
+    expect(block).toBeLessThan(code.indexOf("updateMutation.mutateAsync"))
+    expect(code).toMatch(/\.catch\([\s\S]{0,200}setCapitalLoad\("failed"\)/)
+  })
+
+  it("sends capital items only for a capital or tie-in contract", () => {
+    expect(code).toMatch(/const capitalResult = !isCapitalType\s*\? null\s*: await saveContractCapitalItems\(/)
   })
 })

@@ -221,11 +221,18 @@ describe("approveInvoice", () => {
       disputeStatus: "none",
       validatedAt: VALIDATED_AT,
       validationFlags: [],
-      lineItems: [],
-      _count: { lineItems: 0 },
+      lineItems: [{ validationFlags: [] }],
+      _count: { lineItems: 1 },
       ...overrides,
     }
   }
+
+  it("refuses to approve an invoice with no line items", async () => {
+    h.invoiceFindFirst.mockResolvedValue(invoice({ lineItems: [], _count: { lineItems: 0 } }))
+    const result = await approveInvoice("inv-1")
+    expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/no line items/) })
+    expect(h.invoiceUpdateMany).not.toHaveBeenCalled()
+  })
 
   it("blocks approval while the invoice has an open dispute", async () => {
     h.invoiceFindFirst.mockResolvedValue(invoice({ disputeStatus: "disputed" }))
@@ -388,7 +395,7 @@ describe("line flag and resolve write audit rows", () => {
     invoiceId: "inv-1",
     vendorItemNo: "W-1",
     isFlagged: false,
-    invoice: { invoiceNumber: "INV-1" },
+    invoice: { invoiceNumber: "INV-1", status: "pending" },
   }
 
   it("flags a line inside the caller's facility and audits it", async () => {
@@ -427,6 +434,13 @@ describe("line flag and resolve write audit rows", () => {
     )
   })
 
+  it("refuses to flag or resolve a line on a void invoice", async () => {
+    h.lineFindFirst.mockResolvedValue({ ...line, invoice: { invoiceNumber: "INV-1", status: "void" } })
+    expect(await flagInvoiceLineItem("line-1")).toMatchObject({ ok: false, error: expect.stringMatching(/void/i) })
+    expect(await resolveInvoiceLineItem("line-1")).toMatchObject({ ok: false, error: expect.stringMatching(/void/i) })
+    expect(h.lineUpdate).not.toHaveBeenCalled()
+  })
+
   it("returns a typed error for a line in another facility and writes nothing", async () => {
     h.lineFindFirst.mockResolvedValue(null)
     expect(await flagInvoiceLineItem("line-foreign")).toMatchObject({
@@ -443,6 +457,7 @@ describe("voidInvoice", () => {
     id: "inv-1",
     invoiceNumber: "INV-1",
     status: "pending",
+    disputeStatus: "none",
     vendorId: "ven-1",
     purchaseOrderId: "po-1",
     createdAt: new Date("2026-12-01T10:00:00Z"),
@@ -496,6 +511,32 @@ describe("voidInvoice", () => {
     expect(where.OR).toEqual([{ duplicateOfId: "inv-1" }, { purchaseOrderId: "po-1" }])
     expect(h.persist.mock.calls.map((c) => c[0])).toEqual(["inv-2", "inv-3"])
     expect(h.recompute).toHaveBeenCalledWith("fac-1", ["ven-1"])
+  })
+})
+
+describe("voidInvoice closes an open dispute", () => {
+  it("marks the dispute resolved in the same write and records it in the audit row", async () => {
+    h.invoiceFindFirst.mockResolvedValue({
+      id: "inv-1",
+      invoiceNumber: "INV-1",
+      status: "disputed",
+      disputeStatus: "disputed",
+      vendorId: "ven-1",
+      purchaseOrderId: null,
+      createdAt: new Date("2026-12-01T10:00:00Z"),
+    })
+    h.invoiceFindMany.mockResolvedValue([])
+    const result = await voidInvoice({ invoiceId: "inv-1", reason: "entered twice" })
+    expect(result.ok).toBe(true)
+    expect(h.invoiceUpdateMany).toHaveBeenCalledWith({
+      where: { id: "inv-1", facilityId: "fac-1", status: "disputed" },
+      data: { status: "void", disputeStatus: "resolved" },
+    })
+    expect(h.auditCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        metadata: expect.objectContaining({ disputeResolvedByVoid: true }),
+      }),
+    })
   })
 })
 

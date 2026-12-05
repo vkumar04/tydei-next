@@ -64,12 +64,8 @@ export function ContractAmortizationCard({
 
   if (!data || !data.hasSchedule || data.schedule.length === 0) {
     if (data && data.capitalCost > 0) {
-      const balanceDue = Math.max(
-        data.capitalCost -
-          data.rebateAppliedToCapital -
-          data.paymentsAppliedToCapital,
-        0,
-      )
+      const noScheduleFigures = amortizationCardFigures(data)
+      const balanceDue = noScheduleFigures.balanceDue
       return (
         <Card>
           <CardHeader>
@@ -84,8 +80,12 @@ export function ContractAmortizationCard({
               />
               <SummaryTile
                 label="Paid To Date"
-                tooltip="Logged payments + credits, plus any collected rebate applied to capital."
-                value={formatCurrency(data.paidToDate)}
+                tooltip={
+                  data.linkedCapitalContract
+                    ? "Logged payments + credits. This tie-in's rebates count against the linked capital contract."
+                    : "Logged payments + credits, plus any collected rebate applied to capital."
+                }
+                value={formatCurrency(noScheduleFigures.paidToDate)}
               />
               <SummaryTile
                 label="Balance Due"
@@ -102,6 +102,18 @@ export function ContractAmortizationCard({
               No financing schedule on this contract — add capital line items
               (cost, interest rate, term) to amortize it over time.
             </p>
+            {data.linkedCapitalContract && (
+              <p className="text-xs text-muted-foreground">
+                Rebates apply to{" "}
+                <Link
+                  href={`${scope === "vendor" ? "/vendor" : "/dashboard"}/contracts/${data.linkedCapitalContract.id}`}
+                  className="text-blue-600 hover:underline dark:text-blue-400"
+                >
+                  {data.linkedCapitalContract.name}
+                </Link>
+                .
+              </p>
+            )}
           </CardContent>
         </Card>
       )

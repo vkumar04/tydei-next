@@ -17,7 +17,7 @@ vi.mock("@/lib/db", () => {
   const write = (op: string) =>
     vi.fn(async (args: unknown) => {
       db.writes.push({ op, inTransaction: db.inTransaction > 0, args })
-      return {}
+      return { id: `${op}-id` }
     })
   const prisma = {
     auditLog: {
@@ -42,6 +42,10 @@ vi.mock("@/lib/db", () => {
       deleteMany: write("schedule.deleteMany"),
       createMany: write("schedule.createMany"),
     },
+    $executeRaw: vi.fn(async () => {
+      db.writes.push({ op: "lock", inTransaction: db.inTransaction > 0, args: null })
+      return 1
+    }),
     $transaction: async <T,>(fn: (tx: unknown) => Promise<T>) => {
       db.inTransaction += 1
       try {
@@ -108,12 +112,17 @@ function contract(over: Record<string, unknown> = {}) {
     vendorId: "v-1",
     additionalVendorIds: [],
     facilityId: "fac-1",
+    contractType: "capital",
     amortizationShape: "symmetrical",
     contractFacilities: [],
     capitalLineItems: [storedItem],
     amortizationRows: [],
     ...over,
   }
+}
+
+function writesOtherThanLock() {
+  return db.writes.filter((w) => w.op !== "lock")
 }
 
 beforeEach(() => {
@@ -134,14 +143,18 @@ describe("saveContractCapitalItems", () => {
       schedule: { rows: makoRows },
     })
     expect(result).toEqual({ ok: true, data: { shape: "custom", recomputeFailures: [] } })
-    expect(db.writes.map((w) => w.op)).toEqual([
+    expect(db.writes.filter((w) => w.op !== "lock").map((w) => w.op)).toEqual([
       "item.update",
       "schedule.deleteMany",
       "schedule.createMany",
       "contract.update",
     ])
     expect(db.writes.every((w) => w.inTransaction)).toBe(true)
-    expect(db.audit.map((a) => a.action)).toEqual(["contract.capital_schedule_updated"])
+    expect(db.audit.map((a) => a.action)).toEqual([
+      "contract.capital_items_updated",
+      "contract.capital_schedule_updated",
+    ])
+    expect(db.writes[0]!.op).toBe("lock")
   })
 
   it("returns the refusal and writes nothing when a rate change breaks the per-period amounts", async () => {
@@ -150,7 +163,7 @@ describe("saveContractCapitalItems", () => {
       schedule: { rows: makoRows },
     })
     expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/Capital schedule not saved/) })
-    expect(db.writes).toEqual([])
+    expect(writesOtherThanLock()).toEqual([])
     expect(db.audit).toEqual([])
   })
 
@@ -161,7 +174,7 @@ describe("saveContractCapitalItems", () => {
       schedule: null,
     })
     expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/unpaid|financed/) })
-    expect(db.writes).toEqual([])
+    expect(writesOtherThanLock()).toEqual([])
   })
 
   it("keeps a stored custom schedule when the item's schedule terms did not change", async () => {
@@ -171,7 +184,7 @@ describe("saveContractCapitalItems", () => {
       schedule: null,
     })
     expect(result).toEqual({ ok: true, data: { shape: "custom", recomputeFailures: [] } })
-    expect(db.writes.map((w) => w.op)).toEqual(["item.update"])
+    expect(db.writes.filter((w) => w.op !== "lock").map((w) => w.op)).toEqual(["item.update"])
   })
 
   it("deletes removed items, creates new ones and resets a cleared schedule to the even split", async () => {
@@ -181,13 +194,13 @@ describe("saveContractCapitalItems", () => {
       schedule: { rows: [] },
     })
     expect(result).toEqual({ ok: true, data: { shape: "symmetrical", recomputeFailures: [] } })
-    expect(db.writes.map((w) => w.op)).toEqual([
+    expect(db.writes.filter((w) => w.op !== "lock").map((w) => w.op)).toEqual([
       "item.deleteMany",
       "item.create",
       "schedule.deleteMany",
       "contract.update",
     ])
-    expect(db.writes[0]!.args).toEqual({ where: { id: { in: ["li-1"] }, contractId: "c-1" } })
+    expect(db.writes.find((w) => w.op === "item.deleteMany")!.args).toEqual({ where: { id: { in: ["li-1"] }, contractId: "c-1" } })
   })
 
   it("refuses an item id that is not on the contract", async () => {
@@ -196,13 +209,40 @@ describe("saveContractCapitalItems", () => {
       schedule: null,
     })
     expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/no longer exists/) })
-    expect(db.writes).toEqual([])
+    expect(writesOtherThanLock()).toEqual([])
   })
 
   it("returns the read-only refusal instead of throwing", async () => {
     mocks.requireCanMutate.mockRejectedValue(new Error("Read-only access"))
     const result = await saveContractCapitalItems("c-1", { items: [itemInput()], schedule: null })
     expect(result).toMatchObject({ ok: false, error: "Read-only access" })
-    expect(db.writes).toEqual([])
+    expect(writesOtherThanLock()).toEqual([])
+  })
+
+  it("keeps the stored items when the form sends none, as a save before the items loaded would", async () => {
+    const result = await saveContractCapitalItems("c-1", { items: [], schedule: null })
+    expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/stored items were kept/) })
+    expect(writesOtherThanLock()).toEqual([])
+  })
+
+  it("refuses capital items on a contract that is not capital or tie-in", async () => {
+    db.contract = contract({ contractType: "usage" })
+    const result = await saveContractCapitalItems("c-1", { items: [itemInput()], schedule: null })
+    expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/only on a capital or tie-in/) })
+    expect(writesOtherThanLock()).toEqual([])
+  })
+
+  it("treats a rate rounded to two decimal places of a percent as unchanged for a stored schedule", async () => {
+    db.contract = contract({
+      amortizationShape: "custom",
+      amortizationRows: makoRows,
+      capitalLineItems: [{ ...storedItem, interestRate: 0.000049 }],
+    })
+    const result = await saveContractCapitalItems("c-1", {
+      items: [itemInput({ interestRate: 0 })],
+      schedule: null,
+    })
+    expect(result).toEqual({ ok: true, data: { shape: "custom", recomputeFailures: [] } })
+    expect(writesOtherThanLock().map((w) => w.op)).toEqual(["item.update"])
   })
 })

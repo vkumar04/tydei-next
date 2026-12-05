@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
   amortizationCardFigures,
@@ -36,5 +38,25 @@ describe("amortizationCardFigures", () => {
     expect(figures.remainingBalance).toBe(0)
     expect(figures.balanceDue).toBe(0)
     expect(figures.projectedEndOfTermBalance).toBe(0)
+  })
+})
+
+describe("every capital balance surface reads the card figures", () => {
+  const source = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8")
+
+  it("routes the facility and vendor reports and the card's no-schedule branch through amortizationCardFigures", () => {
+    for (const rel of [
+      "lib/actions/reports.ts",
+      "lib/actions/vendor-reports/report-data.ts",
+      "components/contracts/contract-amortization-card.tsx",
+    ]) {
+      expect(source(rel)).toMatch(/amortizationCardFigures\(/)
+    }
+    expect(source("components/contracts/contract-amortization-card.tsx")).toMatch(
+      /const noScheduleFigures = amortizationCardFigures\(data\)/,
+    )
+    expect(source("lib/actions/vendor-reports/report-data.ts")).toMatch(
+      /primaryContractOwnershipWhereVendor\(\s*contract\.tieInCapitalContractId/,
+    )
   })
 })

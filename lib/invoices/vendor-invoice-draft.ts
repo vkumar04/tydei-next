@@ -19,11 +19,15 @@ export type VendorInvoiceDraftState =
   | { kind: "complete"; line: VendorInvoiceDraftLine }
   | { kind: "incomplete"; message: string }
 
+export const DEFAULT_DRAFT_QUANTITY = "1"
+
 export function vendorInvoiceDraftState(draft: VendorInvoiceDraftInput): VendorInvoiceDraftState {
   const itemNumber = draft.itemNumber.trim()
   const description = draft.description.trim()
   const priceText = draft.unitPrice.trim()
-  if (!itemNumber && !description && priceText === "") return { kind: "empty" }
+  const quantityText = draft.quantity.trim()
+  const quantityUntouched = quantityText === "" || quantityText === DEFAULT_DRAFT_QUANTITY
+  if (!itemNumber && !description && priceText === "" && quantityUntouched) return { kind: "empty" }
   const quantity = Math.round(Number(draft.quantity))
   if (!itemNumber || !Number.isFinite(quantity) || quantity === 0) {
     return { kind: "incomplete", message: "A line needs an item number and a non-zero quantity." }

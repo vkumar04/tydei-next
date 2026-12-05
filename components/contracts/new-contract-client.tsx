@@ -49,6 +49,10 @@ import {
 } from "@/lib/ai/extracted-terms"
 import { findTermScopeWarnings } from "@/lib/ai/cross-field-warnings"
 import { missingCategoryScopeTerms } from "@/lib/contracts/term-scope-check"
+import {
+  termsOutsideContractWindow,
+  termsOutsideContractWindowWarning,
+} from "@/lib/contracts/terms-page-save"
 import { computeContractYears } from "@/lib/contracts/term-years"
 import { selectScopeableCategories } from "@/lib/contracts/scopeable-categories"
 import { applyCategoryRemap } from "@/lib/categories/apply-category-remap"
@@ -591,7 +595,16 @@ export function NewContractClient({
 
   function termScopesAreChosen(): boolean {
     const missing = missingCategoryScopeTerms(terms)
-    if (missing.length === 0) return true
+    if (missing.length === 0) {
+      const outsideWarning = termsOutsideContractWindowWarning(
+        termsOutsideContractWindow(terms, {
+          effectiveDate: form.getValues("effectiveDate"),
+          expirationDate: form.getValues("expirationDate"),
+        }),
+      )
+      if (outsideWarning) toast.warning(outsideWarning)
+      return true
+    }
     toast.error(
       `Choose a category for ${missing.map((n) => `"${n}"`).join(", ")}, or set the Product Scope to All Products, before saving.`,
     )

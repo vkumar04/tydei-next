@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
+import { lockContractRows } from "@/lib/contracts/tie-in-capital-link"
 import { serialize } from "@/lib/serialize"
 import { toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
 import { logAudit } from "@/lib/audit"
@@ -55,6 +56,7 @@ const SCHEDULE_CONTRACT_SELECT = {
   vendorId: true,
   additionalVendorIds: true,
   facilityId: true,
+  contractType: true,
   amortizationShape: true,
   contractFacilities: { select: { facilityId: true } },
   capitalLineItems: { orderBy: { createdAt: "asc" as const } },
@@ -311,17 +313,23 @@ export interface CapitalItemsSaveResult {
   recomputeFailures: { step: string; reason: string }[]
 }
 
+const SCHEDULE_RATE_TOLERANCE = 5e-5
+
+const CAPITAL_ITEM_CONTRACT_TYPES = new Set(["capital", "tie_in"])
+
 function scheduleTermsChanged(
-  before: readonly ScheduleLineItem[],
-  after: readonly ScheduleLineItem[],
+  before: readonly (ScheduleLineItem & { id: string })[],
+  after: readonly (ScheduleLineItem & { id?: string })[],
 ): boolean {
   if (before.length !== after.length) return true
-  return before.some((b, i) => {
-    const a = after[i]!
+  const byId = new Map(before.map((b) => [b.id, b]))
+  return after.some((a) => {
+    const b = a.id ? byId.get(a.id) : undefined
+    if (!b) return true
     return (
       Math.abs(a.contractTotal - b.contractTotal) > 0.005 ||
       Math.abs(a.initialSales - b.initialSales) > 0.005 ||
-      Math.abs(a.interestRate - b.interestRate) > 1e-9 ||
+      Math.abs(a.interestRate - b.interestRate) > SCHEDULE_RATE_TOLERANCE ||
       a.paymentCadence !== b.paymentCadence
     )
   })
@@ -340,54 +348,73 @@ export async function saveContractCapitalItems(
       await requireCanMutate()
       const parsed = capitalItemsSaveSchema.parse(input)
 
-      const contract = await prisma.contract.findFirstOrThrow({
+      const owned = await prisma.contract.findFirstOrThrow({
         where: contractOwnershipWhere(contractId, facility.id),
-        select: SCHEDULE_CONTRACT_SELECT,
+        select: { id: true },
       })
-      const existing = normalizeCapitalLineItems(contract)
-      const existingIds = new Set(existing.map((i) => i.id))
-      const unknown = parsed.items.find((i) => i.id && !existingIds.has(i.id))
-      if (unknown) {
-        throw new UserFacingError(
-          "A capital item on this form no longer exists on the contract. Reload the page and try again.",
-        )
-      }
-      const keptIds = new Set(parsed.items.map((i) => i.id).filter((id): id is string => !!id))
-      const deleteIds = existing.filter((i) => !keptIds.has(i.id)).map((i) => i.id)
 
-      const afterItems: ScheduleLineItem[] = parsed.items.map((i) => ({
-        contractTotal: i.contractTotal,
-        initialSales: i.initialSales,
-        interestRate: i.interestRate ?? 0,
-        paymentCadence: normalizeCadence(i.paymentCadence),
-      }))
-      const storedRows = contract.amortizationRows.map((r) => ({
-        periodNumber: r.periodNumber,
-        amortizationDue: Number(r.amortizationDue),
-      }))
-
-      let scheduleWrite: "none" | "reset" | AmortizationEntry[] = "none"
-      if (parsed.schedule) {
-        const rows = normalizeCustomScheduleRows(parsed.schedule.rows)
-        if (rows.length > 0) {
-          scheduleWrite = customScheduleEntriesOrThrow(afterItems, rows)
-        } else if (contract.amortizationShape === "custom" || storedRows.length > 0) {
-          scheduleWrite = "reset"
+      const saved = await prisma.$transaction(async (tx) => {
+        await lockContractRows(tx, [{ id: owned.id, mode: "update" }])
+        const contract = await tx.contract.findFirstOrThrow({
+          where: contractOwnershipWhere(owned.id, facility.id),
+          select: SCHEDULE_CONTRACT_SELECT,
+        })
+        if (!CAPITAL_ITEM_CONTRACT_TYPES.has(contract.contractType)) {
+          throw new UserFacingError(
+            "Capital items can be saved only on a capital or tie-in contract. Nothing was changed.",
+          )
         }
-      } else if (
-        contract.amortizationShape === "custom" &&
-        storedRows.length > 0 &&
-        scheduleTermsChanged(existing, afterItems)
-      ) {
-        scheduleWrite = customScheduleEntriesOrThrow(afterItems, storedRows)
-      }
+        const existing = normalizeCapitalLineItems(contract)
+        if (parsed.items.length === 0 && existing.length > 0) {
+          throw new UserFacingError(
+            "A capital or tie-in contract needs at least one capital item. The stored items were kept.",
+          )
+        }
+        const existingIds = new Set(existing.map((i) => i.id))
+        const unknown = parsed.items.find((i) => i.id && !existingIds.has(i.id))
+        if (unknown) {
+          throw new UserFacingError(
+            "A capital item on this form no longer exists on the contract. Reload the page and try again.",
+          )
+        }
+        const keptIds = new Set(parsed.items.map((i) => i.id).filter((id): id is string => !!id))
+        const deleteIds = existing.filter((i) => !keptIds.has(i.id)).map((i) => i.id)
 
-      await prisma.$transaction(async (tx) => {
+        const afterItems: (ScheduleLineItem & { id?: string })[] = parsed.items.map((i) => ({
+          ...(i.id ? { id: i.id } : {}),
+          contractTotal: i.contractTotal,
+          initialSales: i.initialSales,
+          interestRate: i.interestRate ?? 0,
+          paymentCadence: normalizeCadence(i.paymentCadence),
+        }))
+        const storedRows = contract.amortizationRows.map((r) => ({
+          periodNumber: r.periodNumber,
+          amortizationDue: Number(r.amortizationDue),
+        }))
+
+        let scheduleWrite: "none" | "reset" | AmortizationEntry[] = "none"
+        if (parsed.schedule) {
+          const rows = normalizeCustomScheduleRows(parsed.schedule.rows)
+          if (rows.length > 0) {
+            scheduleWrite = customScheduleEntriesOrThrow(afterItems, rows)
+          } else if (contract.amortizationShape === "custom" || storedRows.length > 0) {
+            scheduleWrite = "reset"
+          }
+        } else if (
+          contract.amortizationShape === "custom" &&
+          storedRows.length > 0 &&
+          scheduleTermsChanged(existing, afterItems)
+        ) {
+          scheduleWrite = customScheduleEntriesOrThrow(afterItems, storedRows)
+        }
+
         if (deleteIds.length > 0) {
           await tx.contractCapitalLineItem.deleteMany({
             where: { id: { in: deleteIds }, contractId: contract.id },
           })
         }
+        const updatedIds: string[] = []
+        const createdIds: string[] = []
         for (const item of parsed.items) {
           const data = {
             description: item.description,
@@ -406,10 +433,13 @@ export async function saveContractCapitalItems(
               where: { id: item.id, contractId: contract.id },
               data,
             })
+            updatedIds.push(item.id)
           } else {
-            await tx.contractCapitalLineItem.create({
+            const created = await tx.contractCapitalLineItem.create({
               data: { ...data, contractId: contract.id },
+              select: { id: true },
             })
+            createdIds.push(created.id)
           }
         }
         if (scheduleWrite === "reset") {
@@ -421,6 +451,27 @@ export async function saveContractCapitalItems(
         } else if (scheduleWrite !== "none") {
           await writeCustomScheduleRows(tx, contract.id, facility.id, scheduleWrite)
         }
+        return { contract, existing, storedRows, scheduleWrite, deleteIds, updatedIds, createdIds }
+      })
+      const { contract, existing, storedRows, scheduleWrite } = saved
+
+      await logAudit({
+        userId: user.id,
+        action: "contract.capital_items_updated",
+        entityType: "contract",
+        entityId: contract.id,
+        metadata: {
+          before: existing.map((i) => ({
+            id: i.id,
+            contractTotal: i.contractTotal,
+            initialSales: i.initialSales,
+            interestRate: i.interestRate,
+            paymentCadence: i.paymentCadence,
+          })),
+          createdIds: saved.createdIds,
+          updatedIds: saved.updatedIds,
+          deletedIds: saved.deleteIds,
+        },
       })
 
       const shape: "symmetrical" | "custom" =

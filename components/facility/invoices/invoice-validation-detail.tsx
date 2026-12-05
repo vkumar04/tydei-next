@@ -29,6 +29,7 @@ import {
   isDisputeOpen,
   isPaidStatus,
   isVoidStatus,
+  NO_LINE_ITEMS_APPROVE_MESSAGE,
 } from "@/lib/invoices/status"
 import { InvoiceReasonDialog, type InvoiceReasonRequest } from "./invoice-reason-dialog"
 import { DisputeDialog } from "./dispute-dialog"
@@ -163,7 +164,9 @@ export function InvoiceValidationDetail({
     ? "Re-validate the invoice before approving"
     : disputeOpen
       ? "Resolve the open dispute before approving"
-      : null
+      : validation.lineItems.length === 0
+        ? NO_LINE_ITEMS_APPROVE_MESSAGE
+        : null
   const openFindings = invoice.openFindings
   const decide = (action: "approve" | "pay") => {
     if (openFindings.length > 0) {
@@ -561,7 +564,7 @@ export function InvoiceValidationDetail({
                       )}
                     </TableCell>
                     <TableCell>
-                      {!canMutate ? null : li.isFlagged ? (
+                      {!canMutate || isVoid ? null : li.isFlagged ? (
                         <Button
                           size="sm"
                           variant="outline"

@@ -967,8 +967,8 @@ export function VendorContractSubmission({
               contractTerms={contractTerms}
               onContractTermsChange={setContractTerms}
               contractDates={{
-                effectiveDate: effectiveDate ? effectiveDate.toISOString().split("T")[0] : null,
-                expirationDate: expirationDate ? expirationDate.toISOString().split("T")[0] : null,
+                effectiveDate: effectiveDate ? format(effectiveDate, "yyyy-MM-dd") : null,
+                expirationDate: expirationDate ? format(expirationDate, "yyyy-MM-dd") : null,
               }}
             />
           </div>

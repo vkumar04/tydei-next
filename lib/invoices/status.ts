@@ -106,3 +106,6 @@ export function invoiceTabBuckets<
     ),
   }
 }
+
+export const NO_LINE_ITEMS_APPROVE_MESSAGE =
+  "This invoice has no line items, so nothing was checked against contract pricing. Add its lines before approving."

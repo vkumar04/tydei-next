@@ -87,6 +87,7 @@ let contractRow: {
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: {
+      count: vi.fn(async () => 0),
       findFirst: vi.fn(async () => contractRow),
       findMany: vi.fn(async () =>
         contractRow

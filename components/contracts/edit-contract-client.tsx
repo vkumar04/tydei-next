@@ -29,7 +29,16 @@ import {
   saveContractCapitalItems,
 } from "@/lib/actions/contracts/capital-line-items"
 import { shouldDeriveTotalsOnEdit } from "@/lib/contracts/edit-auto-fill"
+import {
+  CAPITAL_ITEMS_LOAD_FAILED_MESSAGE,
+  capitalLoadSaveBlock,
+  type CapitalItemsLoadState,
+} from "@/lib/contracts/capital-items-load"
 import { missingCategoryScopeTerms } from "@/lib/contracts/term-scope-check"
+import {
+  termsOutsideContractWindow,
+  termsOutsideContractWindowWarning,
+} from "@/lib/contracts/terms-page-save"
 import { normalizeCadence } from "@/lib/contracts/capital-line-items"
 import { selectScopeableCategories } from "@/lib/contracts/scopeable-categories"
 import { linkedCategoryOption } from "@/lib/categories/linked-category-option"
@@ -54,6 +63,7 @@ interface EditContractClientProps {
 const TERM_WRITE_DEFERRED = { skipRecompute: true } as const
 
 class CapitalSaveError extends Error {}
+
 
 function editSaveFailureMessage(err: unknown): string {
   if (err instanceof CapitalSaveError) {
@@ -225,6 +235,7 @@ function EditContractForm({
   })
 
   const [capitalItems, setCapitalItems] = useState<CapitalLineItemDraft[]>([])
+  const [capitalLoad, setCapitalLoad] = useState<CapitalItemsLoadState>("loading")
   const hadCustomScheduleRef = useRef(false)
 
   useEffect(() => {
@@ -257,6 +268,11 @@ function EditContractForm({
       }))
       hadCustomScheduleRef.current = stored.shape === "custom"
       setCapitalItems(drafts)
+      setCapitalLoad("loaded")
+    }).catch((err: unknown) => {
+      if (cancelled) return
+      console.error("[edit-contract] capital items load failed", err, { contractId: contractKey })
+      setCapitalLoad("failed")
     })
     return () => {
       cancelled = true
@@ -324,6 +340,11 @@ function EditContractForm({
     }
 
     const t = form.getValues("contractType")
+    const capitalBlock = capitalLoadSaveBlock(t, capitalLoad)
+    if (capitalBlock) {
+      toast.error(capitalBlock)
+      return
+    }
     if ((t === "tie_in" || t === "capital") && capitalItems.length === 0) {
       toast.error(
         "Add at least one Capital / Leased Item before saving a tie-in or capital contract.",
@@ -371,6 +392,13 @@ function EditContractForm({
     }
 
     const values = contractUpdatePayload(form.getValues())
+    const outsideWarning = termsOutsideContractWindowWarning(
+      termsOutsideContractWindow(seededTerms, {
+        effectiveDate: values.effectiveDate,
+        expirationDate: values.expirationDate,
+      }),
+    )
+    if (outsideWarning) toast.warning(outsideWarning)
 
     let headerSaved = false
     try {
@@ -431,12 +459,14 @@ function EditContractForm({
       }
 
       const customSchedule = customScheduleRowsToSave(isCapitalType ? capitalItems : [])
-      if (customSchedule.unsupported) {
+      if (isCapitalType && customSchedule.unsupported) {
         toast.warning(
           "Per-period capital amounts are saved only when the contract has one capital item. The stored schedule was left as it was.",
         )
       }
-      const capitalResult = await saveContractCapitalItems(
+      const capitalResult = !isCapitalType
+        ? null
+        : await saveContractCapitalItems(
         contractId,
         {
           items: capitalItems.map((it) => ({
@@ -459,7 +489,7 @@ function EditContractForm({
         },
         TERM_WRITE_DEFERRED,
       )
-      if (!capitalResult.ok) {
+      if (capitalResult && !capitalResult.ok) {
         throw new CapitalSaveError(capitalResult.error)
       }
 
@@ -538,11 +568,17 @@ function EditContractForm({
         <TabsContent value="terms" className="mt-6 space-y-6">
           {(watchedContractType === "tie_in" ||
             watchedContractType === "capital") && (
-            <CapitalLineItemsEditor
-              items={capitalItems}
-              onChange={setCapitalItems}
-              effectiveDate={watchedEffective}
-            />
+            capitalLoad === "loaded" ? (
+              <CapitalLineItemsEditor
+                items={capitalItems}
+                onChange={setCapitalItems}
+                effectiveDate={watchedEffective}
+              />
+            ) : (
+              <p className="rounded-md border p-4 text-sm text-muted-foreground">
+                {capitalLoad === "failed" ? CAPITAL_ITEMS_LOAD_FAILED_MESSAGE : "Loading capital items…"}
+              </p>
+            )
           )}
           <ContractTermsEntry
             terms={terms}
