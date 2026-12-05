@@ -37,7 +37,17 @@ vi.mock("@/lib/divisions/caller-divisions", () => ({
 }))
 
 import { getVendorProspectiveAnalysis } from "@/lib/actions/vendor-prospective"
-import type { VendorProspectiveAnalysisInput } from "@/lib/actions/vendor-prospective"
+import type {
+  VendorProspectiveAnalysisInput,
+  VendorProspectiveAnalysisResult,
+} from "@/lib/actions/vendor-prospective"
+import { isActionFailure } from "@/lib/action-result"
+
+async function analyze(input: VendorProspectiveAnalysisInput): Promise<VendorProspectiveAnalysisResult> {
+  const result = await getVendorProspectiveAnalysis(input)
+  if (isActionFailure(result)) throw new Error(result.error)
+  return result
+}
 
 const COG_ROWS = [
   { vendorItemNo: "K-1", extendedPrice: 200_000, quantity: 10, category: "Joint Replacement" },
@@ -79,18 +89,18 @@ beforeEach(() => {
   )
 })
 
-function currentRevenue(result: Awaited<ReturnType<typeof getVendorProspectiveAnalysis>>): number {
+function currentRevenue(result: Awaited<ReturnType<typeof analyze>>): number {
   return result.penetrationAnalysis.currentAnnualRevenue
 }
 
 describe("getVendorProspectiveAnalysis — penetration backfill follows the caller's divisions", () => {
   it("gates on requireVendorDivisionScope", async () => {
-    await getVendorProspectiveAnalysis(BASE_INPUT)
+    await analyze(BASE_INPUT)
     expect(requireVendorDivisionScopeMock).toHaveBeenCalledTimes(1)
   })
 
   it("an unrestricted caller keeps the whole-vendor figure", async () => {
-    const result = await getVendorProspectiveAnalysis(BASE_INPUT)
+    const result = await analyze(BASE_INPUT)
     expect(currentRevenue(result)).toBe(WHOLE_VENDOR)
     const where = cogFindManyMock.mock.calls[0]?.[0]?.where as Record<string, unknown>
     expect(where.facilityId).toBe("fac-1")
@@ -99,7 +109,7 @@ describe("getVendorProspectiveAnalysis — penetration backfill follows the call
 
   it("bounds the backfill to the trailing 12 months ending today, like the Current State card", async () => {
     const before = Date.now()
-    await getVendorProspectiveAnalysis(BASE_INPUT)
+    await analyze(BASE_INPUT)
     const after = Date.now()
     const where = cogFindManyMock.mock.calls[0]?.[0]?.where as {
       transactionDate: { gte: Date; lte: Date }
@@ -114,14 +124,14 @@ describe("getVendorProspectiveAnalysis — penetration backfill follows the call
 
   it("a restricted caller in a [Joint Replacement] division sums only those categories, canonicalized", async () => {
     state.divisionIds = ["div-recon"]
-    const result = await getVendorProspectiveAnalysis(BASE_INPUT)
+    const result = await analyze(BASE_INPUT)
     expect(currentRevenue(result)).toBe(250_000)
     expect(result.warnings.some((w) => w.includes("estimated from your own sales"))).toBe(true)
   })
 
   it("intersects the division's categories with the categories the user entered", async () => {
     state.divisionIds = ["div-recon", "div-spine"]
-    const result = await getVendorProspectiveAnalysis({
+    const result = await analyze({
       ...BASE_INPUT,
       estimatedSpendCategory: " spine ",
     })
@@ -130,7 +140,7 @@ describe("getVendorProspectiveAnalysis — penetration backfill follows the call
 
   it("an entered category outside the caller's divisions yields no spend", async () => {
     state.divisionIds = ["div-recon"]
-    const result = await getVendorProspectiveAnalysis({
+    const result = await analyze({
       ...BASE_INPUT,
       estimatedCategorySpends: [{ category: "Trauma", spend: null }],
     })
@@ -139,7 +149,7 @@ describe("getVendorProspectiveAnalysis — penetration backfill follows the call
 
   it("a restricted caller whose divisions have no categories gets no backfill and a warning", async () => {
     state.divisionIds = ["div-empty"]
-    const result = await getVendorProspectiveAnalysis(BASE_INPUT)
+    const result = await analyze(BASE_INPUT)
     expect(cogFindManyMock).not.toHaveBeenCalled()
     expect(currentRevenue(result)).toBe(0)
     expect(result.warnings.some((w) => w.includes("no product categories assigned"))).toBe(true)
@@ -148,20 +158,20 @@ describe("getVendorProspectiveAnalysis — penetration backfill follows the call
 
   it("a restricted caller with zero divisions gets no backfill either", async () => {
     state.divisionIds = []
-    const result = await getVendorProspectiveAnalysis(BASE_INPUT)
+    const result = await analyze(BASE_INPUT)
     expect(cogFindManyMock).not.toHaveBeenCalled()
     expect(currentRevenue(result)).toBe(0)
   })
 
   it("never runs the old vendor-wide aggregate", async () => {
     state.divisionIds = ["div-recon"]
-    await getVendorProspectiveAnalysis(BASE_INPUT)
+    await analyze(BASE_INPUT)
     expect(cogAggregateMock).not.toHaveBeenCalled()
   })
 
   it("an entered facility total skips the backfill for everyone", async () => {
     state.divisionIds = ["div-empty"]
-    const result = await getVendorProspectiveAnalysis({
+    const result = await analyze({
       ...BASE_INPUT,
       facilityEstimatedAnnualSpend: 1_000_000,
     })

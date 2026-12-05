@@ -2,6 +2,8 @@
 
 import { revalidatePath } from "next/cache"
 import { prisma } from "@/lib/db"
+import { unstable_rethrow } from "next/navigation"
+import { failAction, UserFacingError } from "@/lib/action-result"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { serialize } from "@/lib/serialize"
@@ -451,9 +453,22 @@ export async function getVendorFacilityProducts(input: {
 }
 
 export async function createVendorPurchaseOrder(rawInput: CreateVendorPOInput) {
-  const { vendor, divisionIds, user } = await requireVendorDivisionScope()
-  await requireCanMutate()
+  const scope = await requireVendorDivisionScope()
+  try {
+    await requireCanMutate()
+    return await createVendorPurchaseOrderForScope(scope, rawInput)
+  } catch (err) {
+    unstable_rethrow(err)
+    return failAction("[createVendorPurchaseOrder]", err, "Failed to create the purchase order", {
+      vendorId: scope.vendor.id,
+    })
+  }
+}
 
+async function createVendorPurchaseOrderForScope(
+  { vendor, divisionIds, user }: Awaited<ReturnType<typeof requireVendorDivisionScope>>,
+  rawInput: CreateVendorPOInput,
+) {
   const input = createVendorPOSchema.parse(rawInput)
 
   const hasRelationship =
@@ -469,7 +484,7 @@ export async function createVendorPurchaseOrder(rawInput: CreateVendorPOInput) {
       where: { vendorId: vendor.id, facilityId: input.facilityId },
     })) > 0
   if (!hasRelationship) {
-    throw new Error(
+    throw new UserFacingError(
       "No relationship with this facility — purchase orders are only allowed at facilities you already serve.",
     )
   }
@@ -483,7 +498,7 @@ export async function createVendorPurchaseOrder(rawInput: CreateVendorPOInput) {
       },
     })
     if (!contract) {
-      throw new Error("Contract not found or not owned by this vendor.")
+      throw new UserFacingError("Contract not found or not owned by this vendor.")
     }
     const facilityOnContract =
       contract.facilityId === input.facilityId ||
@@ -491,7 +506,7 @@ export async function createVendorPurchaseOrder(rawInput: CreateVendorPOInput) {
         (cf) => cf.facilityId === input.facilityId,
       )
     if (!facilityOnContract) {
-      throw new Error("Contract belongs to a different facility.")
+      throw new UserFacingError("Contract belongs to a different facility.")
     }
   }
 

@@ -31,7 +31,7 @@ export async function POST(request: Request) {
         signal: request.signal,
       }),
     )
-  if (isSignUpEmailRequest(request.url)) return forwardSignUp(text, forward)
+  if (isSignUpEmailRequest(request.url)) return forwardSignUp(text, headers, forward)
   const response = await forward()
   return isSignOut(request.url) && response.ok ? withClearedCache(response) : response
 }

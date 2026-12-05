@@ -1,6 +1,7 @@
 import { APIError } from "better-auth/api"
 import { prisma } from "@/lib/db"
 import { insensitiveEquals } from "@/lib/db/insensitive-equals"
+import { SIGN_UP_INVITATION_HEADER } from "@/lib/auth/sign-up-invitation"
 
 const SIGN_UP_EMAIL_SUFFIX = "/sign-up/email"
 const APPROVALS = Symbol.for("tydei.signUpApprovals")
@@ -17,9 +18,14 @@ function approvalKey(email: string): string {
   return email.trim().toLowerCase()
 }
 
-export async function hasOpenInvitationForEmail(email: string, now: Date = new Date()): Promise<boolean> {
+export async function hasOpenInvitation(
+  invitationId: string,
+  email: string,
+  now: Date = new Date(),
+): Promise<boolean> {
   const invitation = await prisma.invitation.findFirst({
     where: {
+      id: invitationId,
       email: insensitiveEquals(approvalKey(email)),
       status: "pending",
       expiresAt: { gt: now },
@@ -31,6 +37,10 @@ export async function hasOpenInvitationForEmail(email: string, now: Date = new D
 
 export function isSignUpEmailRequest(url: string): boolean {
   return new URL(url).pathname.replace(/\/+$/, "").endsWith(SIGN_UP_EMAIL_SUFFIX)
+}
+
+export function isSignUpRequest(request: Request | undefined): boolean {
+  return request !== undefined && isSignUpEmailRequest(request.url)
 }
 
 export function signUpEmailFromBody(text: string): string | null {
@@ -59,9 +69,14 @@ export async function withSignUpApproval<T>(email: string, fn: () => Promise<T>)
   }
 }
 
-export async function forwardSignUp(text: string, forward: () => Promise<Response>): Promise<Response> {
-  const email = signUpEmailFromBody(text)
-  if (email && (await hasOpenInvitationForEmail(email))) {
+export async function forwardSignUp(
+  text: string,
+  headers: Headers,
+  forward: () => Promise<Response>,
+): Promise<Response> {
+  const email = signUpEmailFromBody(text) ?? ""
+  const invitationId = headers.get(SIGN_UP_INVITATION_HEADER)?.trim() ?? ""
+  if (email && (await hasOpenInvitation(invitationId, email))) {
     return withSignUpApproval(email, forward)
   }
   return forward()
@@ -69,5 +84,5 @@ export async function forwardSignUp(text: string, forward: () => Promise<Respons
 
 export function assertUserCreateApproved(email: string): void {
   if (approvals().has(approvalKey(email))) return
-  throw new APIError("FORBIDDEN", { message: "Sign-up is by invitation only" })
+  throw new APIError("FORBIDDEN", { message: "Sign-up needs the invitation link" })
 }

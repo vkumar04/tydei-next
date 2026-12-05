@@ -5,7 +5,7 @@ type Row = Record<string, unknown>
 
 const h = vi.hoisted(() => ({
   invitationFindFirst: vi.fn(),
-  sendVerificationEmail: vi.fn(async () => undefined),
+  deliver: vi.fn(async (): Promise<boolean> => true),
   db: { user: [], account: [], session: [], verification: [] } as {
     user: Record<string, unknown>[]
     account: Record<string, unknown>[]
@@ -16,6 +16,11 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@/lib/db", () => ({
   prisma: { invitation: { findFirst: h.invitationFindFirst } },
+}))
+
+vi.mock("@/lib/emails/auth-delivery", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/emails/auth-delivery")>()),
+  deliverAuthEmail: h.deliver,
 }))
 
 vi.mock("@/lib/auth-server", async (importOriginal) => {
@@ -30,7 +35,6 @@ vi.mock("@/lib/auth-server", async (importOriginal) => {
     database: memoryAdapter(h.db),
     plugins: [],
     rateLimit: { enabled: false },
-    emailVerification: { ...options.emailVerification, sendVerificationEmail: h.sendVerificationEmail },
     databaseHooks: {
       user: { create: { before: options.databaseHooks?.user?.create?.before } },
     },
@@ -40,13 +44,19 @@ vi.mock("@/lib/auth-server", async (importOriginal) => {
 
 import { POST } from "@/app/api/auth/[...all]/route"
 import { auth as appAuth } from "@/lib/auth-server"
-import { hasOpenInvitationForEmail } from "@/lib/auth/sign-up-gate"
+import { hasOpenInvitation } from "@/lib/auth/sign-up-gate"
+import { SIGN_UP_INVITATION_HEADER } from "@/lib/auth/sign-up-invitation"
 
-async function signUp(email: string, path = "/api/auth/sign-up/email") {
+async function signUp(
+  email: string,
+  { invitationId, path = "/api/auth/sign-up/email" }: { invitationId?: string; path?: string } = {},
+) {
+  const headers: Record<string, string> = { "content-type": "application/json", origin: "http://localhost:3000" }
+  if (invitationId) headers[SIGN_UP_INVITATION_HEADER] = invitationId
   const res = await POST(
     new Request(`http://localhost:3000${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+      headers,
       body: JSON.stringify({ name: "Someone", email, password: "correct-horse-battery" }),
     }),
   )
@@ -90,8 +100,9 @@ beforeEach(async () => {
   })
   h.db.session.splice(0)
   h.db.verification.splice(0)
-  h.invitationFindFirst.mockImplementation(async (args: { where: { email: { equals: string } } }) =>
-    args.where.email.equals === "invited@example.com" ? { id: "inv-1" } : null,
+  h.invitationFindFirst.mockImplementation(
+    async (args: { where: { id: string; email: { equals: string } } }) =>
+      args.where.id === "inv-1" && args.where.email.equals === "invited@example.com" ? { id: "inv-1" } : null,
   )
 })
 
@@ -100,23 +111,48 @@ describe("sign-up through the Next route handler is by invitation only", () => {
     const res = await signUp("stranger@example.com")
     expect(res.status).toBe(200)
     expect(emails()).toEqual(["existing@example.com"])
-    expect(h.sendVerificationEmail).not.toHaveBeenCalled()
+    expect(h.deliver).not.toHaveBeenCalled()
   })
 
-  it("creates the account for an email with an open invitation", async () => {
-    const res = await signUp("Invited@Example.com")
+  it("creates the account when the request carries the open invitation's id", async () => {
+    const res = await signUp("Invited@Example.com", { invitationId: "inv-1" })
     expect(res.status).toBe(200)
     expect(emails()).toEqual(["existing@example.com", "invited@example.com"])
   })
 
+  it("refuses an invited email without the invitation id, so nobody can pre-register an invitee", async () => {
+    const attacker = await signUp("invited@example.com")
+    const wrongId = await signUp("invited@example.com", { invitationId: "inv-guess" })
+    const existing = await signUp("existing@example.com")
+    expect(emails()).toEqual(["existing@example.com"])
+    expect(h.deliver).not.toHaveBeenCalled()
+    expect(shape(attacker.body)).toEqual(shape(existing.body))
+    expect(shape(wrongId.body)).toEqual(shape(existing.body))
+  })
+
+  it("refuses an invitation id that belongs to another email", async () => {
+    await signUp("stranger@example.com", { invitationId: "inv-1" })
+    expect(emails()).toEqual(["existing@example.com"])
+  })
+
+  it("answers without waiting for the verification email", async () => {
+    h.deliver.mockImplementationOnce(() => new Promise<boolean>(() => undefined))
+    const res = await Promise.race([
+      signUp("invited@example.com", { invitationId: "inv-1" }),
+      new Promise<"timeout">((r) => setTimeout(() => r("timeout"), 2_000)),
+    ])
+    expect(res).not.toBe("timeout")
+    expect(h.deliver).toHaveBeenCalledTimes(1)
+  })
+
   it("refuses a trailing-slash path too", async () => {
-    await signUp("stranger@example.com", "/api/auth/sign-up/email/")
+    await signUp("stranger@example.com", { path: "/api/auth/sign-up/email/" })
     expect(emails()).toEqual(["existing@example.com"])
   })
 
   it("answers existing, invited and uninvited emails with the same status and body shape", async () => {
     const existing = await signUp("existing@example.com")
-    const invited = await signUp("invited@example.com")
+    const invited = await signUp("invited@example.com", { invitationId: "inv-1" })
     const uninvited = await signUp("stranger@example.com")
     expect(new Set([existing.status, invited.status, uninvited.status])).toEqual(new Set([200]))
     expect(shape(uninvited.body)).toEqual(shape(existing.body))
@@ -124,10 +160,10 @@ describe("sign-up through the Next route handler is by invitation only", () => {
   })
 
   it("leaves no approval behind after an invited sign-up", async () => {
-    await signUp("invited@example.com")
+    await signUp("invited@example.com", { invitationId: "inv-1" })
     h.db.user.splice(1)
     h.invitationFindFirst.mockResolvedValue(null)
-    await signUp("invited@example.com")
+    await signUp("invited@example.com", { invitationId: "inv-1" })
     expect(emails()).toEqual(["existing@example.com"])
   })
 
@@ -139,11 +175,12 @@ describe("sign-up through the Next route handler is by invitation only", () => {
     ).rejects.toMatchObject({ statusCode: 403 })
   })
 
-  it("looks the invitation up case-insensitively, pending and unexpired only", async () => {
+  it("looks the invitation up by id and email, case-insensitively, pending and unexpired only", async () => {
     const now = new Date("2026-12-05T00:00:00Z")
-    await hasOpenInvitationForEmail("  Invited@Example.COM ", now)
+    await hasOpenInvitation("inv-1", "  Invited@Example.COM ", now)
     expect(h.invitationFindFirst).toHaveBeenCalledWith({
       where: {
+        id: "inv-1",
         email: { equals: "invited@example.com", mode: "insensitive" },
         status: "pending",
         expiresAt: { gt: now },
