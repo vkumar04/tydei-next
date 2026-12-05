@@ -7,11 +7,13 @@ import { requireVendorDivisionScope, callerVendorDivisionIds } from "@/lib/divis
 import {
   primaryContractOwnershipWhereVendor,
   contractsOwnedByVendor,
+  contractsPrimaryOwnedByVendor,
 } from "@/lib/actions/contracts-vendor-auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import type { CreateChangeProposalInput, ReviewChangeProposalInput } from "@/lib/validators/change-proposals"
 import { createChangeProposalSchema, reviewChangeProposalSchema } from "@/lib/validators/change-proposals"
 import { serialize } from "@/lib/serialize"
+import { logAudit } from "@/lib/audit"
 import { unstable_rethrow } from "next/navigation"
 import {
   actionOk,
@@ -156,20 +158,15 @@ export async function reviewChangeProposal(
     counterContractChangeProposal,
   } = await import("@/lib/actions/contracts/proposals")
 
-  switch (data.action) {
-    case "approve":
-      await approveContractChangeProposal(id)
-      break
-    case "reject":
-      await rejectContractChangeProposal(id, data.notes ?? "")
-      break
-    case "revision_requested":
-      await requestProposalRevision(id, data.notes ?? "")
-      break
-    case "counter_propose":
-      await counterContractChangeProposal(id, data.notes ?? "")
-      break
-  }
+  const decision =
+    data.action === "approve"
+      ? await approveContractChangeProposal(id)
+      : data.action === "reject"
+        ? await rejectContractChangeProposal(id, data.notes ?? "")
+        : data.action === "revision_requested"
+          ? await requestProposalRevision(id, data.notes ?? "")
+          : await counterContractChangeProposal(id, data.notes ?? "")
+  if (!decision.ok) throw new Error(decision.error)
 
   const updated = await prisma.contractChangeProposal.findFirstOrThrow({
     where: { id, contract: { facilityId: facility.id } },
@@ -177,23 +174,49 @@ export async function reviewChangeProposal(
   return serialize(updated)
 }
 
-export async function withdrawChangeProposal(id: string) {
-  const { vendor, divisionIds } = await requireVendorDivisionScope()
-  await requireCanMutate()
+export async function withdrawChangeProposal(
+  id: string,
+): Promise<ActionResult<{ id: string }>> {
+  let vendorId: string | undefined
+  try {
+    const { vendor, user, divisionIds } = await requireVendorDivisionScope()
+    vendorId = vendor.id
+    await requireCanMutate()
 
-  const result = await prisma.contractChangeProposal.updateMany({
-    where: {
+    const where = {
       id,
       vendorId: vendor.id,
-      status: "pending",
-      contract: contractsOwnedByVendor(vendor.id, divisionIds),
-    },
-    data: { status: "withdrawn", reviewNotes: "Withdrawn by vendor" },
-  })
-  if (result.count === 0) {
-    throw new Error(
-      "Cannot withdraw proposal: not found or already finalized.",
-    )
+      status: "pending" as const,
+      contract: contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
+    }
+    const proposal = await prisma.contractChangeProposal.findFirst({
+      where,
+      select: { contractId: true },
+    })
+    const result = proposal
+      ? await prisma.contractChangeProposal.updateMany({
+          where,
+          data: { status: "withdrawn", reviewNotes: "Withdrawn by vendor" },
+        })
+      : { count: 0 }
+    if (!proposal || result.count === 0) {
+      throw new UserFacingError(
+        "This proposal can no longer be withdrawn. It may have been reviewed already.",
+      )
+    }
+    await logAudit({
+      userId: user.id,
+      action: "contract_change_proposal.withdrawn",
+      entityType: "contract_change_proposal",
+      entityId: id,
+      metadata: { contractId: proposal.contractId, vendorId: vendor.id },
+    })
+    return actionOk({ id })
+  } catch (err) {
+    unstable_rethrow(err)
+    return failAction("[withdrawChangeProposal]", err, "Could not withdraw the change proposal.", {
+      vendorId,
+      proposalId: id,
+    })
   }
-  return serialize(result)
 }

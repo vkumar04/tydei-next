@@ -41,6 +41,7 @@ import {
 } from "lucide-react"
 import type { getVendorContractDetail } from "@/lib/actions/vendor-contracts"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
+import { WithdrawProposalButton } from "@/components/vendor/contracts/withdraw-proposal-button"
 import {
   contractValueShareLabel,
   EFFECTIVE_RATE_HIDDEN_NOTE,
@@ -503,7 +504,11 @@ export function VendorContractOverview({
               ) : (
                 <div className="space-y-3">
                   {contract.changeProposals.map((proposal) => (
-                    <div key={proposal.id} className="flex items-start gap-3 rounded-lg border p-4">
+                    <div
+                      key={proposal.id}
+                      data-testid={`vendor-amendment-${proposal.id}`}
+                      className="flex items-start gap-3 rounded-lg border p-4"
+                    >
                       <div className="rounded-full bg-muted p-2">
                         <ArrowRightLeft className="h-4 w-4 text-muted-foreground" />
                       </div>
@@ -517,12 +522,20 @@ export function VendorContractOverview({
                         {proposal.vendorMessage && (
                           <p className="text-sm text-muted-foreground">{proposal.vendorMessage}</p>
                         )}
-                        <p className="text-xs text-muted-foreground">
-                          Submitted {formatDate(proposal.submittedAt)}
-                          {proposal.reviewedAt && (
-                            <span> &middot; Reviewed {formatDate(proposal.reviewedAt)}</span>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs text-muted-foreground">
+                            Submitted {formatDate(proposal.submittedAt)}
+                            {proposal.reviewedAt && (
+                              <span> &middot; Reviewed {formatDate(proposal.reviewedAt)}</span>
+                            )}
+                          </p>
+                          {proposal.status === "pending" && (
+                            <WithdrawProposalButton
+                              proposalId={proposal.id}
+                              contractId={contract.id}
+                            />
                           )}
-                        </p>
+                        </div>
                       </div>
                     </div>
                   ))}

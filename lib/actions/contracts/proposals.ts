@@ -6,6 +6,11 @@ import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { logAudit } from "@/lib/audit"
 import { serialize } from "@/lib/serialize"
+import {
+  ProposalNotPendingError,
+  proposalNotPendingResult,
+  type ProposalDecisionResult,
+} from "@/lib/contracts/proposal-decision-result"
 
 async function notifyVendorOfProposalDecision(input: {
   proposalId: string
@@ -67,7 +72,7 @@ export async function getPendingProposalsForContract(contractId: string) {
 
 export async function approveContractChangeProposal(
   proposalId: string,
-): Promise<void> {
+): Promise<ProposalDecisionResult> {
   const { facility, user } = await requireFacility()
   await requireCanMutate()
 
@@ -79,31 +84,35 @@ export async function approveContractChangeProposal(
   if (proposal.contract.facilityId !== facility.id) {
     throw new Error("Forbidden: proposal belongs to a different facility")
   }
-  if (proposal.status !== "pending") {
-    throw new Error(`Cannot approve proposal in status ${proposal.status}`)
-  }
+  if (proposal.status !== "pending") return proposalNotPendingResult()
 
   const contractUpdateData = extractContractUpdateData(
     proposal.proposalType,
     proposal.changes as Prisma.JsonValue,
   )
 
-  await prisma.$transaction(async (tx) => {
-    if (contractUpdateData && Object.keys(contractUpdateData).length > 0) {
-      await tx.contract.update({
-        where: { id: proposal.contractId },
-        data: contractUpdateData,
+  try {
+    await prisma.$transaction(async (tx) => {
+      const claimed = await tx.contractChangeProposal.updateMany({
+        where: { id: proposalId, status: "pending", contract: { facilityId: facility.id } },
+        data: {
+          status: "approved",
+          reviewedAt: new Date(),
+          reviewedBy: user.id,
+        },
       })
-    }
-    await tx.contractChangeProposal.update({
-      where: { id: proposalId },
-      data: {
-        status: "approved",
-        reviewedAt: new Date(),
-        reviewedBy: user.id,
-      },
+      if (claimed.count === 0) throw new ProposalNotPendingError()
+      if (contractUpdateData && Object.keys(contractUpdateData).length > 0) {
+        await tx.contract.update({
+          where: { id: proposal.contractId },
+          data: contractUpdateData,
+        })
+      }
     })
-  })
+  } catch (err) {
+    if (err instanceof ProposalNotPendingError) return proposalNotPendingResult()
+    throw err
+  }
 
   await logAudit({
     userId: user.id,
@@ -123,12 +132,13 @@ export async function approveContractChangeProposal(
     decision: "approved",
     reviewNotes: null,
   })
+  return { ok: true }
 }
 
 export async function rejectContractChangeProposal(
   proposalId: string,
   notes: string,
-): Promise<void> {
+): Promise<ProposalDecisionResult> {
   const { facility, user } = await requireFacility()
   await requireCanMutate()
 
@@ -139,12 +149,10 @@ export async function rejectContractChangeProposal(
   if (proposal.contract.facilityId !== facility.id) {
     throw new Error("Forbidden: proposal belongs to a different facility")
   }
-  if (proposal.status !== "pending") {
-    throw new Error(`Cannot reject proposal in status ${proposal.status}`)
-  }
+  if (proposal.status !== "pending") return proposalNotPendingResult()
 
-  await prisma.contractChangeProposal.update({
-    where: { id: proposalId },
+  const claimed = await prisma.contractChangeProposal.updateMany({
+    where: { id: proposalId, status: "pending", contract: { facilityId: facility.id } },
     data: {
       status: "rejected",
       reviewNotes: notes,
@@ -152,6 +160,7 @@ export async function rejectContractChangeProposal(
       reviewedBy: user.id,
     },
   })
+  if (claimed.count === 0) return proposalNotPendingResult()
 
   await logAudit({
     userId: user.id,
@@ -168,12 +177,13 @@ export async function rejectContractChangeProposal(
     decision: "rejected",
     reviewNotes: notes,
   })
+  return { ok: true }
 }
 
 export async function requestProposalRevision(
   proposalId: string,
   notes: string,
-): Promise<void> {
+): Promise<ProposalDecisionResult> {
   const { facility, user } = await requireFacility()
   await requireCanMutate()
 
@@ -184,14 +194,10 @@ export async function requestProposalRevision(
   if (proposal.contract.facilityId !== facility.id) {
     throw new Error("Forbidden: proposal belongs to a different facility")
   }
-  if (proposal.status !== "pending") {
-    throw new Error(
-      `Cannot request revision for proposal in status ${proposal.status}`,
-    )
-  }
+  if (proposal.status !== "pending") return proposalNotPendingResult()
 
-  await prisma.contractChangeProposal.update({
-    where: { id: proposalId },
+  const claimed = await prisma.contractChangeProposal.updateMany({
+    where: { id: proposalId, status: "pending", contract: { facilityId: facility.id } },
     data: {
       status: "revision_requested",
       reviewNotes: notes,
@@ -199,6 +205,7 @@ export async function requestProposalRevision(
       reviewedBy: user.id,
     },
   })
+  if (claimed.count === 0) return proposalNotPendingResult()
 
   await logAudit({
     userId: user.id,
@@ -215,12 +222,13 @@ export async function requestProposalRevision(
     decision: "revision_requested",
     reviewNotes: notes,
   })
+  return { ok: true }
 }
 
 export async function counterContractChangeProposal(
   proposalId: string,
   notes: string,
-): Promise<void> {
+): Promise<ProposalDecisionResult> {
   const { facility, user } = await requireFacility()
   await requireCanMutate()
 
@@ -231,17 +239,13 @@ export async function counterContractChangeProposal(
   if (proposal.contract.facilityId !== facility.id) {
     throw new Error("Forbidden: proposal belongs to a different facility")
   }
-  if (proposal.status !== "pending") {
-    throw new Error(
-      `Cannot counter-propose proposal in status ${proposal.status}`,
-    )
-  }
+  if (proposal.status !== "pending") return proposalNotPendingResult()
   if (notes.trim().length < 10) {
     throw new Error("Counter-proposal requires a note (min 10 chars)")
   }
 
-  await prisma.contractChangeProposal.update({
-    where: { id: proposalId },
+  const claimed = await prisma.contractChangeProposal.updateMany({
+    where: { id: proposalId, status: "pending", contract: { facilityId: facility.id } },
     data: {
       status: "countered",
       reviewNotes: notes,
@@ -249,6 +253,7 @@ export async function counterContractChangeProposal(
       reviewedBy: user.id,
     },
   })
+  if (claimed.count === 0) return proposalNotPendingResult()
 
   await logAudit({
     userId: user.id,
@@ -257,6 +262,7 @@ export async function counterContractChangeProposal(
     entityId: proposalId,
     metadata: { notes },
   })
+  return { ok: true }
 }
 
 const ALLOWED_CONTRACT_EDIT_FIELDS: ReadonlySet<ContractEditField> = new Set([

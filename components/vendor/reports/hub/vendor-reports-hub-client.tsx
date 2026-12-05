@@ -126,6 +126,7 @@ export function VendorReportsHubClient({
               vendorId={vendorId}
               dateRange={dateRange}
               facilityId={selectedFacilityId}
+              selectedContract={selectedContract}
             />
           </TabsContent>
 

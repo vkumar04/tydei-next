@@ -67,8 +67,6 @@ const WIDE_SITE_ALLOWLIST: Record<string, string> = {
     "the vendor's own proposal; only the contract name is read",
   "lib/actions/change-proposals.ts#getVendorChangeProposals#contractChangeProposal.findMany{include(contract);orderBy}:where.contract=contractsOwnedByVendor":
     "the vendor's own proposals; only the contract name is read",
-  "lib/actions/change-proposals.ts#withdrawChangeProposal#contractChangeProposal.updateMany{data}:where.contract=contractsOwnedByVendor":
-    "withdraws the vendor's own proposal",
   "lib/actions/prospective-analysis.ts#getVendorLookbackComparison#contract.findMany{orderBy;select(annualValue,expirationDate,id,name,rebates,status,terms);take}:where.AND=vendorOwnershipWhere":
     "facility-side read of the facility's own contracts with this vendor",
   "lib/actions/prospective.ts#getVendorProposalDetail#facility.findMany{select(id,name)}:where.OR.contracts.some=vendorOwnershipWhere":

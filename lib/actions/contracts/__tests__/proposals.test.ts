@@ -8,17 +8,17 @@ const {
   transactionMock,
 } = vi.hoisted(() => {
   const contractUpdate = vi.fn().mockResolvedValue({})
-  const txProposalUpdate = vi.fn().mockResolvedValue({})
+  const txProposalUpdate = vi.fn().mockResolvedValue({ count: 1 })
   return {
     findManyMock: vi.fn(),
     findUniqueOrThrowMock: vi.fn(),
-    proposalUpdateMock: vi.fn().mockResolvedValue({}),
+    proposalUpdateMock: vi.fn().mockResolvedValue({ count: 1 }),
     contractUpdateMock: contractUpdate,
     txProposalUpdateMock: txProposalUpdate,
     transactionMock: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
       cb({
         contract: { update: contractUpdate },
-        contractChangeProposal: { update: txProposalUpdate },
+        contractChangeProposal: { updateMany: txProposalUpdate },
       }),
     ),
   }
@@ -29,7 +29,7 @@ vi.mock("@/lib/db", () => ({
     contractChangeProposal: {
       findMany: findManyMock,
       findUniqueOrThrow: findUniqueOrThrowMock,
-      update: proposalUpdateMock,
+      updateMany: proposalUpdateMock,
     },
     $transaction: transactionMock,
   },
@@ -77,7 +77,7 @@ describe("contract change proposals", () => {
     expect(transactionMock).toHaveBeenCalled()
     expect(txProposalUpdateMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "p-1" },
+        where: { id: "p-1", status: "pending", contract: { facilityId: "fac-1" } },
         data: expect.objectContaining({ status: "approved" }),
       }),
     )
@@ -92,7 +92,7 @@ describe("contract change proposals", () => {
     await rejectContractChangeProposal("p-1", "Pricing too high")
     expect(proposalUpdateMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "p-1" },
+        where: { id: "p-1", status: "pending", contract: { facilityId: "fac-1" } },
         data: expect.objectContaining({
           status: "rejected",
           reviewNotes: "Pricing too high",
@@ -110,7 +110,7 @@ describe("contract change proposals", () => {
     await requestProposalRevision("p-1", "Add detail on tier 2")
     expect(proposalUpdateMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "p-1" },
+        where: { id: "p-1", status: "pending", contract: { facilityId: "fac-1" } },
         data: expect.objectContaining({
           status: "revision_requested",
           reviewNotes: "Add detail on tier 2",
