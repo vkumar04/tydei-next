@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
@@ -44,7 +45,7 @@ export function RenewalNotesSection({
       toast.success("Note added")
     },
     onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : "Failed to add note"
+      const msg = clientErrorMessage(err, "Failed to add note")
       toast.error(msg)
     },
   })
@@ -56,7 +57,7 @@ export function RenewalNotesSection({
       toast.success("Note deleted")
     },
     onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : "Failed to delete note"
+      const msg = clientErrorMessage(err, "Failed to delete note")
       toast.error(msg)
     },
   })

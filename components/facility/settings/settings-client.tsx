@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState, useCallback } from "react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
@@ -255,7 +256,7 @@ function OrgSettingsTabContents({
         onSuccess: () => toast.success(`Connection invite sent to ${name}`),
         onError: (err) =>
           toast.error(
-            err instanceof Error ? err.message : "Failed to send connection invite"
+            clientErrorMessage(err, "Failed to send connection invite")
           ),
       }
     )
@@ -281,7 +282,7 @@ function OrgSettingsTabContents({
         toast.success(`Invitation sent to ${email}`)
         return true
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Failed to send invitation")
+        toast.error(clientErrorMessage(err, "Failed to send invitation"))
         return false
       }
     },
@@ -338,7 +339,7 @@ function OrgSettingsTabContents({
                 onSuccess: () => toast.success("Access level updated"),
                 onError: (err) =>
                   toast.error(
-                    err instanceof Error ? err.message : "Failed to update access level",
+                    clientErrorMessage(err, "Failed to update access level"),
                   ),
               },
             )
@@ -384,13 +385,13 @@ function OrgSettingsTabContents({
           onAcceptConnection={(id) =>
             acceptConn.mutate(id, {
               onError: (err) =>
-                toast.error(err instanceof Error ? err.message : "Failed to accept"),
+                toast.error(clientErrorMessage(err, "Failed to accept")),
             })
           }
           onRejectConnection={(id) =>
             rejectConn.mutate(id, {
               onError: (err) =>
-                toast.error(err instanceof Error ? err.message : "Failed to reject"),
+                toast.error(clientErrorMessage(err, "Failed to reject")),
             })
           }
           onSetAutoActivate={(connectionId, enabled) =>
@@ -399,7 +400,7 @@ function OrgSettingsTabContents({
           onRemoveConnection={(id) =>
             removeConn.mutate(id, {
               onError: (err) =>
-                toast.error(err instanceof Error ? err.message : "Failed to remove"),
+                toast.error(clientErrorMessage(err, "Failed to remove")),
             })
           }
         />

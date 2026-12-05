@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { keyedStrings } from "@/lib/utils/keyed-list"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -50,7 +51,7 @@ export function AiInsightsPanel({
         <CardContent>
           <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{error.message}</span>
+            <span>{clientErrorMessage(error, "Could not generate insights")}</span>
           </div>
         </CardContent>
       )}

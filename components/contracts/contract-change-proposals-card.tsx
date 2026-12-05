@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -53,7 +54,7 @@ export function ContractChangeProposalsCard({
       invalidate()
     },
     onError: (err: unknown) => {
-      toast.error(err instanceof Error ? err.message : "Approval failed")
+      toast.error(clientErrorMessage(err, "Approval failed"))
     },
   })
 
@@ -65,7 +66,7 @@ export function ContractChangeProposalsCard({
       invalidate()
     },
     onError: (err: unknown) => {
-      toast.error(err instanceof Error ? err.message : "Rejection failed")
+      toast.error(clientErrorMessage(err, "Rejection failed"))
     },
   })
 
@@ -77,7 +78,7 @@ export function ContractChangeProposalsCard({
       invalidate()
     },
     onError: (err: unknown) => {
-      toast.error(err instanceof Error ? err.message : "Request failed")
+      toast.error(clientErrorMessage(err, "Request failed"))
     },
   })
 

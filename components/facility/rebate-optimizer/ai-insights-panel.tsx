@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { keyedStrings, placeholderKeys } from "@/lib/utils/keyed-list"
 import { ChevronDown, Loader2, RefreshCw, Sparkles, X } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -155,9 +156,7 @@ export function AiInsightsPanel({
               <Alert variant="destructive">
                 <AlertTitle>Could not generate recommendations</AlertTitle>
                 <AlertDescription>
-                  {insightsError instanceof Error
-                    ? insightsError.message
-                    : "Unknown error"}
+                  {clientErrorMessage(insightsError, "Unknown error")}
                 </AlertDescription>
               </Alert>
             ) : null}

@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { keyedStrings } from "@/lib/utils/keyed-list"
 import { forwardRef, useImperativeHandle, useMemo, useState } from "react"
 import { clamp } from "@/lib/math/clamp"
@@ -725,7 +726,7 @@ export const OpportunityEngineSection = forwardRef<
           {aiInsights.error && (
             <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{aiInsights.error.message}</span>
+              <span>{clientErrorMessage(aiInsights.error, "Could not generate insights")}</span>
             </div>
           )}
 

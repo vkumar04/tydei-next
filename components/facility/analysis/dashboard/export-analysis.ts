@@ -1,3 +1,4 @@
+import { clientErrorMessage } from "@/lib/action-result"
 import { toast } from "sonner"
 import { toCSV, buildReportFilename } from "@/lib/reports/csv-export"
 import { formatCurrency } from "@/lib/formatting"
@@ -423,6 +424,6 @@ export async function downloadAnalysisPdf(
     )
     toast.success("PDF downloaded")
   } catch (err) {
-    toast.error(err instanceof Error ? err.message : "Failed to export PDF")
+    toast.error(clientErrorMessage(err, "Failed to export PDF"))
   }
 }

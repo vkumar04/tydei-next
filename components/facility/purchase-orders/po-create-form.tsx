@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState, useMemo, useCallback, useRef, useEffect } from "react"
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
@@ -368,7 +369,7 @@ export function POCreateDialog({
       setShowExceptionForm(false)
     } catch (err) {
       toast.error("Scan lookup failed", {
-        description: err instanceof Error ? err.message : "Unknown error",
+        description: clientErrorMessage(err, "Unknown error"),
       })
     } finally {
       setIsLookingUp(false)

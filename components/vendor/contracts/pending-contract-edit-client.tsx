@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "next/navigation"
@@ -390,7 +391,7 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
       )
       router.push("/vendor/contracts")
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to update pending contract")
+      toast.error(clientErrorMessage(error, "Failed to update pending contract"))
     } finally {
       setSaving(false)
     }

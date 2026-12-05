@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useMemo, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Upload, Loader2, Download } from "lucide-react"
@@ -89,7 +90,7 @@ export function ContractPricingTab({
         { contractId, items, categoryRemap, mode: importMode },
       )
     } catch (err) {
-      result = { ok: false, error: err instanceof Error ? err.message : String(err) }
+      result = { ok: false, error: clientErrorMessage(err, String(err)) }
     }
     if (!result.ok) {
       toast.error(`Pricing import failed: ${result.error}`)
@@ -138,7 +139,7 @@ export function ContractPricingTab({
       await importItems(pendingItems, categoryRemap)
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to import pricing file",
+        clientErrorMessage(err, "Failed to import pricing file"),
       )
     } finally {
       setUploading(false)
@@ -168,7 +169,7 @@ export function ContractPricingTab({
       await importWithRemapStep(parsed.items)
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to upload pricing file",
+        clientErrorMessage(err, "Failed to upload pricing file"),
       )
     } finally {
       setUploading(false)
@@ -191,7 +192,7 @@ export function ContractPricingTab({
       await importWithRemapStep(items)
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to import pricing file",
+        clientErrorMessage(err, "Failed to import pricing file"),
       )
     } finally {
       setUploading(false)

@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { listPriceSumHint, sumListPrices } from "@/lib/contracts/list-price-sum"
 import { newRowKey } from "@/hooks/use-row-keys"
 import { useState, useCallback, useTransition } from "react"
@@ -235,9 +236,7 @@ export function VendorContractSubmission({
         parsed = await parsePricingFile(file)
       } catch (err) {
         toast.error(
-          err instanceof Error
-            ? err.message
-            : "Failed to read the pricing file. Please check the format.",
+          clientErrorMessage(err, "Failed to read the pricing file. Please check the format."),
         )
         return
       }
@@ -846,7 +845,7 @@ export function VendorContractSubmission({
             )
             .catch((err: unknown) => {
               setAdditionalDocs((prev) => prev.filter((d) => d.file !== file))
-              toast.error(err instanceof Error ? err.message : `Upload of ${file.name} failed`)
+              toast.error(clientErrorMessage(err, `Upload of ${file.name} failed`))
             })
         }}
         onRemoveDoc={(i) => {

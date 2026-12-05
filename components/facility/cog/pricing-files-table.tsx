@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState, useMemo } from "react"
 import { Download, Plus, List } from "lucide-react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -63,7 +64,7 @@ export function PricingFilesTable({ facilityId }: PricingFilesTableProps) {
       toast.success("Contract pricing row deleted")
     },
     onError: (err) =>
-      toast.error(err instanceof Error ? err.message : "Failed to delete"),
+      toast.error(clientErrorMessage(err, "Failed to delete")),
   })
   const pendingDeleteId = deleteFileMutation.isPending
     ? deleteFileMutation.variables

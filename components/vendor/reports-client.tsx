@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useMemo, useState } from "react"
 import {
   AlertTriangle,
@@ -255,7 +256,7 @@ export function VendorReportsClient({
         toast.info("Scrolled to the live Purchase Leakage audit below.")
         return
       }
-      const msg = err instanceof Error ? err.message : "Unknown error"
+      const msg = clientErrorMessage(err, "Unknown error")
       toast.error("Could not generate report", { description: msg })
     },
   })
@@ -305,7 +306,7 @@ export function VendorReportsClient({
       })
     },
     onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : "Unknown error"
+      const msg = clientErrorMessage(err, "Unknown error")
       toast.error("Could not generate report", { description: msg })
     },
   })

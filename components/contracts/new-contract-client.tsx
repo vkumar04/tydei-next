@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState, useCallback, useMemo, useRef } from "react"
 import { useWatch } from "react-hook-form"
 import { useRouter } from "next/navigation"
@@ -219,7 +220,7 @@ export function NewContractClient({
       parsed = await parsePricingFile(file)
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to read the pricing file. Please check the format.",
+        clientErrorMessage(err, "Failed to read the pricing file. Please check the format."),
       )
       return
     }

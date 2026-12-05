@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useRouter } from "next/navigation"
 import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
@@ -300,7 +301,7 @@ function EditContractForm({
     try {
       await recomputeAccrualForContract(contractId)
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
+      const message = clientErrorMessage(err, String(err))
       toast.error(`Saved, but the rebate recompute failed: ${message}`)
     }
     await invalidateContractLedgerQueries(queryClient, contractId)
@@ -467,7 +468,7 @@ function EditContractForm({
     } catch (err) {
       if (headerSaved) await refreshAccrualsAfterSave()
       const message =
-        err instanceof Error ? err.message : "Failed to save contract changes"
+        clientErrorMessage(err, "Failed to save contract changes")
       toast.error(`Save failed: ${message}`)
     }
   }

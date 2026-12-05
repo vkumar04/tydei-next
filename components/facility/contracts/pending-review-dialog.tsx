@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { keyedBy } from "@/lib/utils/keyed-list"
 import { useState } from "react"
 import type { PendingContract, Vendor } from "@/lib/generated/prisma/client"
@@ -341,9 +342,7 @@ function PendingDocumentsSection({
       window.open(url, "_blank", "noopener,noreferrer")
     } catch (err) {
       toast.error(
-        err instanceof Error
-          ? `Could not open ${label}: ${err.message}`
-          : `Could not open ${label}`,
+        clientErrorMessage(err, `Could not open ${label}`),
       )
     }
   }

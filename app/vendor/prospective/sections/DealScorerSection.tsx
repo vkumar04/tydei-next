@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import {
@@ -232,7 +233,7 @@ export function DealScorerSection({ facilities, proposals, vendorId, onDealAnaly
       }
     },
     onError: (err: Error) =>
-      toast.error(err.message || "Failed to analyze deal"),
+      toast.error(clientErrorMessage(err, "Failed to analyze deal")),
   })
 
   async function handleAnalyze() {

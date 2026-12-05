@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useCallback, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
@@ -83,7 +84,7 @@ export function VendorPurchaseOrdersClient({ vendorId }: VendorPurchaseOrdersCli
     },
     onError: (err) => {
       toast.error("Failed to create PO", {
-        description: err instanceof Error ? err.message : "Unknown error",
+        description: clientErrorMessage(err, "Unknown error"),
       })
     },
   })

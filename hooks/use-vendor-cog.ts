@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { queryKeys } from "@/lib/query-keys"
@@ -48,7 +49,7 @@ export function useImportVendorCog(vendorId: string) {
       )
     },
     onError: (err) =>
-      toast.error(err.message || "Failed to import COG records"),
+      toast.error(clientErrorMessage(err, "Failed to import COG records")),
     meta: { vendorId },
   })
 }
@@ -64,7 +65,7 @@ export function useRecomputeVendorCog(vendorId: string) {
       )
     },
     onError: (err) =>
-      toast.error(err.message || "Failed to recompute COG matches"),
+      toast.error(clientErrorMessage(err, "Failed to recompute COG matches")),
     meta: { vendorId },
   })
 }

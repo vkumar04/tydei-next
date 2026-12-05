@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 
@@ -26,7 +27,7 @@ export function ErrorBoundaryCard({
     <div className="flex flex-col items-center justify-center py-20 gap-4">
       <h2 className="text-xl font-semibold">Something went wrong</h2>
       <p className="text-sm text-muted-foreground max-w-md text-center">
-        {error.message || "An unexpected error occurred. Please try again."}
+        {clientErrorMessage(error, "An unexpected error occurred. Please try again.")}
       </p>
       {error.digest && (
         <div className="flex flex-col items-center gap-2 max-w-md">

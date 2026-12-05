@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState, type ChangeEvent, type FormEvent } from "react"
 import { Loader2, Upload, FileText } from "lucide-react"
 import {
@@ -103,7 +104,7 @@ export function UploadDocumentDialog({
         setStage("idle")
         console.warn("[upload-dialog] readFileAsText failed:", err)
         setRawText("")
-        setError(err instanceof Error ? err.message : "Could not read text from this file.")
+        setError(clientErrorMessage(err, "Could not read text from this file."))
       }
     }
   }
@@ -141,7 +142,7 @@ export function UploadDocumentDialog({
       reset()
       onOpenChange(false)
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Upload failed")
+      setError(clientErrorMessage(err, "Upload failed"))
       setStage("idle")
     }
   }

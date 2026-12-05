@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { Loader2, Wand2, Sparkles, CheckCircle2, Info } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -53,9 +54,7 @@ export function AITextExtract({ onExtracted }: AITextExtractProps) {
       setStage("review")
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Failed to extract contract data. Please try again."
+        clientErrorMessage(err, "Failed to extract contract data. Please try again.")
       )
       setStage("input")
     }

@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import {
@@ -81,7 +82,7 @@ export function FacilityTable({ initialCreateOpen = false }: FacilityTableProps 
   })
 
   const onMutationError = (verb: string) => (err: unknown) =>
-    toast.error(err instanceof Error ? err.message : `Failed to ${verb} facility`, {
+    toast.error(clientErrorMessage(err, `Failed to ${verb} facility`), {
       duration: verb === "delete" ? 12_000 : undefined,
     })
 

@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import {
@@ -119,7 +120,7 @@ export function VendorTable({ initialCreateOpen = false }: VendorTableProps = {}
   })
 
   const onMutationError = (verb: string) => (err: unknown) =>
-    toast.error(err instanceof Error ? err.message : `Failed to ${verb} vendor`, {
+    toast.error(clientErrorMessage(err, `Failed to ${verb} vendor`), {
       duration: verb === "delete" ? 12_000 : undefined,
     })
 
