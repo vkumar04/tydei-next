@@ -28,6 +28,7 @@ import { formatCalendarDate, formatCurrency, formatPercent } from "@/lib/formatt
 import { cn } from "@/lib/utils"
 import type { CaseDetail, CasePayorContractOption } from "@/lib/actions/cases"
 import { ReimbursementBasisBadge } from "./reimbursement-basis"
+import { payorClassDisplayLabel } from "@/lib/case-costing/case-costing-labels"
 
 const LINK_SOURCE_LABELS: Record<string, string> = {
   manual: "linked by hand",
@@ -65,7 +66,9 @@ function CaseDetailView({ detail }: { detail: CaseDetail }) {
           <p className="text-sm text-muted-foreground">
             {detail.surgeonName ?? "Unknown surgeon"} · {formatCalendarDate(detail.dateOfSurgery)}
             {detail.primaryCptCode ? ` · CPT ${detail.primaryCptCode}` : ""}
-            {detail.payorClass ? ` · ${detail.payorClass}` : ""}
+            {payorClassDisplayLabel(detail.payorClass)
+              ? ` · ${payorClassDisplayLabel(detail.payorClass)}`
+              : ""}
           </p>
         </div>
       </div>
