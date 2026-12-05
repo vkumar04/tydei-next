@@ -23,6 +23,7 @@ export type { RecomputeAccrualResult } from "@/lib/contracts/recompute/accrual-e
 
 export async function recomputeEarnedRebatesFromButton(
   contractId: string,
+  options: { trigger: "recompute_button" },
 ): Promise<SafeResult<RecomputeAccrualResult>> {
   const session = await requireFacility()
   try {
@@ -34,7 +35,7 @@ export async function recomputeEarnedRebatesFromButton(
   return {
     ok: true,
     data: await runRecompute(contractId, session.facility.id, session.user?.id, {
-      trigger: "recompute_button",
+      trigger: options.trigger,
     }),
   }
 }

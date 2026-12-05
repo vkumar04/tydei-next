@@ -88,6 +88,9 @@ function zodIssueRule(issue: ZodIssue): string | null {
     if (issue.origin === "array" || issue.origin === "set") return `allows at most ${max}`
     return issue.inclusive === false ? `must be less than ${max}` : `must be ${max} or less`
   }
+  if (issue.code === "invalid_value" && issue.values.length > 0 && issue.values.length <= 12) {
+    return `must be one of ${issue.values.map((v) => String(v)).join(", ")}`
+  }
   if (issue.code === "invalid_type") {
     return issue.input === undefined || issue.input === null
       ? "is required"

@@ -130,7 +130,9 @@ function AddTransactionButtons({
 
   const recompute = useMutation({
     mutationFn: async () => {
-      const outcome = await recomputeEarnedRebatesFromButton(contractId)
+      const outcome = await recomputeEarnedRebatesFromButton(contractId, {
+        trigger: "recompute_button",
+      })
       if (!outcome.ok) throw new Error(outcome.error)
       const result = outcome.data
       try {

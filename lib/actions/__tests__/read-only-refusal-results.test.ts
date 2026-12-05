@@ -56,7 +56,7 @@ describe("read-only refusals are returned, not thrown", () => {
   })
 
   it("the Recompute Earned Rebates button", async () => {
-    await expect(recomputeEarnedRebatesFromButton("c-1")).resolves.toEqual(READ_ONLY)
+    await expect(recomputeEarnedRebatesFromButton("c-1", { trigger: "recompute_button" })).resolves.toEqual(READ_ONLY)
     expect(mocks.recompute).not.toHaveBeenCalled()
     expect(mocks.refreshMetrics).not.toHaveBeenCalled()
   })
@@ -64,7 +64,7 @@ describe("read-only refusals are returned, not thrown", () => {
   it("still throws an unexpected gate failure", async () => {
     mocks.requireCanMutate.mockRejectedValue(new Error("db down"))
     await expect(saveRenewalAlertSettings(SETTINGS)).rejects.toThrow("db down")
-    await expect(recomputeEarnedRebatesFromButton("c-1")).rejects.toThrow("db down")
+    await expect(recomputeEarnedRebatesFromButton("c-1", { trigger: "recompute_button" })).rejects.toThrow("db down")
   })
 })
 
@@ -87,14 +87,13 @@ describe("allowed callers get the result", () => {
       updatedAt: now,
     })
     const result = await saveRenewalAlertSettings(SETTINGS)
-    expect(result.ok).toBe(true)
-    if (result.ok) expect(result.data.expirationAlertDays).toBe(30)
+    expect(result).toMatchObject({ ok: true, data: { expirationAlertDays: 30 } })
   })
 
   it("the button returns the recompute result", async () => {
     mocks.recompute.mockResolvedValue({ inserted: 2, deleted: 1, sumEarned: 100 })
     mocks.findUnique.mockResolvedValue(null)
-    await expect(recomputeEarnedRebatesFromButton("c-1")).resolves.toEqual({
+    await expect(recomputeEarnedRebatesFromButton("c-1", { trigger: "recompute_button" })).resolves.toEqual({
       ok: true,
       data: { inserted: 2, deleted: 1, sumEarned: 100 },
     })

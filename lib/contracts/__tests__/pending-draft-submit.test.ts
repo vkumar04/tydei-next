@@ -152,7 +152,7 @@ describe("pendingDraftSubmitProblem (full validation on submit)", () => {
 
   it("reports a structurally invalid row", () => {
     expect(pendingDraftSubmitProblem(draft({ contractType: "not_a_type" }))).toMatch(
-      /^Contract data was invalid — contractType/,
+      /^Contract data was invalid — Contract type must be one of usage, /,
     )
   })
 })

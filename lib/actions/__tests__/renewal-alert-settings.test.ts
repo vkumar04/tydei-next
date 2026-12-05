@@ -169,7 +169,7 @@ describe("saveRenewalAlertSettings", () => {
     )
   })
 
-  it("throws when validation fails (bad reminders)", async () => {
+  it("returns the validation failure (bad reminders)", async () => {
     await expect(
       saveRenewalAlertSettings({
         renewalReminderDaysBefore: [],
@@ -178,13 +178,13 @@ describe("saveRenewalAlertSettings", () => {
         includeOverperformingContracts: false,
         notifyChannels: ["email"],
       }),
-    ).rejects.toThrow(/non-empty/i)
+    ).resolves.toMatchObject({ ok: false, error: expect.stringMatching(/non-empty/i) })
 
     expect(lastUpsert).toBeNull()
     expect(logAuditMock).not.toHaveBeenCalled()
   })
 
-  it("throws when notifyChannels contains an invalid channel", async () => {
+  it("returns the failure when notifyChannels contains an invalid channel", async () => {
     await expect(
       saveRenewalAlertSettings({
         renewalReminderDaysBefore: [30],
@@ -194,7 +194,7 @@ describe("saveRenewalAlertSettings", () => {
         // @ts-expect-error — intentional bad input for test
         notifyChannels: ["carrier_pigeon"],
       }),
-    ).rejects.toThrow(/notifyChannels/)
+    ).resolves.toMatchObject({ ok: false, error: expect.stringMatching(/notifyChannels/) })
   })
 
   it("dedupes channel entries (first-wins)", async () => {
