@@ -7,6 +7,7 @@ import { requireVendorDivisionScope, callerVendorDivisionIds } from "@/lib/divis
 import {
   primaryContractOwnershipWhereVendor,
   contractsOwnedByVendor,
+  contractsPrimaryOwnedByVendor,
 } from "@/lib/actions/contracts-vendor-auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import type { CreateChangeProposalInput, ReviewChangeProposalInput } from "@/lib/validators/change-proposals"
@@ -177,23 +178,35 @@ export async function reviewChangeProposal(
   return serialize(updated)
 }
 
-export async function withdrawChangeProposal(id: string) {
-  const { vendor, divisionIds } = await requireVendorDivisionScope()
-  await requireCanMutate()
+export async function withdrawChangeProposal(
+  id: string,
+): Promise<ActionResult<{ id: string }>> {
+  let vendorId: string | undefined
+  try {
+    const { vendor, divisionIds } = await requireVendorDivisionScope()
+    vendorId = vendor.id
+    await requireCanMutate()
 
-  const result = await prisma.contractChangeProposal.updateMany({
-    where: {
-      id,
-      vendorId: vendor.id,
-      status: "pending",
-      contract: contractsOwnedByVendor(vendor.id, divisionIds),
-    },
-    data: { status: "withdrawn", reviewNotes: "Withdrawn by vendor" },
-  })
-  if (result.count === 0) {
-    throw new Error(
-      "Cannot withdraw proposal: not found or already finalized.",
-    )
+    const result = await prisma.contractChangeProposal.updateMany({
+      where: {
+        id,
+        vendorId: vendor.id,
+        status: "pending",
+        contract: contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
+      },
+      data: { status: "withdrawn", reviewNotes: "Withdrawn by vendor" },
+    })
+    if (result.count === 0) {
+      throw new UserFacingError(
+        "This proposal can no longer be withdrawn. It may have been reviewed already.",
+      )
+    }
+    return actionOk({ id })
+  } catch (err) {
+    unstable_rethrow(err)
+    return failAction("[withdrawChangeProposal]", err, "Could not withdraw the change proposal.", {
+      vendorId,
+      proposalId: id,
+    })
   }
-  return serialize(result)
 }

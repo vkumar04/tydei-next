@@ -5,8 +5,11 @@ import { prisma } from "@/lib/db"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import {
   contractsPrimaryOwnedByVendor,
+  primaryContractOwnershipWhereVendor,
   scopeContractWhereToFacility,
 } from "@/lib/actions/contracts-vendor-auth"
+import { contractTaggedSpendWhere } from "@/lib/contracts/accrual-spend-filter"
+import type { Prisma } from "@/lib/generated/prisma/client"
 import { serialize } from "@/lib/serialize"
 import { buildReportOverview } from "@/lib/reports/overview-core"
 import type { ReportsOverviewPayload } from "@/lib/actions/reports/overview"
@@ -15,11 +18,16 @@ export async function getVendorReportsOverview(input?: {
   dateFrom?: Date
   dateTo?: Date
   facilityId?: string
+  contractId?: string
 }): Promise<ReportsOverviewPayload> {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
   const referenceDate = input?.dateTo ?? new Date()
+  const contractId =
+    input?.contractId && input.contractId !== "all" ? input.contractId : undefined
   const contractScope = scopeContractWhereToFacility(
-    contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
+    contractId
+      ? primaryContractOwnershipWhereVendor(contractId, vendor.id, divisionIds)
+      : contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
     input?.facilityId,
   )
 
@@ -32,32 +40,31 @@ export async function getVendorReportsOverview(input?: {
     },
   })
 
-  const cogWhere: {
-    vendorId: string
-    facilityId?: string
-    transactionDate?: { gte?: Date; lte?: Date }
-  } = { vendorId: vendor.id }
+  const cogWhere: Prisma.COGRecordWhereInput = { vendorId: vendor.id }
+  if (contractId) Object.assign(cogWhere, contractTaggedSpendWhere(contractId))
   if (input?.facilityId && input.facilityId !== "all")
     cogWhere.facilityId = input.facilityId
   if (input?.dateFrom || input?.dateTo) {
-    cogWhere.transactionDate = {}
-    if (input?.dateFrom) cogWhere.transactionDate.gte = input.dateFrom
-    if (input?.dateTo) cogWhere.transactionDate.lte = input.dateTo
+    cogWhere.transactionDate = {
+      ...(input?.dateFrom ? { gte: input.dateFrom } : {}),
+      ...(input?.dateTo ? { lte: input.dateTo } : {}),
+    }
   }
 
-  const cogRows = await prisma.cOGRecord.findMany({
-    where: cogWhere,
-    select: { transactionDate: true, extendedPrice: true },
-  })
+  const cogRows =
+    contractId && contractRows.length === 0
+      ? []
+      : await prisma.cOGRecord.findMany({
+          where: cogWhere,
+          select: { transactionDate: true, extendedPrice: true },
+        })
 
-  const rebateWhere: {
-    contract: ReturnType<typeof contractsPrimaryOwnedByVendor>
-    payPeriodEnd?: { gte?: Date; lte?: Date }
-  } = { contract: contractScope }
+  const rebateWhere: Prisma.RebateWhereInput = { contract: contractScope }
   if (input?.dateFrom || input?.dateTo) {
-    rebateWhere.payPeriodEnd = {}
-    if (input?.dateFrom) rebateWhere.payPeriodEnd.gte = input.dateFrom
-    if (input?.dateTo) rebateWhere.payPeriodEnd.lte = input.dateTo
+    rebateWhere.payPeriodEnd = {
+      ...(input?.dateFrom ? { gte: input.dateFrom } : {}),
+      ...(input?.dateTo ? { lte: input.dateTo } : {}),
+    }
   }
 
   const rebateRows = await prisma.rebate.findMany({

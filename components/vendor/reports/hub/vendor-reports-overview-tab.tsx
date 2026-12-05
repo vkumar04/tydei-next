@@ -22,12 +22,13 @@ import { vendorReportsQueries } from "../vendor-reports-queries"
 import { StatCard } from "@/components/shared/stats/stat-card"
 import { RebateCapitalBreakdown } from "@/components/shared/stats/rebate-capital-breakdown"
 import { VENDOR_CAPITAL_SPLIT_NOTE } from "@/lib/vendor/contract-header-labels"
-import type { ReportsDateRange } from "./vendor-reports-types"
+import type { ReportsDateRange, VendorReportsContract } from "./vendor-reports-types"
 
 export interface VendorReportsOverviewTabProps {
   vendorId: string
   dateRange: ReportsDateRange
   facilityId: string
+  selectedContract: VendorReportsContract | null
 }
 
 const LIFECYCLE_COLORS: Record<string, string> = {
@@ -41,9 +42,15 @@ export function VendorReportsOverviewTab({
   vendorId,
   dateRange,
   facilityId,
+  selectedContract,
 }: VendorReportsOverviewTabProps) {
   const { data, isLoading } = useQuery(
-    vendorReportsQueries.overview(vendorId, facilityId, dateRange),
+    vendorReportsQueries.overview(
+      vendorId,
+      facilityId,
+      dateRange,
+      selectedContract?.id ?? "all",
+    ),
   )
 
   const pieData = useMemo(() => {
@@ -62,6 +69,13 @@ export function VendorReportsOverviewTab({
 
   return (
     <div className="space-y-6">
+      {selectedContract && (
+        <p className="text-sm text-muted-foreground" data-testid="vendor-overview-contract-scope">
+          {selectedContract.isPrimary
+            ? `Showing ${selectedContract.name} only. Spend is contract-tagged purchases.`
+            : `Financial totals are shown only for contracts where you are the primary vendor. ${selectedContract.name} is led by ${selectedContract.vendorName}.`}
+        </p>
+      )}
       <div className="grid gap-4 md:grid-cols-3">
         <StatCard
           label="Total Contracts"
