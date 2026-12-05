@@ -30,6 +30,7 @@ import type { AdminHealthSystemInput } from "@/lib/validators/admin"
 import type { SafeResult } from "@/lib/actions/safe-result"
 import { queryKeys } from "@/lib/query-keys"
 import { clientErrorMessage } from "@/lib/action-result"
+import { healthSystemDeleteBlockedMessage } from "@/lib/admin/health-system-delete"
 
 function unwrapResult<T>(result: SafeResult<T>): T {
   if (!result.ok) throw new Error(result.error)
@@ -263,6 +264,11 @@ export function HealthSystemTable({ initialCreateOpen = false }: HealthSystemTab
           } catch {}
         }}
         isLoading={deleteMut.isPending}
+        blockedReason={
+          deleting && deleting.facilities.length > 0
+            ? healthSystemDeleteBlockedMessage(deleting.name, deleting.facilities.length)
+            : null
+        }
       />
       {editing && (
         <HealthSystemFormDialog
