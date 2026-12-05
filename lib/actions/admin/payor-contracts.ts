@@ -26,6 +26,7 @@ import { countDistinctPayors } from "@/lib/case-costing/payor-name"
 import {
   assertNoDuplicatePayorContract,
   assertPayorTermOrder,
+  defaultPayorContractNumber,
   importPayorCptRatesAtomically,
   lockPayorContractRow,
 } from "@/lib/case-costing/payor-contract-writes"
@@ -290,7 +291,7 @@ export async function createPayorContract(
     const parsed = adminCreatePayorContractSchema.parse(input)
     assertPayorTermOrder(parsed.effectiveDate, parsed.expirationDate)
     const contractNumber =
-      parsed.contractNumber?.trim() || `${parsed.payorName} (${parsed.effectiveDate})`
+      parsed.contractNumber?.trim() || defaultPayorContractNumber(parsed.effectiveDate)
 
     const contract = await prisma.$transaction(async (tx) => {
       await assertNoDuplicatePayorContract(tx, {

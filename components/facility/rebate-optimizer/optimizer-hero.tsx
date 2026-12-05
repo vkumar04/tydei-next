@@ -45,7 +45,7 @@ export function RebateOptimizerHero({
 
   const headline =
     totalPotential > 0
-      ? `Up to ${formatCurrency(totalPotential)} in additional rebates across ${contractCount} contracts.`
+      ? `Up to ${formatCurrency(totalPotential)} in additional rebates across ${contractCount} ${contractCount === 1 ? "contract" : "contracts"}.`
       : contractCount > 0
         ? `Tracking ${contractCount} tiered rebate contracts.`
         : "No tiered rebate contracts to optimize yet."

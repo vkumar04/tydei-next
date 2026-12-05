@@ -114,7 +114,8 @@ export function PerformanceRebatesTab({
               </Button>
             )}
             <div className="ml-auto text-sm text-muted-foreground">
-              Showing {filteredContracts.length} of {allContracts.length} contracts
+              Showing {filteredContracts.length} of {allContracts.length}{" "}
+              {allContracts.length === 1 ? "contract" : "contracts"}
             </div>
           </div>
         </CardContent>

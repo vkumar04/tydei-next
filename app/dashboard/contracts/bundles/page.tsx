@@ -10,12 +10,20 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { NewBundleButton } from "@/components/contracts/new-bundle-button"
-import { BUNDLE_MODE_LABELS } from "@/lib/contracts/bundle-labels"
+import {
+  BUNDLE_MODE_LABELS,
+  crossVendorTieInsElsewhereNote,
+} from "@/lib/contracts/bundle-labels"
 import { requireFacility } from "@/lib/actions/auth"
+import { countActiveCrossVendorTieIns } from "@/lib/actions/analytics/cross-vendor-tie-in"
 
 export default async function BundlesPage() {
   await requireFacility()
-  const bundles = await listBundles()
+  const [bundles, crossVendorCount] = await Promise.all([
+    listBundles(),
+    countActiveCrossVendorTieIns(),
+  ])
+  const crossVendorNote = crossVendorTieInsElsewhereNote(crossVendorCount)
 
   return (
     <div className="space-y-6">
@@ -34,6 +42,15 @@ export default async function BundlesPage() {
           <NewBundleButton />
         </div>
       </div>
+
+      {crossVendorNote && (
+        <p className="text-sm text-muted-foreground">
+          {crossVendorNote}{" "}
+          <Link href="/dashboard/rebate-optimizer" className="underline">
+            Open the Rebate Optimizer
+          </Link>
+        </p>
+      )}
 
       {bundles.length === 0 ? (
         <Card>

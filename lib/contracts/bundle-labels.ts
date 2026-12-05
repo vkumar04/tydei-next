@@ -40,3 +40,9 @@ export function bundleMinimumMetPctLabel(metPct: number, met: boolean): string {
   }
   return `${metPct.toFixed(0)}%`
 }
+
+export function crossVendorTieInsElsewhereNote(count: number): string | null {
+  if (!(count > 0)) return null
+  const noun = count === 1 ? "cross-vendor tie-in is" : "cross-vendor tie-ins are"
+  return `${count} active ${noun} set up separately and not listed here. See them on the Rebate Optimizer.`
+}
