@@ -4,6 +4,7 @@ import {
   synthesizeAlertsForFacility,
   OFF_CONTRACT_DOLLAR_THRESHOLD,
   TIER_THRESHOLD_PERCENT,
+  REBATE_DUE_MIN_OUTSTANDING,
   type SynthInput,
   type SynthCogRecord,
   type SynthContract,
@@ -601,6 +602,64 @@ describe("synthesizer: rebate_due", () => {
       baseInput({ rebates: [rebate({ rebateEarned: 1500 }), over] }),
     )
     expect(overpaid.toCreate).toEqual([])
+  })
+
+  it("raises nothing below the materiality floor: float dust after a full collection", () => {
+    expect(REBATE_DUE_MIN_OUTSTANDING).toBe(1)
+    const dust = rebate({
+      rebateEarned: 287_408.09,
+      rebateCollected: 287_408.0,
+      collectionDate: new Date("2026-04-10"),
+    })
+    expect(sumOutstandingRebates([dust], NOW)).toBeGreaterThan(0)
+    expect(sumOutstandingRebates([dust], NOW)).toBeLessThan(REBATE_DUE_MIN_OUTSTANDING)
+    expect(synthesizeAlertsForFacility(baseInput({ rebates: [dust] })).toCreate).toEqual([])
+    expect(
+      synthesizeAlertsForFacility(baseInput({ rebates: [rebate({ rebateEarned: 0.99 })] })).toCreate,
+    ).toEqual([])
+  })
+
+  it("raises at exactly the floor", () => {
+    const { toCreate } = synthesizeAlertsForFacility(
+      baseInput({ rebates: [rebate({ rebateEarned: REBATE_DUE_MIN_OUTSTANDING })] }),
+    )
+    expect(toCreate).toHaveLength(1)
+    expect(toCreate[0].description).toBe("$1.00 in earned rebates pending collection from Acme.")
+  })
+
+  it("auto-resolves an open alert whose outstanding fell below the floor", () => {
+    const input = baseInput({
+      rebates: [
+        rebate({
+          rebateEarned: 287_408.09,
+          rebateCollected: 287_408.0,
+          collectionDate: new Date("2026-04-10"),
+        }),
+      ],
+      existingAlerts: [
+        {
+          id: "reb-dust",
+          alertType: "rebate_due",
+          contractId: "c-3",
+          vendorId: "vend-3",
+          metadata: { dedupeKey: "rebate_due:c-3" },
+          status: "new_alert",
+        },
+      ],
+    })
+    const { toCreate, toUpdate, toResolve } = synthesizeAlertsForFacility(input)
+    expect(toCreate).toEqual([])
+    expect(toUpdate).toEqual([])
+    expect(toResolve).toEqual(["reb-dust"])
+  })
+
+  it("prints the outstanding in dollars and cents with thousands separators", () => {
+    const { toCreate } = synthesizeAlertsForFacility(
+      baseInput({ rebates: [rebate({ rebateEarned: 1_234_567.891 })] }),
+    )
+    expect(toCreate[0].description).toBe(
+      "$1,234,567.89 in earned rebates pending collection from Acme.",
+    )
   })
 
   it("resolves when the rebate is now collected", () => {

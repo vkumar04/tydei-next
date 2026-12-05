@@ -23,6 +23,7 @@ import { missingCategoryScopeTerms } from "@/lib/contracts/term-scope-check"
 import { supportsRebateMethodChoice } from "@/lib/contracts/rebate-method-support"
 import {
   changedTermFields,
+  TERM_DELETED_AUDIT_ACTION,
   termAuditSnapshot,
   tierAuditSnapshot,
 } from "@/lib/contracts/term-audit"
@@ -416,7 +417,7 @@ async function _deleteContractTermImpl(
 
   await prisma.contractTerm.delete({ where: { id } })
 
-  await auditTermChange(user.id, "contract_term.deleted", id, () => ({
+  await auditTermChange(user.id, TERM_DELETED_AUDIT_ACTION, id, () => ({
     contractId: term.contractId,
     before: termBeforeDelete ? termAuditSnapshot(termBeforeDelete) : null,
     after: null,

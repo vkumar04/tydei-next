@@ -100,10 +100,8 @@ vi.mock("@/lib/db", () => ({
   },
 }))
 
-import {
-  loadContractsCurrentSpend,
-  loadContractsTrailingEarnedRate,
-} from "@/lib/contracts/contract-current-spend"
+import { loadContractsCurrentSpend } from "@/lib/contracts/contract-current-spend"
+import { loadContractsTrailingEarnedRate } from "@/lib/contracts/contract-earned-rate"
 import { earnedRebateRate } from "@/lib/contracts/contract-matched-spend"
 import { EARNED_RATE_BASIS, earnedRateDisplay } from "@/components/contracts/contracts-compare-tab"
 

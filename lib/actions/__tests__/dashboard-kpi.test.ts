@@ -36,19 +36,17 @@ type RebateRow = {
 let rebateRows: RebateRow[] = []
 
 function yieldContracts(args: unknown) {
-  const where = (
-    args as { select: { rebates: { where: { payPeriodEnd: { gte: Date; lte: Date } } } } }
-  ).select.rebates.where.payPeriodEnd
-  const rebates = rebateRows
-    .filter((r) => r.payPeriodEnd && r.payPeriodEnd >= where.gte && r.payPeriodEnd <= where.lte)
-    .map((r) => ({
-      payPeriodStart: r.payPeriodStart ?? r.payPeriodEnd,
-      payPeriodEnd: r.payPeriodEnd,
-      rebateEarned: r.rebateEarned,
-    }))
-  return rebates.length > 0
-    ? [{ id: "c-1", facilityId: "fac-1", contractFacilities: [], rebates }]
-    : []
+  const ids = (
+    args as { where: { AND: [unknown, { id: { in: string[] } }] } }
+  ).where.AND[1].id.in
+  return ids.map((id) => ({
+    id,
+    facilityId: "fac-1",
+    vendorId: "v-1",
+    additionalVendorIds: [],
+    contractFacilities: [],
+    terms: [],
+  }))
 }
 
 vi.mock("@/lib/db", () => ({
@@ -90,7 +88,7 @@ vi.mock("@/lib/db", () => ({
       ),
     },
     rebate: {
-      findMany: vi.fn(async () => rebateRows),
+      findMany: vi.fn(async () => rebateRows.map((r) => ({ contractId: "c-1", ...r }))),
     },
     alert: {
       findMany: vi.fn(async () => alertRows),

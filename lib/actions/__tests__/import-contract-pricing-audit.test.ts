@@ -5,7 +5,12 @@ import { join } from "node:path"
 const state = vi.hoisted(() => ({
   rows: new Map<string, number>(),
   audit: [] as { action: string; entityId: string; metadata: Record<string, unknown> }[],
-  ensure: { created: false, termId: null as string | null, carveOutSkuCount: 0 },
+  ensure: {
+    created: false,
+    termId: null as string | null,
+    carveOutSkuCount: 0,
+    carveOutTermDeletedAt: undefined as Date | undefined,
+  },
 }))
 
 vi.mock("@/lib/db", () => ({
@@ -83,10 +88,35 @@ beforeEach(() => {
     ["C", 3],
   ])
   state.audit = []
-  state.ensure = { created: false, termId: null, carveOutSkuCount: 0 }
+  state.ensure = { created: false, termId: null, carveOutSkuCount: 0, carveOutTermDeletedAt: undefined }
 })
 
 describe("importContractPricing audit", () => {
+  it("returns and records a carve-out term it did not recreate because it was deleted", async () => {
+    state.ensure = {
+      created: false,
+      termId: null,
+      carveOutSkuCount: 4,
+      carveOutTermDeletedAt: new Date("2026-12-03T16:20:00Z"),
+    }
+    const res = await importContractPricing({ contractId: "c1", items: [item("X")] })
+    expect(res).toMatchObject({
+      carveOutTermCreated: false,
+      carveOutTermDeletedAt: "2026-12-03T16:20:00.000Z",
+    })
+    expect(state.audit[0]?.metadata).toMatchObject({
+      carveOutTermCreated: false,
+      carveOutTermSkipped: "deleted_by_user",
+      carveOutTermDeletedAt: "2026-12-03T16:20:00.000Z",
+    })
+  })
+
+  it("returns no deletion date when the term was created or already there", async () => {
+    const res = await importContractPricing({ contractId: "c1", items: [item("X")] })
+    expect(res).toMatchObject({ carveOutTermDeletedAt: null })
+    expect(state.audit[0]?.metadata).not.toHaveProperty("carveOutTermSkipped")
+  })
+
   it("records a replace with the row counts before and after", async () => {
     await importContractPricing({ contractId: "c1", items: [item("X"), item("Y")] })
     expect([...state.rows.keys()]).toEqual(["X", "Y"])
@@ -127,9 +157,9 @@ describe("importContractPricing audit", () => {
   })
 
   it("records whether the import auto-created a carve-out term and never asks for confirmation", async () => {
-    state.ensure = { created: true, termId: "t-co", carveOutSkuCount: 1 }
+    state.ensure = { created: true, termId: "t-co", carveOutSkuCount: 1, carveOutTermDeletedAt: undefined }
     const created = await importContractPricing({ contractId: "c1", items: [item("X")] })
-    state.ensure = { created: false, termId: "t-co", carveOutSkuCount: 1 }
+    state.ensure = { created: false, termId: "t-co", carveOutSkuCount: 1, carveOutTermDeletedAt: undefined }
     const existing = await importContractPricing({ contractId: "c1", items: [item("X")] })
     expect(state.audit.map((a) => a.metadata.carveOutTermCreated)).toEqual([true, false])
     for (const a of state.audit) expect(a.metadata).not.toHaveProperty("carveOutConfirmationOffered")

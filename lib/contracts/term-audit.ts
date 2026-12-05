@@ -1,3 +1,5 @@
+export const TERM_DELETED_AUDIT_ACTION = "contract_term.deleted"
+
 interface DecimalLike {
   toString(): string
 }
