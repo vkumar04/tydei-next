@@ -87,21 +87,21 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
         contractCount: 0,
       }
     }
-    const totalProjected = optimizerContractProjectionTotal(opportunities)
-    const totalPotential = opportunities.reduce(
+    const totalProjected = optimizerContractProjectionTotal(filtered)
+    const totalPotential = filtered.reduce(
       (sum, o) => sum + o.projectedAdditionalRebate,
       0,
     )
-    const highUrgency = opportunities.filter(
+    const highUrgency = filtered.filter(
       (o) => o.percentToNextTier >= 70 && opportunityStepKind(o) === "payable_step",
     ).length
     return {
       totalProjected,
       totalPotential,
       highUrgency,
-      contractCount: opportunities.length,
+      contractCount: filtered.length,
     }
-  }, [opportunities])
+  }, [opportunities, filtered])
 
   const sortedOpportunities = useMemo(() => rankOpportunities(filtered), [filtered])
 
@@ -242,7 +242,10 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
         onClearFlag={ai.onClearFlag}
       />
       {filtered.length > 0 ? (
-        <RebateUtilizationSummary opportunities={filtered} />
+        <RebateUtilizationSummary
+          opportunities={filtered}
+          scopeLabel={vendorFilter === "all" ? "All vendors" : vendorFilter}
+        />
       ) : null}
       <CrossVendorTieInsCard facilityId={facilityId} />
       {isLoading && isEngineLoading ? (

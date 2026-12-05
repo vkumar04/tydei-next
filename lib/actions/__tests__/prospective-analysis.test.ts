@@ -224,6 +224,34 @@ describe("getVendorCOGPatterns", () => {
     const result = await getVendorCOGPatterns("v-1")
     expect(result.totalSpend12Mo).toBe(10_000)
   })
+
+  it("bounds both COG reads at today and anchors the window at today, not the newest row", async () => {
+    const { prisma } = await import("@/lib/db")
+    const now = Date.now()
+    cogRows = [
+      {
+        transactionDate: new Date(now - 300 * 24 * 60 * 60 * 1000),
+        extendedPrice: 40_000,
+        vendorId: "v-1",
+        vendorItemNo: "ITEM-OLD",
+        inventoryDescription: "Item old",
+        category: "supplies",
+      },
+    ]
+    const result = await getVendorCOGPatterns("v-1")
+    expect(result.totalSpend12Mo).toBe(40_000)
+    const findArgs = vi.mocked(prisma.cOGRecord.findMany).mock.calls[0]![0] as {
+      where: { transactionDate: { gte: Date; lte: Date } }
+    }
+    const groupArgs = vi.mocked(prisma.cOGRecord.groupBy).mock.calls[0]![0] as unknown as {
+      where: { transactionDate: { gte: Date; lte: Date } }
+    }
+    for (const w of [findArgs.where, groupArgs.where]) {
+      expect(w.transactionDate.lte).toBeInstanceOf(Date)
+      expect(Math.abs(w.transactionDate.lte.getTime() - now)).toBeLessThan(60_000)
+      expect(w.transactionDate.gte.getTime()).toBeLessThan(w.transactionDate.lte.getTime())
+    }
+  })
 })
 
 describe("analyzeUploadedPDF", () => {

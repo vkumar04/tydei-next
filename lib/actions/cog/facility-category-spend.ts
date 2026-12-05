@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db"
 import { requireFacility } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
+import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 
 export interface FacilityCategorySpendVendor {
   vendorId: string
@@ -27,20 +28,17 @@ export interface FacilityCategorySpendResult {
 }
 
 export async function getFacilityCategorySpend(input: {
-  monthsBack?: number
   topVendorsPerCategory?: number
 } = {}): Promise<FacilityCategorySpendResult> {
   try {
     const { facility } = await requireFacility()
-    const months = input.monthsBack ?? 12
     const topN = Math.max(1, Math.min(10, input.topVendorsPerCategory ?? 5))
-    const since = new Date()
-    since.setMonth(since.getMonth() - months)
+    const { start, end } = getTrailing12MonthWindow()
 
     const rows = await prisma.cOGRecord.findMany({
       where: {
         facilityId: facility.id,
-        transactionDate: { gte: since },
+        transactionDate: { gte: start, lte: end },
       },
       select: {
         vendorId: true,

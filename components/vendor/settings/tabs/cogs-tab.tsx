@@ -375,6 +375,8 @@ export function CogsTab({ vendorId, isOneWay, activeDivisionId }: CogsTabProps) 
                         <TableCell>
                           {row.isOnContract ? (
                             <Badge>On contract</Badge>
+                          ) : row.matchStatus === "price_variance" ? (
+                            <Badge variant="outline">Price variance</Badge>
                           ) : (
                             <Badge variant="secondary">Off contract</Badge>
                           )}
