@@ -458,7 +458,7 @@ describe("sub-1% rebate review warning", () => {
     ])
     const lines = findContractWarnings(data).filter((w) => w.message.includes("under 1%"))
     expect(lines).toHaveLength(1)
-    expect(lines[0]!.message).toContain('"Annual Spend Rebate" tier 1')
+    expect(lines[0]!.message).toContain('"Annual Spend Rebate" tier 1 rate read as 0.5%')
   })
 
   it("does not flag a fixed-dollar tier or a flat-period term's tier", () => {

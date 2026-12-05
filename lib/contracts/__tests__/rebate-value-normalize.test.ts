@@ -93,6 +93,9 @@ describe("rebate-value-normalize", () => {
       expect(normalizeAIRebateValueChecked("percent_of_spend", 0).subOnePercent).toBeNull()
       expect(normalizeAIRebateValueChecked("fixed_rebate", 0.5).subOnePercent).toBeNull()
       expect(subOnePercentRebateMessage("Spend", 1, 0.5)).toContain("0.5%")
+      expect(subOnePercentRebateMessage("Spend", 1, 0.5)).toBe(
+        '"Spend" tier 1 rate read as 0.5% (under 1%). If the contract says 50%, correct the tier.',
+      )
     })
 
     it("keeps a fixed-dollar tier on a spend term as dollars", () => {
