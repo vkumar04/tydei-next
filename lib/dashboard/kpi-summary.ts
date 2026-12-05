@@ -33,7 +33,7 @@ import {
   type RankedAlert,
 } from "@/lib/alerts/priority-ranker"
 import type { Prisma } from "@/lib/generated/prisma/client"
-import { facilityRebateYield } from "@/lib/dashboard/rebate-yield"
+import { loadFacilityRebateYield } from "@/lib/dashboard/rebate-yield"
 import type { FacilityRebateYield } from "@/lib/dashboard/rebate-yield-display"
 import {
   CAPITAL_SPLIT_CONTRACT_SELECT,
@@ -49,6 +49,7 @@ export async function loadFacilityDashboardRebateRows(facilityId: string) {
     select: {
       id: true,
       contractId: true,
+      payPeriodStart: true,
       payPeriodEnd: true,
       rebateEarned: true,
       collectionDate: true,
@@ -229,7 +230,7 @@ export async function loadDashboardKPISummary(
     pendingAlerts,
     referenceDate,
   })
-  const rebateYieldYTD = facilityRebateYield(kpis.totalRebatesEarnedYTD, kpis.onContractSpendYTD)
+  const rebateYieldYTD = await loadFacilityRebateYield(facilityId, rebateRows, referenceDate)
 
   const monthMap = new Map<string, number>()
   for (const row of spendHistoryRows) {

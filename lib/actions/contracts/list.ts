@@ -22,10 +22,8 @@ import {
 import { effectiveStatusWhere } from "@/lib/contracts/lifecycle-status"
 import { insensitiveContains } from "@/lib/db/insensitive-equals"
 import type { Prisma } from "@/lib/generated/prisma/client"
-import {
-  loadContractsCurrentSpend,
-  loadContractsTrailingEarnedRate,
-} from "@/lib/contracts/contract-current-spend"
+import { loadContractsCurrentSpend } from "@/lib/contracts/contract-current-spend"
+import { loadContractsTrailingEarnedRate } from "@/lib/contracts/contract-earned-rate"
 
 export async function getContracts(input: ContractFilters) {
   const { facility } = await requireFacility()

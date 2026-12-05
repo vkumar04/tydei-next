@@ -10,6 +10,7 @@ const termProductDeleteMany = vi.fn()
 const termProductCreateMany = vi.fn()
 const termUpdate = vi.fn()
 const transaction = vi.fn()
+const auditFindFirst = vi.fn()
 
 vi.mock("@/lib/db", () => ({
   prisma: {
@@ -30,12 +31,14 @@ vi.mock("@/lib/db", () => ({
       deleteMany: termProductDeleteMany,
       createMany: termProductCreateMany,
     },
+    auditLog: { findFirst: auditFindFirst },
     $transaction: transaction,
   },
 }))
 
 beforeEach(() => {
   vi.clearAllMocks()
+  auditFindFirst.mockResolvedValue(null)
   termFindMany.mockResolvedValue([])
   transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => {
     const tx = {
@@ -164,6 +167,64 @@ describe("populateCarveOutTermsForContract", () => {
 })
 
 describe("ensureCarveOutTermFromPricing", () => {
+  it("does not recreate a carve-out term someone deleted, and says when", async () => {
+    const deletedAt = new Date("2026-12-03T16:20:00Z")
+    pricingCount.mockResolvedValueOnce(12)
+    termFindFirst.mockResolvedValueOnce(null)
+    auditFindFirst.mockResolvedValueOnce({ createdAt: deletedAt })
+
+    const { ensureCarveOutTermFromPricing } = await import(
+      "../populate-carveout-terms"
+    )
+    const r = await ensureCarveOutTermFromPricing("c1")
+
+    expect(r).toEqual({
+      created: false,
+      termId: null,
+      carveOutSkuCount: 12,
+      carveOutTermDeletedAt: deletedAt,
+    })
+    expect(termCreate).not.toHaveBeenCalled()
+    expect(auditFindFirst).toHaveBeenCalledWith({
+      where: {
+        action: "contract_term.deleted",
+        entityType: "contractTerm",
+        AND: [
+          { metadata: { path: ["contractId"], equals: "c1" } },
+          { metadata: { path: ["before", "termType"], equals: "carve_out" } },
+        ],
+      },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    })
+  })
+
+  it("still auto-creates when no carve-out term of the contract was ever deleted", async () => {
+    pricingCount.mockResolvedValueOnce(3)
+    termFindFirst.mockResolvedValueOnce(null)
+    auditFindFirst.mockResolvedValueOnce(null)
+    contractFindUnique.mockResolvedValueOnce(null)
+    termCreate.mockResolvedValueOnce({ id: "new-term" })
+
+    const { ensureCarveOutTermFromPricing } = await import(
+      "../populate-carveout-terms"
+    )
+    const r = await ensureCarveOutTermFromPricing("c1")
+    expect(r).toEqual({ created: true, termId: "new-term", carveOutSkuCount: 3 })
+    expect(r).not.toHaveProperty("carveOutTermDeletedAt")
+  })
+
+  it("an existing carve-out term wins over an older deletion: nothing to recreate", async () => {
+    pricingCount.mockResolvedValueOnce(3)
+    termFindFirst.mockResolvedValueOnce({ id: "t-live" })
+    const { ensureCarveOutTermFromPricing } = await import(
+      "../populate-carveout-terms"
+    )
+    const r = await ensureCarveOutTermFromPricing("c1")
+    expect(r).toEqual({ created: false, termId: "t-live", carveOutSkuCount: 3 })
+    expect(auditFindFirst).not.toHaveBeenCalled()
+  })
+
   it("auto-creates exactly one carve_out term when pricing has carveOutPercent>0 and none exists", async () => {
     pricingCount.mockResolvedValueOnce(50)
     termFindFirst.mockResolvedValueOnce(null)
