@@ -1,12 +1,21 @@
 import {
+  createTermSchema,
   createTermSchemaWithTierCheck,
+  refineCategoryScopeChosen,
+  refineProductCategoryScope,
+  refineRebateMethod,
   type TermFormValues,
 } from "@/lib/validators/contract-terms"
 
 export interface TermsPageContractDates {
   effectiveDate: string | Date | null | undefined
-  expirationDate: string | Date | null | undefined
 }
+
+const existingTermSchema = createTermSchema.superRefine((value, ctx) => {
+  refineProductCategoryScope(value, ctx)
+  refineCategoryScopeChosen(value, ctx)
+  refineRebateMethod(value, ctx)
+})
 
 function isoDay(value: string | Date | null | undefined): string {
   if (!value) return ""
@@ -14,17 +23,21 @@ function isoDay(value: string | Date | null | undefined): string {
   return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 10)
 }
 
+function issueField(path: readonly PropertyKey[]): string {
+  return path
+    .map((part, i) =>
+      typeof part === "number" ? `${String(path[i - 1]) === "tiers" ? "tier" : "item"} ${part + 1}` : String(part),
+    )
+    .filter((part) => part !== "tiers")
+    .join(" ")
+}
+
 export function seedTermDates(
   terms: readonly TermFormValues[],
   contract: TermsPageContractDates | null | undefined,
 ): TermFormValues[] {
   const start = isoDay(contract?.effectiveDate)
-  const end = isoDay(contract?.expirationDate)
-  return terms.map((t) => ({
-    ...t,
-    effectiveStart: t.effectiveStart || start,
-    effectiveEnd: t.effectiveEnd || end,
-  }))
+  return terms.map((t) => ({ ...t, effectiveStart: t.effectiveStart || start }))
 }
 
 export function termsSaveProblem(
@@ -32,13 +45,15 @@ export function termsSaveProblem(
   contractId: string,
 ): string | null {
   for (const [index, term] of terms.entries()) {
-    const { id: _id, ...rest } = term
-    void _id
-    const parsed = createTermSchemaWithTierCheck.safeParse({ ...rest, contractId })
+    const { id, ...rest } = term
+    const schema = id ? existingTermSchema : createTermSchemaWithTierCheck
+    const parsed = schema.safeParse({ ...rest, contractId })
     if (parsed.success) continue
+    const issue = parsed.error.issues[0]
     const label = term.termName.trim() ? `"${term.termName.trim()}"` : `Term ${index + 1}`
-    const message = parsed.error.issues[0]?.message ?? "has invalid values"
-    return `${label}: ${message}`
+    const message = (issue?.message ?? "has invalid values").replace(/\.+$/, "")
+    const named = issue && issue.code !== "custom" && !/required/i.test(message)
+    return `${label}: ${named ? `${issueField(issue.path)}: ` : ""}${message}`
   }
   return null
 }
