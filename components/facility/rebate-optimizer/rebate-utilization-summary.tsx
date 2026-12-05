@@ -10,8 +10,10 @@ import { summarizeRebateUtilization } from "@/lib/rebate-optimizer/what-if"
 
 export function RebateUtilizationSummary({
   opportunities,
+  scopeLabel,
 }: {
   opportunities: RebateOpportunity[]
+  scopeLabel: string
 }) {
   const summary = useMemo(() => summarizeRebateUtilization(opportunities), [opportunities])
 
@@ -35,9 +37,10 @@ export function RebateUtilizationSummary({
     <Card>
       <CardHeader>
         <div className="flex items-center justify-between">
-          <CardTitle className="text-base">
-            Fleet-wide Rebate Utilization
-          </CardTitle>
+          <div>
+            <CardTitle className="text-base">Rebate Utilization</CardTitle>
+            <p className="text-xs text-muted-foreground">{scopeLabel}</p>
+          </div>
           <Badge
             className={
               summary.utilizationPct >= 80
@@ -66,9 +69,12 @@ export function RebateUtilizationSummary({
           </div>
           <div className="grid gap-4 sm:grid-cols-3 pt-2">
             <div>
-              <p className="text-xs text-muted-foreground">Projected this period</p>
+              <p className="text-xs text-muted-foreground">At current tiers</p>
               <p className="text-lg font-semibold">
                 {formatCurrency(summary.actualRebate)}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                every tiered term, market-share and compliance included
               </p>
             </div>
             <div>

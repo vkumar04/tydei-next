@@ -8,6 +8,7 @@ export const REPORT_CONTRACT_TYPES = [
   "tie_in",
   "capital",
   "grouped",
+  "pricing_only",
 ] as const
 
 export type ReportContractType = (typeof REPORT_CONTRACT_TYPES)[number]

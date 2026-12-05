@@ -109,7 +109,7 @@ export function classifyVendorCogRow(
   if (Math.abs(variancePct) > PRICE_VARIANCE_THRESHOLD) {
     return {
       matchStatus: "price_variance",
-      isOnContract: true,
+      isOnContract: false,
       contractId: res.contractId,
       contractPrice: cp,
       savingsAmount,
