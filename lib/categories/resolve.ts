@@ -171,24 +171,29 @@ export function categoryMappingLockKey(facilityId: string | null, cogCategory: s
 export async function upsertConfirmedCategoryMapping(
   client: Prisma.TransactionClient,
   input: { facilityId: string | null; from: string; to: string },
-): Promise<void> {
+): Promise<string> {
   const { facilityId, from, to } = input
   await client.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${categoryMappingLockKey(facilityId, from)}, 0))`
   const existing = await client.categoryMapping.findFirst({
     where: { facilityId, cogCategory: insensitiveEquals(from) },
     select: { id: true },
   })
+  let mappingId: string
   if (existing) {
     await client.categoryMapping.update({
       where: { id: existing.id, facilityId },
       data: { contractCategory: to, isConfirmed: true },
     })
+    mappingId = existing.id
   } else {
-    await client.categoryMapping.create({
+    const created = await client.categoryMapping.create({
       data: { facilityId, cogCategory: from, contractCategory: to, isConfirmed: true },
+      select: { id: true },
     })
+    mappingId = created.id
   }
   await removeInverseCategoryMapping(from, to, facilityId, client)
+  return mappingId
 }
 
 export async function resolveCategoryName(

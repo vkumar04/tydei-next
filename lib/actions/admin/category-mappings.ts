@@ -42,13 +42,14 @@ export async function adminUpsertGlobalCategoryMapping(input: {
     if (from.toLowerCase() === to.toLowerCase()) {
       throw new Error("A category cannot be mapped to itself")
     }
-    await prisma.$transaction((tx) =>
+    const mappingId = await prisma.$transaction((tx) =>
       upsertConfirmedCategoryMapping(tx, { facilityId: null, from, to }),
     )
     await logAudit({
       userId: session.user.id,
       action: "category_mapping.global_upserted",
       entityType: "categoryMapping",
+      entityId: mappingId,
       metadata: { cogCategory: from, contractCategory: to },
     })
     return { cogCategory: from, contractCategory: to }
