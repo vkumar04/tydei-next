@@ -6,6 +6,7 @@ import { serialize } from "@/lib/serialize"
 import { toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
 import {
   adminAuditLogQuerySchema,
+  auditEntityTypeFacets,
   auditLogWhere,
   type AdminAuditLogQueryInput,
 } from "@/lib/admin/audit-log-query"
@@ -76,5 +77,5 @@ export async function adminGetAuditLogFacets(): Promise<AdminAuditLogFacets> {
     orderBy: { entityType: "asc" },
     take: MAX_ENTITY_TYPES,
   })
-  return { entityTypes: groups.map((g) => g.entityType) }
+  return { entityTypes: auditEntityTypeFacets(groups.map((g) => g.entityType)) }
 }
