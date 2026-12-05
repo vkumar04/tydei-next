@@ -47,6 +47,7 @@ export function UserMenu({ user, portal, canViewSettings = false }: UserMenuProp
     const result = await authClient.signOut().catch(() => null)
     if (!result || result.error) {
       toast.error(SIGN_OUT_FAILED_MESSAGE)
+      void queryClient.refetchQueries({ type: "active" })
       return
     }
     window.location.replace("/login")

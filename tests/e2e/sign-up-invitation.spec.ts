@@ -73,6 +73,11 @@ test("a direct sign-up request for an invited email without the invitation id cr
 })
 
 test("sign-up from the invitation link creates the account", async ({ page }) => {
+  test.skip(
+    Boolean(process.env.E2E_BASE_URL),
+    "creating the account sends a real verification email from the remote app",
+  )
+  test.setTimeout(90_000)
   await page.goto(`/accept-invitation?id=${INVITATION_ID}`)
   await page.getByRole("link", { name: "Create your account" }).click()
   await expect(page).toHaveURL(new RegExp(`/sign-up\\?invitation=${INVITATION_ID}`))

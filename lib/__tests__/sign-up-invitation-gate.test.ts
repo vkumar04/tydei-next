@@ -44,7 +44,7 @@ vi.mock("@/lib/auth-server", async (importOriginal) => {
 
 import { POST } from "@/app/api/auth/[...all]/route"
 import { auth as appAuth } from "@/lib/auth-server"
-import { hasOpenInvitation } from "@/lib/auth/sign-up-gate"
+import { hasOpenInvitation, withSignUpApproval } from "@/lib/auth/sign-up-gate"
 import { SIGN_UP_INVITATION_HEADER } from "@/lib/auth/sign-up-invitation"
 
 async function signUp(
@@ -157,6 +157,32 @@ describe("sign-up through the Next route handler is by invitation only", () => {
     expect(new Set([existing.status, invited.status, uninvited.status])).toEqual(new Set([200]))
     expect(shape(uninvited.body)).toEqual(shape(existing.body))
     expect(shape(invited.body, ["image"])).toEqual(shape(existing.body, ["image"]))
+  })
+
+  it("a concurrent request without the invitation id creates nothing while an invited sign-up is in flight", async () => {
+    let release: () => void = () => undefined
+    const held = new Promise<void>((r) => {
+      release = r
+    })
+    let entered: () => void = () => undefined
+    const inside = new Promise<void>((r) => {
+      entered = r
+    })
+    const inFlight = withSignUpApproval("invited@example.com", async () => {
+      entered()
+      await held
+    })
+    await inside
+    const attacker = await signUp("invited@example.com")
+    release()
+    await inFlight
+    expect(attacker.status).toBe(200)
+    expect(emails()).toEqual(["existing@example.com"])
+  })
+
+  it("does not query invitations when the request has no invitation id", async () => {
+    await signUp("invited@example.com")
+    expect(h.invitationFindFirst).not.toHaveBeenCalled()
   })
 
   it("leaves no approval behind after an invited sign-up", async () => {

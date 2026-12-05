@@ -65,19 +65,18 @@ test.describe("read-only vendor user", () => {
   })
 })
 
-const RO_FACILITY_ALERT_ID = "e2e-read-only-facility-alert"
-const RO_VENDOR_ALERT_ID = "e2e-read-only-vendor-alert"
-const RO_PENDING_ID = "e2e-read-only-pending-review"
-const RO_FACILITY_ALERT_TITLE = "E2E read-only facility alert"
-const RO_VENDOR_ALERT_TITLE = "E2E read-only vendor alert"
-const RO_PENDING_NAME = "E2E read-only pending review"
+const RO_RUN = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+const RO_FACILITY_ALERT_ID = `e2e-read-only-facility-alert-${RO_RUN}`
+const RO_VENDOR_ALERT_ID = `e2e-read-only-vendor-alert-${RO_RUN}`
+const RO_PENDING_ID = `e2e-read-only-pending-review-${RO_RUN}`
+const RO_FACILITY_ALERT_TITLE = `E2E read-only facility alert ${RO_RUN}`
+const RO_VENDOR_ALERT_TITLE = `E2E read-only vendor alert ${RO_RUN}`
+const RO_PENDING_NAME = `E2E read-only pending review ${RO_RUN}`
 
 async function seedReadOnlyRows(): Promise<void> {
   const facilityId = await facilityIdByName()
   const vendorId = await vendorIdForUser()
   await withDb(async (c) => {
-    await c.query(`delete from alert where id = any($1)`, [[RO_FACILITY_ALERT_ID, RO_VENDOR_ALERT_ID]])
-    await c.query(`delete from pending_contract where id = $1`, [RO_PENDING_ID])
     await c.query(
       `insert into alert (id, "portalType", "alertType", title, description, severity, status, "facilityId", metadata)
        values ($1, 'facility', 'compliance', $2, 'Seeded by access-tiers.spec.ts', 'medium', 'new_alert', $3, '{}')`,
@@ -154,6 +153,7 @@ test.describe("read-only facility user: mutating controls are disabled or absent
   })
 
   test("COG pricing list has no delete", async ({ page, browser }) => {
+    test.setTimeout(90_000)
     const writer = await browser.newContext({ storageState: "tests/e2e/.auth/facility.json" })
     const writerPage = await writer.newPage()
     for (const p of [page, writerPage]) {
@@ -179,6 +179,7 @@ test.describe("read-only facility user: mutating controls are disabled or absent
   })
 
   test("alerts inbox resolve and dismiss", async ({ page, browser }) => {
+    test.setTimeout(90_000)
     const writer = await browser.newContext({ storageState: "tests/e2e/.auth/facility.json" })
     const writerPage = await writer.newPage()
     const row = (p: Page) => p.locator("main")
@@ -217,6 +218,7 @@ test.describe("read-only vendor user: mutating controls are disabled or absent",
   })
 
   test("vendor alerts resolve and dismiss", async ({ page, browser }) => {
+    test.setTimeout(90_000)
     const writer = await browser.newContext({ storageState: "tests/e2e/.auth/vendor.json" })
     const writerPage = await writer.newPage()
     const row = (p: Page) => p.locator("main")

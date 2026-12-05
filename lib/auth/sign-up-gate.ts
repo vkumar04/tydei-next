@@ -1,17 +1,22 @@
+import { AsyncLocalStorage } from "node:async_hooks"
 import { APIError } from "better-auth/api"
 import { prisma } from "@/lib/db"
 import { insensitiveEquals } from "@/lib/db/insensitive-equals"
 import { SIGN_UP_INVITATION_HEADER } from "@/lib/auth/sign-up-invitation"
 
 const SIGN_UP_EMAIL_SUFFIX = "/sign-up/email"
-const APPROVALS = Symbol.for("tydei.signUpApprovals")
+const APPROVAL_STORE = Symbol.for("tydei.signUpApproval")
 
-type ApprovalGlobal = typeof globalThis & { [APPROVALS]?: Map<string, number> }
+interface SignUpApproval {
+  email: string
+}
 
-function approvals(): Map<string, number> {
+type ApprovalGlobal = typeof globalThis & { [APPROVAL_STORE]?: AsyncLocalStorage<SignUpApproval> }
+
+function approvalStore(): AsyncLocalStorage<SignUpApproval> {
   const g = globalThis as ApprovalGlobal
-  g[APPROVALS] ??= new Map()
-  return g[APPROVALS]
+  g[APPROVAL_STORE] ??= new AsyncLocalStorage<SignUpApproval>()
+  return g[APPROVAL_STORE]
 }
 
 function approvalKey(email: string): string {
@@ -56,17 +61,8 @@ export function signUpEmailFromBody(text: string): string | null {
   }
 }
 
-export async function withSignUpApproval<T>(email: string, fn: () => Promise<T>): Promise<T> {
-  const key = approvalKey(email)
-  const map = approvals()
-  map.set(key, (map.get(key) ?? 0) + 1)
-  try {
-    return await fn()
-  } finally {
-    const left = (map.get(key) ?? 1) - 1
-    if (left <= 0) map.delete(key)
-    else map.set(key, left)
-  }
+export function withSignUpApproval<T>(email: string, fn: () => Promise<T>): Promise<T> {
+  return approvalStore().run({ email: approvalKey(email) }, fn)
 }
 
 export async function forwardSignUp(
@@ -76,13 +72,13 @@ export async function forwardSignUp(
 ): Promise<Response> {
   const email = signUpEmailFromBody(text) ?? ""
   const invitationId = headers.get(SIGN_UP_INVITATION_HEADER)?.trim() ?? ""
-  if (email && (await hasOpenInvitation(invitationId, email))) {
+  if (email && invitationId && (await hasOpenInvitation(invitationId, email))) {
     return withSignUpApproval(email, forward)
   }
   return forward()
 }
 
 export function assertUserCreateApproved(email: string): void {
-  if (approvals().has(approvalKey(email))) return
+  if (approvalStore().getStore()?.email === approvalKey(email)) return
   throw new APIError("FORBIDDEN", { message: "Sign-up needs the invitation link" })
 }
