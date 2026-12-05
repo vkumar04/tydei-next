@@ -4,7 +4,6 @@ const { findManyMock } = vi.hoisted(() => ({ findManyMock: vi.fn() }))
 
 vi.mock("@/lib/divisions/caller-divisions", () => ({
   callerVendorDivisionIds: vi.fn(async () => undefined),
-  divisionScopeWhere: vi.fn(async () => ({})),
   requireVendorDivisionScope: vi.fn(async () => ({
     vendor: { id: "ven-2" },
     divisionIds: ["div-a"],

@@ -18,8 +18,8 @@ const MODEL_HELPERS: Record<string, string[]> = {
     "contractsPrimaryOwnedByVendor",
     "primaryContractOwnershipWhereVendor",
   ],
-  pendingContract: ["pendingContractDivisionVisibleWhere", "divisionScopeWhere"],
-  vendorCogRecord: ["vendorCogScopedByDivisions", "divisionScopeWhere"],
+  pendingContract: ["pendingContractDivisionVisibleWhere"],
+  vendorCogRecord: ["vendorCogScopedByDivisions"],
 }
 
 const DIVISION_ARG_HELPERS: Record<string, number> = {
@@ -31,6 +31,7 @@ const DIVISION_ARG_HELPERS: Record<string, number> = {
   contractDivisionVisibleSql: 3,
   optionalContractVisibleWhere: 2,
   optionalPrimaryContractVisibleWhere: 2,
+  pendingContractDivisionVisibleWhere: 1,
 }
 
 const INVOICE_HELPERS = ["invoiceDivisionVisibleWhere"]
@@ -1032,6 +1033,32 @@ describe("vendor division-scope scanner", () => {
           "unscoped-vendor-pendingContract-read",
         ]),
       )
+    })
+
+    it("flags a pending read scoped by a hand-rolled division filter instead of the helper", () => {
+      const v = scanSource(
+        "lib/actions/x.ts",
+        fixture(`export async function f() {
+  const { vendor, divisionIds } = await requireVendorDivisionScope()
+  await prisma.pendingContract.findMany({
+    where: { vendorId: vendor.id, vendorDivisionId: { in: divisionIds ?? [] } },
+  })
+}`),
+      )
+      expect(v.map((x) => x.rule)).toContain("unscoped-vendor-pendingContract-read")
+    })
+
+    it("flags pendingContractDivisionVisibleWhere called with a literal undefined", () => {
+      const v = scanSource(
+        "lib/actions/x.ts",
+        fixture(`export async function f() {
+  const { vendor } = await requireVendorDivisionScope()
+  await prisma.pendingContract.findMany({
+    where: { AND: [{ vendorId: vendor.id }, pendingContractDivisionVisibleWhere(undefined)] },
+  })
+}`),
+      )
+      expect(v.map((x) => x.rule)).toContain("division-arg")
     })
 
     it("treats an AI tool execute block that uses ctx.vendorId as vendor-side", () => {
