@@ -33,9 +33,6 @@ vi.mock("@/lib/db", () => ({
 vi.mock("@/lib/actions/auth", () => ({ requireVendor: vi.fn() }))
 vi.mock("@/lib/divisions/caller-divisions", () => ({
   callerVendorDivisionIds: vi.fn(async () => state.divisionIds),
-  divisionScopeWhere: vi.fn(async (ids: string[] | undefined) =>
-    ids === undefined ? {} : { vendorDivisionId: { in: ids } },
-  ),
   requireVendorDivisionScope: requireVendorDivisionScopeMock,
 }))
 

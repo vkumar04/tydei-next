@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: opened only from the ledger row Edit item, which renders only when useCanMutate() is true
+
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {

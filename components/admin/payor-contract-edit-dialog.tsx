@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -209,7 +210,7 @@ function PayorContractEditFormBody({
       onClose()
     },
     onError: (err: Error) => {
-      toast.error(`Could not update payor contract: ${err.message}`)
+      toast.error(`Could not update payor contract: ${clientErrorMessage(err, "unexpected error")}`)
     },
   })
 

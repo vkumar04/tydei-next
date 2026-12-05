@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
@@ -68,7 +69,7 @@ export function useImportCOGRecords() {
       )
       warnRecomputeFailures("COG import", result)
     },
-    onError: (err) => toast.error(err.message || "Import failed"),
+    onError: (err) => toast.error(clientErrorMessage(err, "Import failed")),
   })
 }
 

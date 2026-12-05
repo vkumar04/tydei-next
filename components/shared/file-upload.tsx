@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState, useRef } from "react"
 import { Upload, X, FileText } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -29,7 +30,7 @@ export function FileUpload({ onUpload, accept, label = "Upload file", existingUr
       setUrl(result)
     } catch (err) {
       setProgress(0)
-      setError(err instanceof Error ? err.message : `Upload of ${file.name} failed`)
+      setError(clientErrorMessage(err, `Upload of ${file.name} failed`))
     } finally {
       setUploading(false)
     }

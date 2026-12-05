@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useMemo, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Upload, Loader2, Download } from "lucide-react"
@@ -45,6 +46,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { ReadOnlyGuard } from "@/components/shared/auth/can"
 
 interface ContractPricingTabProps {
   contractId: string
@@ -89,7 +91,7 @@ export function ContractPricingTab({
         { contractId, items, categoryRemap, mode: importMode },
       )
     } catch (err) {
-      result = { ok: false, error: err instanceof Error ? err.message : String(err) }
+      result = { ok: false, error: clientErrorMessage(err, String(err)) }
     }
     if (!result.ok) {
       toast.error(`Pricing import failed: ${result.error}`)
@@ -138,7 +140,7 @@ export function ContractPricingTab({
       await importItems(pendingItems, categoryRemap)
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to import pricing file",
+        clientErrorMessage(err, "Failed to import pricing file"),
       )
     } finally {
       setUploading(false)
@@ -168,7 +170,7 @@ export function ContractPricingTab({
       await importWithRemapStep(parsed.items)
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to upload pricing file",
+        clientErrorMessage(err, "Failed to upload pricing file"),
       )
     } finally {
       setUploading(false)
@@ -191,7 +193,7 @@ export function ContractPricingTab({
       await importWithRemapStep(items)
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to import pricing file",
+        clientErrorMessage(err, "Failed to import pricing file"),
       )
     } finally {
       setUploading(false)
@@ -229,10 +231,12 @@ export function ContractPricingTab({
           </CardDescription>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={() => setCategoryMapOpen(true)}>
-            <Tags className="mr-2 h-4 w-4" />
-            Map Categories
-          </Button>
+          <ReadOnlyGuard title="Read-only access can't map categories">
+            <Button variant="outline" onClick={() => setCategoryMapOpen(true)}>
+              <Tags className="mr-2 h-4 w-4" />
+              Map Categories
+            </Button>
+          </ReadOnlyGuard>
           <Button
             variant="outline"
             onClick={() => {
@@ -243,39 +247,41 @@ export function ContractPricingTab({
             <Download className="mr-2 h-4 w-4" />
             Export CSV
           </Button>
-          <Select
-            value={importMode}
-            onValueChange={(v) => setImportMode(v === "merge" ? "merge" : "replace")}
-          >
-            <SelectTrigger className="w-[230px]" aria-label="Upload mode">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="replace">Upload replaces the list</SelectItem>
-              <SelectItem value="merge">Upload adds or updates items</SelectItem>
-            </SelectContent>
-          </Select>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".csv,.xlsx,.xls"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0]
-              if (file) void handleFile(file)
-            }}
-          />
-          <Button
-            onClick={() => fileInputRef.current?.click()}
-            disabled={uploading}
-          >
-            {uploading ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <Upload className="mr-2 h-4 w-4" />
-            )}
-            Upload Pricing File
-          </Button>
+          <ReadOnlyGuard title="Read-only access can't upload pricing">
+            <Select
+              value={importMode}
+              onValueChange={(v) => setImportMode(v === "merge" ? "merge" : "replace")}
+            >
+              <SelectTrigger className="w-[230px]" aria-label="Upload mode">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="replace">Upload replaces the list</SelectItem>
+                <SelectItem value="merge">Upload adds or updates items</SelectItem>
+              </SelectContent>
+            </Select>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".csv,.xlsx,.xls"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                if (file) void handleFile(file)
+              }}
+            />
+            <Button
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploading}
+            >
+              {uploading ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <Upload className="mr-2 h-4 w-4" />
+              )}
+              Upload Pricing File
+            </Button>
+          </ReadOnlyGuard>
         </div>
       </CardHeader>
       <CardContent>

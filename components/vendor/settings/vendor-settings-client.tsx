@@ -183,7 +183,7 @@ function VendorOrgSettings({
         onSuccess: () => toast.success(`Connection invite sent to ${name}`),
         onError: (err) =>
           toast.error(
-            err instanceof Error ? err.message : "Failed to send connection invite"
+            clientErrorMessage(err, "Failed to send connection invite")
           ),
       }
     )
@@ -332,7 +332,7 @@ function VendorOrgSettings({
                         toast.success("Operating in 1-way mode (own contracts + COGs)"),
                       onError: (err) =>
                         toast.error(
-                          err instanceof Error ? err.message : "Failed to set mode",
+                          clientErrorMessage(err, "Failed to set mode"),
                         ),
                     })
                   }
@@ -349,7 +349,7 @@ function VendorOrgSettings({
                         toast.success("Operating in 2-way mode (facility connection)"),
                       onError: (err) =>
                         toast.error(
-                          err instanceof Error ? err.message : "Failed to set mode",
+                          clientErrorMessage(err, "Failed to set mode"),
                         ),
                     })
                   }
@@ -387,7 +387,7 @@ function VendorOrgSettings({
                     ),
                   onError: (err) =>
                     toast.error(
-                      err instanceof Error ? err.message : "Failed to update mode",
+                      clientErrorMessage(err, "Failed to update mode"),
                     ),
                 },
               )

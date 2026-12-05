@@ -1,3 +1,4 @@
+import { notFound } from "next/navigation"
 import { requireFacility } from "@/lib/actions/auth"
 import { getPurchaseOrder } from "@/lib/actions/purchase-orders"
 import { PageHeader } from "@/components/shared/page-header"
@@ -11,6 +12,7 @@ export default async function PurchaseOrderDetailPage({ params }: Props) {
   await requireFacility()
   const { id } = await params
   const order = await getPurchaseOrder(id)
+  if (!order) notFound()
 
   return (
     <div className="space-y-6">

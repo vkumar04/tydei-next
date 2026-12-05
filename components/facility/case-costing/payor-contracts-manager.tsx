@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { keyedBy } from "@/lib/utils/keyed-list"
 import { useState, useCallback } from "react"
 import { Card, CardContent } from "@/components/ui/card"
@@ -227,7 +228,7 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
         `Extracted ${rates.length} CPT rates${groupers.length ? ` and ${groupers.length} grouper rates` : ""} from ${selectedFile.name}`,
       )
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Extraction failed")
+      toast.error(clientErrorMessage(err, "Extraction failed"))
     } finally {
       setIsExtracting(false)
     }

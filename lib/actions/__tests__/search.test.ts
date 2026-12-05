@@ -231,6 +231,8 @@ describe("globalSearch — tenant scope on every source", () => {
       expect(m.mock.calls[0][0].where).toMatchObject({ facilityId: "f-1" })
     }
     expect(alertFindManyMock.mock.calls[0][0].where.AND).toContainEqual({ facilityId: "f-1" })
+    const alertSearch = alertFindManyMock.mock.calls[0][0].where.AND.at(-1)
+    expect(alertSearch.status).toEqual({ in: ["new_alert", "read"] })
   })
 
   it("returns nothing and runs no query for a caller with no facility or vendor", async () => {

@@ -17,7 +17,7 @@ import {
   createPendingContractSchema,
 } from "@/lib/validators/pending-contracts"
 import { denyCrossOrigin, denyUnlessJson } from "@/lib/api/request-guards"
-import { UserFacingError } from "@/lib/action-result"
+import { UserFacingError, zodIssueMessage } from "@/lib/action-result"
 
 const MAX_BODY_BYTES = 50 * MB
 
@@ -76,7 +76,10 @@ export async function POST(request: Request) {
     if (!body.ok) return body.response
     const parsed = payloadSchema.safeParse(body.value)
     if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid contract submission" }, { status: 400 })
+      return NextResponse.json(
+        { error: `Invalid contract submission: ${zodIssueMessage(parsed.error)}` },
+        { status: 400 },
+      )
     }
 
     const seen = new Set<string>()

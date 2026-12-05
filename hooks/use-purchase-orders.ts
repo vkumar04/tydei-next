@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
@@ -58,7 +59,7 @@ export function useUpdatePOStatus() {
       qc.invalidateQueries({ queryKey: queryKeys.purchaseOrders.detail(variables.id) })
       toast.success("PO status updated")
     },
-    onError: (e) => toast.error(e.message || "Failed to update status"),
+    onError: (e) => toast.error(clientErrorMessage(e, "Failed to update status")),
   })
 }
 

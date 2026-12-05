@@ -11,8 +11,10 @@ export default function SignUpSuccessPage() {
       <div className="space-y-4 text-center">
         <MailCheck className="mx-auto size-10 text-primary" />
         <p className="text-sm text-muted-foreground">
-          We&apos;ve sent a verification link to your email address. Click the
-          link to activate your account.
+          If an invitation is waiting for this address, we&apos;ve sent a
+          verification link to it. Click the link to activate your account.
+          Accounts are by invitation only: if you have not been invited, ask
+          your organization&apos;s administrator to invite you.
         </p>
         <Button variant="outline" asChild className="w-full">
           <Link href="/login">Back to Sign In</Link>

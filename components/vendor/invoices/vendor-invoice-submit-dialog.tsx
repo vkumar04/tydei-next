@@ -1,5 +1,8 @@
 "use client"
 
+// read-only-guard-skip: opened only from the invoice control bar New invoice button, which sits inside ReadOnlyGuard
+
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { DollarSign, Plus, Send, X } from "lucide-react"
@@ -113,7 +116,7 @@ export function VendorInvoiceSubmitDialog({
       setDraft(EMPTY_DRAFT)
     },
     onError: (err) => {
-      toast.error(err instanceof Error ? err.message : "Failed to submit invoice")
+      toast.error(clientErrorMessage(err, "Failed to submit invoice"))
     },
   })
 

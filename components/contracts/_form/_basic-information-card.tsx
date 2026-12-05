@@ -1,5 +1,8 @@
 "use client"
 
+// read-only-guard-skip: rendered only in the new and edit contract forms and the vendor submission form, whose pages redirect read-only users (redirectUnlessCanMutate)
+
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState, useMemo, useCallback } from "react"
 import { useWatch, type UseFormReturn } from "react-hook-form"
 import type { CreateContractInput } from "@/lib/validators/contracts"
@@ -188,7 +191,7 @@ export function BasicInformationCard({
       setNewVendorContactName("")
       setNewVendorContactEmail("")
     } catch (err) {
-      setNewVendorError(err instanceof Error ? err.message : "Failed to create vendor")
+      setNewVendorError(clientErrorMessage(err, "Failed to create vendor"))
     }
   }
 
@@ -213,7 +216,7 @@ export function BasicInformationCard({
       selectCategoryId(created.id)
       setNewCategoryName("")
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to create category")
+      toast.error(clientErrorMessage(err, "Failed to create category"))
     } finally {
       setCreatingCategory(false)
     }

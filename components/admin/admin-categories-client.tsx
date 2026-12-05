@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowUpCircle, GitMerge, Plus, Trash2 } from "lucide-react"
@@ -84,7 +85,7 @@ export function AdminCategoriesClient() {
         toast.success(`Created "${data.name}"`)
       }
     },
-    onError: (err) => toast.error(err.message),
+    onError: (err) => toast.error(clientErrorMessage(err, "Could not save the category")),
   })
 
   const promoteMut = useMutation({
@@ -105,7 +106,7 @@ export function AdminCategoriesClient() {
         setMergeTargetId(clashId)
       }
     },
-    onError: (err) => toast.error(err.message),
+    onError: (err) => toast.error(clientErrorMessage(err, "Could not update the category")),
   })
 
   const mergeMut = useMutation({
@@ -122,7 +123,7 @@ export function AdminCategoriesClient() {
         `Merged. ${data.contractsRepointed + data.contractLinksRepointed} contract reference(s) moved.`,
       )
     },
-    onError: (err) => toast.error(err.message),
+    onError: (err) => toast.error(clientErrorMessage(err, "Could not merge the categories")),
   })
 
   const deleteMut = useMutation({
@@ -135,7 +136,7 @@ export function AdminCategoriesClient() {
       refresh()
       toast.success("Category deleted")
     },
-    onError: (err) => toast.error(err.message),
+    onError: (err) => toast.error(clientErrorMessage(err, "Could not delete the category")),
   })
 
   return (

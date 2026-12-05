@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState, useCallback } from "react"
 
 interface ParsedData {
@@ -98,7 +99,7 @@ export function useFileParser() {
 
       setData(parsed)
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to parse file")
+      setError(clientErrorMessage(err, "Failed to parse file"))
       setData(null)
     } finally {
       setIsLoading(false)

@@ -34,6 +34,7 @@ export async function getVendorReportContracts(): Promise<
       vendorName: c.vendor.name,
       facilityId: c.facility?.id ?? null,
       facilityName: c.facility?.name ?? "—",
+      isPrimary: c.vendor.id === vendor.id,
     })),
   )
 }

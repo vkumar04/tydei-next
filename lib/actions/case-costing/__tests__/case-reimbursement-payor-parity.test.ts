@@ -135,7 +135,6 @@ vi.mock("@/lib/divisions/caller-divisions", () => ({
     divisionIds: undefined,
   })),
   callerVendorDivisionIds: vi.fn(async () => undefined),
-  divisionScopeWhere: vi.fn(async () => ({})),
 }))
 vi.mock("@/lib/audit", () => ({ logAudit: vi.fn(async () => {}) }))
 vi.mock("@/lib/actions/case-costing/supply-rebate-rules", () => ({

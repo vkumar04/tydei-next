@@ -85,3 +85,20 @@ describe("approval refused over the tie-in capital link", () => {
     expect(mocks.toastSuccess).not.toHaveBeenCalled()
   })
 })
+
+describe("review decision refused for the read-only tier", () => {
+  const hooks = [
+    ["approve", useApprovePendingContract],
+    ["reject", useRejectPendingContract],
+    ["request revision", useRequestRevision],
+  ] as const
+
+  for (const [name, useHook] of hooks) {
+    it(`${name}: shows the read-only message and never the success toast`, async () => {
+      const hook = useHook() as unknown as Captured
+      await hook.onSuccess({ ok: false, error: "Your access is read-only", code: "read_only" })
+      expect(mocks.toastError).toHaveBeenCalledExactlyOnceWith("Your access is read-only", { duration: 12_000 })
+      expect(mocks.toastSuccess).not.toHaveBeenCalled()
+    })
+  }
+})

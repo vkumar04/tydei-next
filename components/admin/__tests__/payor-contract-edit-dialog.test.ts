@@ -172,7 +172,7 @@ describe("payor contract table wires the Edit button", () => {
     expect(dialog).toMatch(/updatePayorContract\(/)
     expect(dialog).toMatch(/queryKeys\.admin\.payorContractDetail\(contract\.id\)/)
     expect(dialog).toMatch(/queryKeys\.admin\.payorContracts\(\)/)
-    expect(dialog).toMatch(/toast\.error\(`Could not update payor contract: \$\{err\.message\}`\)/)
+    expect(dialog).toMatch(/toast\.error\(`Could not update payor contract: \$\{clientErrorMessage\(err, "unexpected error"\)\}`\)/)
   })
 
   it("refetches the detail on open and only builds the form from data fetched after mount", () => {

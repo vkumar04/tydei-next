@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: opened only from the CogControlBar, COG Files and Pricing Files import buttons, all inside ReadOnlyGuard
+
 import { keyedBy } from "@/lib/utils/keyed-list"
 import { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import { Loader2, Sparkles, AlertTriangle, CheckCircle2 } from "lucide-react"

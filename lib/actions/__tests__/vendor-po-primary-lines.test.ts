@@ -49,6 +49,7 @@ vi.mock("@/lib/divisions/caller-divisions", () => ({
 }))
 
 import {
+  getVendorFacilities,
   getVendorPurchaseOrder,
   getVendorPurchaseOrders,
 } from "@/lib/actions/vendor-purchase-orders"
@@ -303,5 +304,31 @@ describe("relinkFacilityPurchaseOrders scope", () => {
         contractIdAfter: "c-flex",
       },
     })
+  })
+})
+
+describe("getVendorFacilities default contract", () => {
+  it("defaults a facility's contract only from a contract the vendor is primary on", async () => {
+    m.contractFindMany.mockResolvedValueOnce([
+      {
+        ...FLEX,
+        name: "Stryker grouped",
+        facilityId: "f-shared",
+        facility: { id: "f-shared", name: "Shared" },
+        contractFacilities: [{ facilityId: "f-only-grouped", facility: { id: "f-only-grouped", name: "Grouped only" } }],
+      },
+      {
+        ...ARTHREX_OWN,
+        name: "Arthrex own",
+        facilityId: "f-shared",
+        facility: { id: "f-shared", name: "Shared" },
+        contractFacilities: [],
+      },
+    ])
+    const rows = await getVendorFacilities()
+    expect(rows).toEqual([
+      { id: "f-only-grouped", name: "Grouped only", contractId: null, contractName: null },
+      { id: "f-shared", name: "Shared", contractId: "c-arx", contractName: "Arthrex own" },
+    ])
   })
 })

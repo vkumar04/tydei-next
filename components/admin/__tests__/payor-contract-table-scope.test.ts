@@ -121,8 +121,8 @@ describe("payor-contract stat cards — whole-set numbers from the server", () =
   it("toasts the server's error message instead of failing silently", () => {
     expect(code).toMatch(/unwrapResult\(await createPayorContract\(input\)\)/)
     expect(code).toMatch(/unwrapResult\(await deletePayorContract\(id\)\)/)
-    expect(code).toMatch(/toast\.error\(`Could not create payor contract: \$\{err\.message\}`\)/)
-    expect(code).toMatch(/toast\.error\(`Could not delete payor contract: \$\{err\.message\}`\)/)
+    expect(code).toMatch(/toast\.error\(`Could not create payor contract: \$\{clientErrorMessage\(err, "unexpected error"\)\}`\)/)
+    expect(code).toMatch(/toast\.error\(`Could not delete payor contract: \$\{clientErrorMessage\(err, "unexpected error"\)\}`\)/)
   })
 })
 

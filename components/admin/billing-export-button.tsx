@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useMutation } from "@tanstack/react-query"
 import { Download } from "lucide-react"
 import { toast } from "sonner"
@@ -19,7 +20,7 @@ export function BillingExportButton() {
     mutationFn: () => exportStripeInvoices(),
     onSuccess: (data) => downloadInvoices(data),
     onError: (err: Error) => {
-      toast.error(`Could not export invoices: ${err.message}`)
+      toast.error(`Could not export invoices: ${clientErrorMessage(err, "unexpected error")}`)
     },
   })
 

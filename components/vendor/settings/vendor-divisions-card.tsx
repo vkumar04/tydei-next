@@ -1,5 +1,8 @@
 "use client"
 
+// read-only-guard-skip: rendered only on the vendor settings page, which redirects without settings.view (super tier)
+
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -74,7 +77,7 @@ export function VendorDivisionsCard() {
       toast.success("Divisions saved")
     },
     onError: (err: unknown) => {
-      const message = err instanceof Error ? err.message : "Unknown error"
+      const message = clientErrorMessage(err, "Unknown error")
       toast.error(`Failed to save divisions: ${message}`)
     },
   })

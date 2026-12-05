@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { toast } from "sonner"
 import {
@@ -44,7 +45,7 @@ export function useOptimizerAiInsights(facilityId: string) {
         onSuccess: () => toast.success("Flagged for review"),
         onError: (err) =>
           toast.error(
-            err instanceof Error ? err.message : "Could not flag insight",
+            clientErrorMessage(err, "Could not flag insight"),
           ),
       },
     )

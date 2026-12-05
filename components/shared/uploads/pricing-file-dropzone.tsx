@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { keyedBy } from "@/lib/utils/keyed-list"
 import {
   useCallback,
@@ -197,7 +198,7 @@ export function PricingFileDropzone({
       } catch (err) {
         toast.error(
           `${toastLabel}: failed to parse the file — ${
-            err instanceof Error ? err.message : "unknown error"
+            clientErrorMessage(err, "unknown error")
           }`,
         )
       } finally {
@@ -301,7 +302,7 @@ export function PricingFileDropzone({
     } catch (err) {
       toast.error(
         `${toastLabel}: import failed — ${
-          err instanceof Error ? err.message : "unknown error"
+          clientErrorMessage(err, "unknown error")
         }`,
       )
     } finally {

@@ -1,5 +1,8 @@
 "use client"
 
+// read-only-guard-skip: rendered only by the contract edit page, which redirects read-only users (redirectUnlessCanMutate)
+
+import { clientErrorMessage } from "@/lib/action-result"
 import { useRouter } from "next/navigation"
 import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
@@ -67,10 +70,9 @@ class CapitalSaveError extends Error {}
 
 function editSaveFailureMessage(err: unknown): string {
   if (err instanceof CapitalSaveError) {
-    return `The contract details were saved, but the capital items were not: ${err.message}`
+    return `The contract details were saved, but the capital items were not: ${clientErrorMessage(err, "Failed to save capital items")}`
   }
-  const message = err instanceof Error ? err.message : "Failed to save contract changes"
-  return `Save failed: ${message}`
+  return `Save failed: ${clientErrorMessage(err, "Failed to save contract changes")}`
 }
 
 type LoadedContract = NonNullable<ReturnType<typeof useContract>["data"]>
@@ -322,7 +324,7 @@ function EditContractForm({
     try {
       await recomputeAccrualForContract(contractId)
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
+      const message = clientErrorMessage(err, String(err))
       toast.error(`Saved, but the rebate recompute failed: ${message}`)
     }
     await invalidateContractLedgerQueries(queryClient, contractId)

@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState, useRef, useEffect, useCallback } from "react"
 import { Upload, Loader2, Sparkles, FileText, Cpu, ChevronDown, AlertTriangle } from "lucide-react"
 import {
@@ -249,7 +250,7 @@ export function AIExtractDialog({
       setStage("review")
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : "Failed to extract contract data. Please try again."
+        clientErrorMessage(err, "Failed to extract contract data. Please try again.")
       if (previous) {
         setExtracted(previous.extracted)
         setReviewWarnings(previous.reviewWarnings)

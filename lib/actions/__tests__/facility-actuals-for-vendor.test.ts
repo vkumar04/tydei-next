@@ -68,7 +68,6 @@ const { divisionState } = vi.hoisted(() => ({
 
 vi.mock("@/lib/divisions/caller-divisions", () => ({
   callerVendorDivisionIds: vi.fn(async () => divisionState.divisionIds),
-  divisionScopeWhere: vi.fn().mockResolvedValue({}),
   requireVendorDivisionScope: vi.fn(async () => ({
     ...(await requireVendorMock()),
     divisionIds: divisionState.divisionIds,

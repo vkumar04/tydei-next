@@ -93,6 +93,14 @@ describe("POST /api/import-pending-contract", () => {
     expect(createPendingContract).not.toHaveBeenCalled()
   })
 
+  it("names the first invalid field in the 400 body", async () => {
+    const payload = submission(1)
+    const res = await postJson({ ...payload, submission: { ...payload.submission, contractName: "" } })
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { error: string }
+    expect(body.error).toMatch(/^Invalid contract submission: submission\.contractName: /)
+  })
+
   it("accepts an 80,000-SKU submission well past the server-action limit", async () => {
     const payload = submission(80_000)
     expect(JSON.stringify(payload).length).toBeGreaterThan(10 * MB)
