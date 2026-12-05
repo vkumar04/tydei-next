@@ -16,11 +16,13 @@ export interface RebateOptimizerHeroStats {
 export interface RebateOptimizerHeroProps {
   stats: RebateOptimizerHeroStats
   bestOpportunity: RebateOpportunity | null
+  vendorScope?: string | null
 }
 
 export function RebateOptimizerHero({
   stats,
   bestOpportunity,
+  vendorScope = null,
 }: RebateOptimizerHeroProps) {
   const { totalProjected, totalPotential, highUrgency, contractCount } = stats
 
@@ -51,6 +53,7 @@ export function RebateOptimizerHero({
           <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-muted-foreground">
             <TrendingUp className="h-3.5 w-3.5" />
             Rebate Optimizer
+            {vendorScope ? <span>· {vendorScope}</span> : null}
           </div>
           <h2 className="text-balance text-xl font-semibold leading-tight sm:text-2xl">
             {headline}

@@ -225,6 +225,31 @@ describe("getVendorCOGPatterns", () => {
     expect(result.totalSpend12Mo).toBe(10_000)
   })
 
+  it("anchors the 12-month window at today when the newest purchase is months old", async () => {
+    const now = Date.now()
+    const day = 24 * 60 * 60 * 1000
+    cogRows = [
+      {
+        transactionDate: new Date(now - 300 * day),
+        extendedPrice: 40_000,
+        vendorId: "v-1",
+        vendorItemNo: "ITEM-RECENT",
+        inventoryDescription: "Item recent",
+        category: "supplies",
+      },
+      {
+        transactionDate: new Date(now - 400 * day),
+        extendedPrice: 70_000,
+        vendorId: "v-1",
+        vendorItemNo: "ITEM-STALE",
+        inventoryDescription: "Item stale",
+        category: "supplies",
+      },
+    ]
+    const result = await getVendorCOGPatterns("v-1")
+    expect(result.totalSpend12Mo).toBe(40_000)
+  })
+
   it("bounds both COG reads at today and anchors the window at today, not the newest row", async () => {
     const { prisma } = await import("@/lib/db")
     const now = Date.now()
@@ -235,6 +260,14 @@ describe("getVendorCOGPatterns", () => {
         vendorId: "v-1",
         vendorItemNo: "ITEM-OLD",
         inventoryDescription: "Item old",
+        category: "supplies",
+      },
+      {
+        transactionDate: new Date(now + 200 * 24 * 60 * 60 * 1000),
+        extendedPrice: 90_000,
+        vendorId: "v-1",
+        vendorItemNo: "ITEM-FUTURE",
+        inventoryDescription: "Item future",
         category: "supplies",
       },
     ]

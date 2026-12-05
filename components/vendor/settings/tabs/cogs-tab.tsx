@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/table"
 import { Boxes, Loader2, Lock, RefreshCw, Upload } from "lucide-react"
 import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
+import { VendorCogMatchBadge } from "./vendor-cog-match-badge"
 import {
   useImportVendorCog,
   useRecomputeVendorCog,
@@ -373,13 +374,7 @@ export function CogsTab({ vendorId, isOneWay, activeDivisionId }: CogsTabProps) 
                           {formatCalendarDate(row.transactionDate)}
                         </TableCell>
                         <TableCell>
-                          {row.isOnContract ? (
-                            <Badge>On contract</Badge>
-                          ) : row.matchStatus === "price_variance" ? (
-                            <Badge variant="outline">Price variance</Badge>
-                          ) : (
-                            <Badge variant="secondary">Off contract</Badge>
-                          )}
+                          <VendorCogMatchBadge row={row} />
                         </TableCell>
                       </TableRow>
                     ))}

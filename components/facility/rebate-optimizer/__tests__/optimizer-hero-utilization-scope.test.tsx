@@ -3,6 +3,11 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { renderToStaticMarkup } from "react-dom/server"
 import { RebateUtilizationSummary } from "@/components/facility/rebate-optimizer/rebate-utilization-summary"
+import { RebateOptimizerHero } from "@/components/facility/rebate-optimizer/optimizer-hero"
+import {
+  optimizerHeroStats,
+  optimizerVendorScopeLabel,
+} from "@/lib/rebate-optimizer/hero-stats"
 import type { RebateOpportunity } from "@/lib/actions/rebate-optimizer"
 
 function opportunity(overrides: Partial<RebateOpportunity>): RebateOpportunity {
@@ -45,11 +50,31 @@ describe("optimizer hero and utilization card", () => {
     expect(html).toContain("$25,000")
   })
 
-  it("feeds the hero and the card from the same vendor-filtered list", () => {
+  it("renders the hero and the card from the same vendor-filtered list, and the hero names the vendor", () => {
+    const all = [
+      opportunity({ contractId: "c-sn", vendorName: "Smith and Nephew", contractProjected: 4_000, currentRebate: 4_000 }),
+      opportunity({ contractId: "c-stk", vendorName: "Stryker", contractProjected: 9_000, currentRebate: 9_000 }),
+    ]
+    const vendorFilter = "Smith and Nephew"
+    const filtered = all.filter((o) => o.vendorName === vendorFilter)
+    const scope = optimizerVendorScopeLabel(vendorFilter)
+    const hero = renderToStaticMarkup(
+      <RebateOptimizerHero stats={optimizerHeroStats(filtered)} bestOpportunity={null} vendorScope={scope} />,
+    )
+    const card = renderToStaticMarkup(
+      <RebateUtilizationSummary opportunities={filtered} scopeLabel={scope} />,
+    )
+    expect(hero).toContain("Smith and Nephew")
+    expect(hero).toContain("$4,000")
+    expect(hero).not.toContain("$13,000")
+    expect(card).toContain("$4,000")
+    expect(card).not.toContain("$13,000")
+    expect(optimizerVendorScopeLabel("all")).toBe("All vendors")
+  })
+
+  it("is wired in the optimizer page through the filtered list", () => {
     const src = readFileSync(join(__dirname, "..", "optimizer-client.tsx"), "utf8")
-    expect(src).toContain("optimizerContractProjectionTotal(filtered)")
-    expect(src).not.toContain("optimizerContractProjectionTotal(opportunities)")
-    expect(src).toContain("contractCount: filtered.length")
+    expect(src).toContain("optimizerHeroStats(filtered)")
     expect(src).toMatch(/<RebateUtilizationSummary\s+opportunities=\{filtered\}/)
   })
 })
