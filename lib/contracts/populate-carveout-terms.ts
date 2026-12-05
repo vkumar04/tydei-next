@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db"
 import { raiseStatementTimeout } from "@/lib/db-statement-timeout"
+import { TERM_DELETED_AUDIT_ACTION } from "@/lib/contracts/term-audit"
 
 export interface PopulateCarveOutResult {
   termsFound: number
@@ -11,6 +12,23 @@ export interface EnsureCarveOutTermResult {
   created: boolean
   termId: string | null
   carveOutSkuCount: number
+  carveOutTermDeletedAt?: Date
+}
+
+export async function lastDeletedCarveOutTermAt(contractId: string): Promise<Date | null> {
+  const row = await prisma.auditLog.findFirst({
+    where: {
+      action: TERM_DELETED_AUDIT_ACTION,
+      entityType: "contractTerm",
+      AND: [
+        { metadata: { path: ["contractId"], equals: contractId } },
+        { metadata: { path: ["before", "termType"], equals: "carve_out" } },
+      ],
+    },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
+  })
+  return row?.createdAt ?? null
 }
 
 export async function ensureCarveOutTermFromPricing(
@@ -30,6 +48,11 @@ export async function ensureCarveOutTermFromPricing(
   })
   if (existing) {
     return { created: false, termId: existing.id, carveOutSkuCount }
+  }
+
+  const deletedAt = await lastDeletedCarveOutTermAt(contractId)
+  if (deletedAt) {
+    return { created: false, termId: null, carveOutSkuCount, carveOutTermDeletedAt: deletedAt }
   }
 
   const contract = await prisma.contract.findUnique({

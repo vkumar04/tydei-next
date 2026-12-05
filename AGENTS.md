@@ -745,7 +745,10 @@ never the test.
   collection logged against the open period never shows as a credit and the
   rows sum to the total. Display a possibly-negative outstanding through
   `presentOutstanding` (`OutstandingAmount` in components); `rebate_due`
-  alerts gate on the canonical outstanding, not on an uncollected row. An
+  alerts gate on the canonical outstanding, not on an uncollected row, and
+  only when it is at least `REBATE_DUE_MIN_OUTSTANDING` ($1,
+  `lib/alerts/synthesizer.ts`), so float dust left by a full collection
+  raises nothing and an open alert below it auto-resolves. An
   uncollected negative row shows its own negative outstanding with status
   "Adjustment" (`ledgerCollectionStatus`), never Pending or Overdue. `rows` interleaves period subtotal rows
   (`isPeriodSubtotal`) with the month rows, so read `totals` — never sum
@@ -759,9 +762,13 @@ never the test.
   `sumCollectedOnRebatesEarnedInWindow` (`lib/contracts/rebate-collected-filter.ts`:
   collections against rows whose pay period ended in the window) by
   `sumEarnedRebatesInWindow`; both use `isRebateEarnedInWindow`. The
-  dashboard's rebate yield is rebates earned YTD over on-contract spend YTD
-  (`facilityRebateYield`, `lib/dashboard/rebate-yield.ts`), both on the
-  Jan 1 – today window. Cash received
+  dashboard's rebate yield is rebates earned YTD (pay period ended Jan 1 –
+  today) over the spend those rebates were paid on, inside the same pay
+  periods (`loadFacilityRebateYield`, `lib/dashboard/rebate-yield.ts`, on the
+  Compare helpers below), so numerator and denominator share one basis. It
+  can still read above a percent tier rate when a rebate row has no pay
+  period start (earned, no spend interval) or a tier pays fixed dollars.
+  Cash received
   in the window (`sumCollectedRebatesInWindow`, `totalRebatesCollectedYTD`) is
   a separate figure — a prior-year rebate paid this year belongs to it and
   never to the rate. Components display the server rate; they do not divide
@@ -852,13 +859,16 @@ never the test.
   header only without it (`contracts-list-header-spend-parity.integration.test.ts`
   compares them with no period). The
   Compare tab's "Earned rate (12 mo)" is `loadContractsTrailingEarnedRate`
-  (same file, `earnedRebateRate` over `loadContractsRebateBasisDailySpend`):
+  (`lib/contracts/contract-earned-rate.ts`, `earnedRebateRate` over `loadContractsRebateBasisDailySpend`):
   earned ÷ the spend the rebates were paid on, inside the earned pay
   periods. That is accrual-basis spend, except for a contract whose only
   terms are carve-outs (`isCarveOutOnlyContract`), which divides by its
   carve-out basis (`carveOutBasisWhere`: matched-status rows only). The dashboard
-  rebate yield is not on this basis: it is rebates earned YTD ÷ YTD
-  on-contract spend (`facilityRebateYield`, `lib/dashboard/rebate-yield.ts`). The vendor
+  rebate yield is on the same basis: `loadFacilityRebateYield`
+  (`lib/dashboard/rebate-yield.ts`) runs `loadContractsEarnedRateInWindow` over
+  the session facility's rebate rows earned YTD and sums the contracts with
+  `combineEarnedRateBases`, so earned and spend come from the same pay
+  periods. The vendor
   portal stays on contract-tagged spend: performance spend and rebate rate
   through `loadContractsMatchedSpend` / `earnedRebateRate`
   (`lib/contracts/contract-matched-spend.ts`); the contract header's
@@ -1051,9 +1061,17 @@ never the test.
   the term itself: when at least one pricing row has `carveOutPercent > 0`
   and the contract has no `carve_out` term, `ensureCarveOutTermFromPricing`
   adds "Carve-Out (from pricing file)" over the contract's dates, and the
-  Pricing tab says so. Re-importing a price file with carve-out rates
-  therefore brings back a carve-out term that was deleted by hand: clear the
-  rates in the file, or delete the term again after the import.
+  Pricing tab says so. It does not recreate a term someone deleted: when
+  the audit log holds a `contract_term.deleted` row
+  (`TERM_DELETED_AUDIT_ACTION`, `lib/contracts/term-audit.ts`) for a
+  `carve_out` term of the contract (`lastDeletedCarveOutTermAt`), it creates
+  nothing and returns `carveOutTermDeletedAt`; the import result carries it,
+  the Pricing tab shows `carveOutTermNotRecreatedNotice` ("deleted on
+  <date> … add one under Terms"), and the `pricing.contract_pricing_imported`
+  audit row records `carveOutTermSkipped: "deleted_by_user"` with the date.
+  Term deletions are audited only since Dec 3 2026 (about 12:00 UTC); a
+  carve-out term deleted before that has no audit row, so a re-import still
+  brings it back.
 - **Per-period capital amounts are stored.** A capital item with payment type
   "variable" saves its amounts through `saveCustomCapitalSchedule`
   (`lib/actions/contracts/capital-line-items.ts`), which sets

@@ -25,8 +25,16 @@ import { formatCurrency } from "@/lib/formatting"
 import { offContractSpendYTD } from "@/lib/dashboard/off-contract-spend"
 import {
   REBATE_YIELD_BASIS_NOTE,
+  REBATE_YIELD_TOOLTIP,
   formatRebateYield,
 } from "@/lib/dashboard/rebate-yield-display"
+import { Info } from "lucide-react"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 
 export interface DashboardInitialData {
   kpiSummary: DashboardKPISummary
@@ -195,7 +203,25 @@ function DashboardSpendSummaryStrip({
         </p>
       </div>
       <div className="rounded-lg border bg-card p-4">
-        <p className="text-xs text-muted-foreground">Rebate yield</p>
+        <p className="flex items-center gap-1 text-xs text-muted-foreground">
+          Rebate yield (YTD)
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  className="text-muted-foreground/70 hover:text-foreground"
+                  aria-label="How is rebate yield calculated?"
+                >
+                  <Info className="h-3.5 w-3.5" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent className="max-w-xs text-xs leading-relaxed">
+                {REBATE_YIELD_TOOLTIP}
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        </p>
         <p className="mt-1 text-xl font-semibold tabular-nums">
           {formatRebateYield(kpi.rebateYieldYTD)}
         </p>
