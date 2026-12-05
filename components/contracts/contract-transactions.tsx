@@ -279,7 +279,7 @@ function TransactionTable({
                   </div>
                   {row.collectionDate && (
                     <div className="text-xs font-normal text-muted-foreground">
-                      collected {formatDate(row.collectionDate)}
+                      collected {formatCalendarDate(row.collectionDate)}
                     </div>
                   )}
                   {row.createdAt && (

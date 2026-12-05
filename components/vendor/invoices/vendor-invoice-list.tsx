@@ -252,6 +252,7 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
             <Button
               variant="ghost"
               size="icon"
+              aria-label={`Actions for ${row.original.invoiceNumber}`}
               onClick={(e) => e.stopPropagation()}
             >
               <MoreHorizontal className="h-4 w-4" />

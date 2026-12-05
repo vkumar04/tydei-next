@@ -357,6 +357,7 @@ export function ContractDetailClient({
             variant="ghost"
             size="icon"
             className="mt-0.5"
+            aria-label="Back to contracts"
             onClick={() => router.push("/dashboard/contracts")}
           >
             <ArrowLeft className="size-4" />

@@ -931,6 +931,7 @@ export function NewContractClient({
           <CapitalLineItemsEditor
             items={capitalItems}
             onChange={setCapitalItems}
+            effectiveDate={watchedEffective}
           />
         )}
 

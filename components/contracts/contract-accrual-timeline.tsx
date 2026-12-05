@@ -67,9 +67,9 @@ export function ContractAccrualTimeline({
   const isMultiTerm = termLabels.length > 1
   const resetLabel: Record<string, string> = {
     monthly: "month-to-date",
-    quarterly: "quarter-to-date",
-    semi_annual: "half-to-date",
-    annual: "year-to-date",
+    quarterly: "evaluation quarter to date",
+    semi_annual: "evaluation half to date",
+    annual: "evaluation year to date",
     lifetime: "lifetime",
   }
   const cumulativeHeader =

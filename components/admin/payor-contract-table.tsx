@@ -104,7 +104,6 @@ const formatCurrency = (value: number) =>
     minimumFractionDigits: 0,
   }).format(value)
 
-const formatDate = formatCalendarDate
 
 export const PAYOR_CONTRACT_PAGE_SIZE = 20
 
@@ -383,10 +382,9 @@ export function PayorContractTable() {
           </DialogTrigger>
           <DialogContent className="w-full max-w-[calc(100vw-2rem)] sm:max-w-2xl overflow-y-auto">
             <DialogHeader>
-              <DialogTitle>Upload Payor Contract</DialogTitle>
+              <DialogTitle>Add Payor Contract</DialogTitle>
               <DialogDescription>
-                Upload a payor contract to extract reimbursement rates for case
-                costing.
+                Enter the payor contract&apos;s details for case costing.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4">
@@ -479,7 +477,7 @@ export function PayorContractTable() {
                       }))
                     }
                   >
-                    <SelectTrigger>
+                    <SelectTrigger id="payorType">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -503,7 +501,7 @@ export function PayorContractTable() {
                       setNewContract((prev) => ({ ...prev, facilityId: v }))
                     }
                   >
-                    <SelectTrigger>
+                    <SelectTrigger id="facility">
                       <SelectValue placeholder="Select facility..." />
                     </SelectTrigger>
                     <SelectContent>
@@ -669,6 +667,7 @@ export function PayorContractTable() {
             <div className="relative w-64">
               <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
+                aria-label="Search payor contracts"
                 placeholder="Search contracts..."
                 value={searchQuery}
                 onChange={(e) => {
@@ -715,8 +714,8 @@ export function PayorContractTable() {
                     <TableCell className="font-mono text-sm">
                       {contract.contractNumber}
                     </TableCell>
-                    <TableCell>{formatDate(contract.effectiveDate)}</TableCell>
-                    <TableCell>{formatDate(contract.expirationDate)}</TableCell>
+                    <TableCell>{formatCalendarDate(contract.effectiveDate)}</TableCell>
+                    <TableCell>{formatCalendarDate(contract.expirationDate)}</TableCell>
                     <TableCell>
                       <Badge variant="outline">
                         {contract.cptRateCount} rates
@@ -728,6 +727,7 @@ export function PayorContractTable() {
                         <Button
                           variant="ghost"
                           size="sm"
+                          aria-label={`View rates for ${contract.payorName}`}
                           onClick={() => {
                             setSelectedContract(contract)
                             setShowRatesDialog(true)
@@ -746,6 +746,7 @@ export function PayorContractTable() {
                         <Button
                           variant="ghost"
                           size="sm"
+                          aria-label={`Delete ${contract.payorName}`}
                           onClick={() => setDeleting(contract)}
                         >
                           <Trash2 className="h-4 w-4" />
@@ -760,7 +761,7 @@ export function PayorContractTable() {
                     colSpan={8}
                     className="text-center py-8 text-muted-foreground"
                   >
-                    No contracts found. Upload your first payor contract to get
+                    No contracts found. Add your first payor contract to get
                     started.
                   </TableCell>
                 </TableRow>
@@ -871,7 +872,7 @@ export function PayorContractTable() {
                           </TableCell>
                           <TableCell className="text-sm text-muted-foreground">
                             {rate.effectiveDate
-                              ? formatDate(rate.effectiveDate)
+                              ? formatCalendarDate(rate.effectiveDate)
                               : "—"}
                           </TableCell>
                         </TableRow>

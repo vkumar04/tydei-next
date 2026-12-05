@@ -1,4 +1,4 @@
-import { Building2, Truck, Users, DollarSign } from "lucide-react"
+import { Building2, FileText, Truck, Users, DollarSign } from "lucide-react"
 import {
   Card,
   CardContent,
@@ -29,11 +29,17 @@ const typeConfig: Record<
     color: "text-purple-600 dark:text-purple-400",
     label: "User",
   },
-  contract_created: {
+  vendor_created: {
     icon: Truck,
     bg: "bg-green-100 dark:bg-green-900",
     color: "text-green-600 dark:text-green-400",
     label: "Vendor",
+  },
+  contract_created: {
+    icon: FileText,
+    bg: "bg-slate-100 dark:bg-slate-800",
+    color: "text-slate-600 dark:text-slate-300",
+    label: "Contract",
   },
   alert: {
     icon: DollarSign,

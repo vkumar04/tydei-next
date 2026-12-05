@@ -1,10 +1,9 @@
 "use client"
 
 import { Database } from "lucide-react"
-import { format } from "date-fns"
 import { HeroStat } from "@/components/shared/stats/hero-stat"
 import { Skeleton } from "@/components/ui/skeleton"
-import { formatCurrency } from "@/lib/formatting"
+import { formatCalendarDate, formatCurrency } from "@/lib/formatting"
 
 export interface CogHeroProps {
   totalSpend: number
@@ -15,6 +14,16 @@ export interface CogHeroProps {
   minPODate: Date | string | null
   maxPODate: Date | string | null
   isLoading?: boolean
+}
+
+const utcMonthYear = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+})
+
+function formatUtcMonthYear(date: Date | string): string {
+  return utcMonthYear.format(new Date(date))
 }
 
 export function CogHero({
@@ -37,17 +46,11 @@ export function CogHero({
     totalItems > 0 ? Math.round((onContractCount / totalItems) * 100) : 0
   const dateRangeLabel =
     minPODate && maxPODate
-      ? `${format(new Date(minPODate), "MMM d, yyyy")} – ${format(
-          new Date(maxPODate),
-          "MMM d, yyyy",
-        )}`
+      ? `${formatCalendarDate(minPODate)} – ${formatCalendarDate(maxPODate)}`
       : "No data loaded"
   const dateRangeShort =
     minPODate && maxPODate
-      ? `${format(new Date(minPODate), "MMM yyyy")} – ${format(
-          new Date(maxPODate),
-          "MMM yyyy",
-        )}`
+      ? `${formatUtcMonthYear(minPODate)} – ${formatUtcMonthYear(maxPODate)}`
       : "—"
   const headline =
     totalItems > 0

@@ -241,6 +241,7 @@ export function COGRecordsTable({
           filterComponent={
             <>
               <Input
+                aria-label="Search COG records"
                 placeholder="Search description, vendor item, or inventory #..."
                 value={search}
                 onChange={(e) => {

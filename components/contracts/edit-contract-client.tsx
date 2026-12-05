@@ -540,6 +540,7 @@ function EditContractForm({
             <CapitalLineItemsEditor
               items={capitalItems}
               onChange={setCapitalItems}
+              effectiveDate={watchedEffective}
             />
           )}
           <ContractTermsEntry

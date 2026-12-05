@@ -1,6 +1,8 @@
 "use client"
 
-import { Calendar, Download } from "lucide-react"
+import { useState } from "react"
+import { Calendar, Download, Loader2 } from "lucide-react"
+import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
@@ -14,9 +16,14 @@ import {
 import {
   PERIOD_RANGES,
   PERIOD_RANGE_LABELS,
+  getPeriodRangeStart,
   isPeriodRange,
   type PeriodRange,
 } from "@/lib/dates/period-range"
+import {
+  downloadReportPdf,
+  reportPdfDateRange,
+} from "@/lib/reports/download-report-pdf"
 
 export interface PerformanceControlBarProps {
   timeRange: PeriodRange
@@ -31,6 +38,30 @@ export function PerformanceControlBar({
   contractCount,
   facilityCount,
 }: PerformanceControlBarProps) {
+  const [exporting, setExporting] = useState(false)
+
+  async function handleExport() {
+    setExporting(true)
+    try {
+      const now = new Date()
+      await downloadReportPdf(
+        {
+          type: "vendor-report",
+          vendorReport: "performance",
+          dateRange: reportPdfDateRange(getPeriodRangeStart(timeRange, now), now),
+        },
+        `vendor-performance-${timeRange}.pdf`,
+      )
+      toast.success("Performance report downloaded")
+    } catch (err) {
+      toast.error("Could not export the performance report", {
+        description: err instanceof Error ? err.message : undefined,
+      })
+    } finally {
+      setExporting(false)
+    }
+  }
+
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-4 py-3 shadow-xs">
       <div className="flex min-w-[220px] items-center gap-2">
@@ -84,8 +115,18 @@ export function PerformanceControlBar({
         </div>
       </div>
 
-      <Button variant="outline" size="sm" className="ml-auto gap-2">
-        <Download className="h-4 w-4" />
+      <Button
+        variant="outline"
+        size="sm"
+        className="ml-auto gap-2"
+        onClick={handleExport}
+        disabled={exporting}
+      >
+        {exporting ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : (
+          <Download className="h-4 w-4" />
+        )}
         Export Report
       </Button>
     </div>

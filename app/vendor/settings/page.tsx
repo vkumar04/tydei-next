@@ -28,7 +28,10 @@ export default async function VendorSettingsPage() {
     queryClient.prefetchQuery(creditsQuery).then(() => {
       const credit = queryClient.getQueryData(creditsQuery.queryKey)
       return credit
-        ? queryClient.prefetchQuery(settingsQueries.usageHistory(credit.id))
+        ? Promise.all([
+            queryClient.prefetchQuery(settingsQueries.usageHistory(credit.id)),
+            queryClient.prefetchQuery(settingsQueries.usageBreakdown(credit.id)),
+          ])
         : undefined
     }),
   ])

@@ -122,11 +122,13 @@ export function buildSeededCapitalLineItem(
 interface CapitalLineItemsEditorProps {
   items: CapitalLineItemDraft[]
   onChange: (next: CapitalLineItemDraft[]) => void
+  effectiveDate?: string | null
 }
 
 export function CapitalLineItemsEditor({
   items: itemsProp,
   onChange,
+  effectiveDate,
 }: CapitalLineItemsEditorProps) {
   const items = itemsProp ?? []
   const scheduleProblem = capitalDraftsScheduleProblem(items)
@@ -407,9 +409,7 @@ export function CapitalLineItemsEditor({
                             interestRate={item.interestRatePercent / 100}
                             termMonths={item.termMonths}
                             paymentCadence={item.paymentCadence}
-                            effectiveStart={new Date()
-                              .toISOString()
-                              .slice(0, 10)}
+                            effectiveStart={effectiveDate ?? ""}
                             amortizationShape={
                               item.paymentType === "variable"
                                 ? "custom"

@@ -47,7 +47,7 @@ function monthsPerPeriod(
 
 function addMonths(date: Date, months: number): Date {
   const d = new Date(date)
-  d.setMonth(d.getMonth() + months)
+  d.setUTCMonth(d.getUTCMonth() + months)
   return d
 }
 
@@ -58,6 +58,7 @@ function formatPeriodDate(iso: string): string {
       year: "numeric",
       month: "short",
       day: "numeric",
+      timeZone: "UTC",
     })
   } catch {
     return iso
