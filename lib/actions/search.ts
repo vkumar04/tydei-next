@@ -56,6 +56,8 @@ export interface GroupedSearchResults {
   cogItems: SearchResult[]
 }
 
+const SEARCH_QUERY_MAX_LENGTH = 100
+
 const EMPTY_RESULTS: GroupedSearchResults = {
   contracts: [],
   submissions: [],
@@ -76,7 +78,7 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
     throw new Error("Too many requests, try again shortly.")
   }
 
-  const trimmed = query.trim()
+  const trimmed = query.trim().slice(0, SEARCH_QUERY_MAX_LENGTH)
   if (!trimmed || trimmed.length < 2) return EMPTY_RESULTS
 
   const member = await prisma.member.findFirst({

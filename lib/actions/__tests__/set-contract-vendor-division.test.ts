@@ -7,6 +7,11 @@ const m = vi.hoisted(() => ({
   update: vi.fn(),
   updateMany: vi.fn(),
   rematch: vi.fn(),
+  executeRaw: vi.fn(),
+  invalidate: vi.fn(),
+  order: [] as string[],
+  pending: [] as Record<string, unknown>[],
+  alerts: [] as Record<string, unknown>[],
   requireCan: vi.fn(),
   requireCanMutate: vi.fn(),
   logAudit: vi.fn(),
@@ -35,7 +40,38 @@ vi.mock("@/lib/db", () => ({
     },
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
       fn({
+        $executeRaw: m.executeRaw,
+        contract: { updateMany: m.updateMany },
+        pendingContract: {
+          findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
+            m.pending.filter((p) => matchesWhere(p, where)),
+          ),
+          updateMany: vi.fn(
+            async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+              const hits = m.pending.filter((p) => matchesWhere(p, where))
+              for (const p of hits) Object.assign(p, data)
+              m.order.push("pending.updateMany")
+              return { count: hits.length }
+            },
+          ),
+        },
+        alert: {
+          findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
+            m.alerts.filter((a) => matchesWhere(a, where)),
+          ),
+          updateMany: vi.fn(
+            async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+              const hits = m.alerts.filter((a) => matchesWhere(a, where))
+              for (const a of hits) Object.assign(a, data)
+              return { count: hits.length }
+            },
+          ),
+        },
         vendorDivision: {
+          findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
+            m.order.push("division.findFirst")
+            return m.divisions.find((d) => matchesWhere(d, where)) ?? null
+          }),
           findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
             m.vendorDivisions
               .filter((d) => matchesWhere(d, where))
@@ -73,7 +109,7 @@ vi.mock("@/lib/actions/auth-permissions", () => ({
   requireCan: m.requireCan,
   requireCanMutate: m.requireCanMutate,
 }))
-vi.mock("@/lib/actions/analytics/_cache", () => ({ invalidateVendorAnalytics: vi.fn() }))
+vi.mock("@/lib/actions/analytics/_cache", () => ({ invalidateVendorAnalytics: m.invalidate }))
 vi.mock("@/lib/audit", () => ({ logAudit: m.logAudit }))
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
 vi.mock("@/lib/cog/vendor-cog-recompute", () => ({ rematchVendorCogForVendors: m.rematch }))
@@ -96,11 +132,25 @@ beforeEach(() => {
     { id: "d-other", vendorId: "v3" },
   ]
   m.scopeDivisionIds = undefined
-  m.rematch.mockResolvedValue([])
+  m.rematch.mockImplementation(async () => {
+    m.order.push("rematch")
+    return []
+  })
+  m.invalidate.mockImplementation(async () => {
+    m.order.push("invalidate")
+  })
+  m.executeRaw.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+    m.order.push(`lock:${strings.join("?").trim()}:${values.join(",")}`)
+    return 1
+  })
+  m.order = []
+  m.pending = []
+  m.alerts = []
   m.updateMany.mockImplementation(
     async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
       const hits = m.contracts.filter((c) => matchesWhere(c, where))
       for (const c of hits) Object.assign(c, data)
+      m.order.push("contract.updateMany")
       return { count: hits.length }
     },
   )
@@ -129,7 +179,13 @@ describe("setContractVendorDivision — super (unrestricted) keeps the settings.
       expect.objectContaining({
         action: "contract.division_set",
         entityId: "c-own",
-        metadata: { from: null, to: "d-recon", restricted: false },
+        metadata: {
+          from: null,
+          to: "d-recon",
+          restricted: false,
+          movedSubmissionIds: [],
+          movedAlertIds: [],
+        },
       }),
     )
     expect(m.rematch).toHaveBeenCalledWith(["v1"], {
@@ -206,10 +262,16 @@ describe("setContractVendorDivision — restricted user in two or more divisions
     expect(m.requireCan).not.toHaveBeenCalledWith("settings.manage")
     expect(contract("c-recon").vendorDivisionId).toBe("d-spine")
     const where = m.updateMany.mock.calls[0][0].where
-    expect(where.AND).toContainEqual({ vendorDivisionId: { in: ["d-recon", "d-spine"] } })
+    expect(where.AND).toContainEqual({ vendorDivisionId: "d-recon" })
     expect(m.logAudit).toHaveBeenCalledWith(
       expect.objectContaining({
-        metadata: { from: "d-recon", to: "d-spine", restricted: true },
+        metadata: {
+          from: "d-recon",
+          to: "d-spine",
+          restricted: true,
+          movedSubmissionIds: [],
+          movedAlertIds: [],
+        },
       }),
     )
     expect(m.rematch).toHaveBeenCalledTimes(1)
@@ -267,6 +329,78 @@ describe("setContractVendorDivision — restricted user in two or more divisions
     m.updateMany.mockRejectedValueOnce(new Error("connection reset by 10.0.0.5"))
     const res = await setContractVendorDivision({ contractId: "c-recon", vendorDivisionId: "d-spine" })
     expect(res).toEqual({ ok: false, error: "Could not update the contract division." })
+  })
+
+  it("moves the approved submission and its decision alerts with the contract", async () => {
+    m.pending.push(
+      { id: "pc-approved", vendorId: "v1", approvedContractId: "c-recon", vendorDivisionId: "d-recon" },
+      { id: "pc-other", vendorId: "v1", approvedContractId: "c-other", vendorDivisionId: "d-recon" },
+    )
+    m.alerts.push(
+      {
+        id: "al-1",
+        vendorId: "v1",
+        portalType: "vendor",
+        alertType: "submission_decision",
+        metadata: { pending_contract_id: "pc-approved", vendor_division_id: "d-recon", dedupeKey: "k" },
+      },
+      {
+        id: "al-2",
+        vendorId: "v1",
+        portalType: "vendor",
+        alertType: "submission_decision",
+        metadata: { pending_contract_id: "pc-other", vendor_division_id: "d-recon" },
+      },
+    )
+    const res = await setContractVendorDivision({ contractId: "c-recon", vendorDivisionId: "d-spine" })
+    expect(res.ok).toBe(true)
+    expect(m.pending[0].vendorDivisionId).toBe("d-spine")
+    expect(m.pending[1].vendorDivisionId).toBe("d-recon")
+    expect(m.alerts[0].metadata).toEqual({
+      pending_contract_id: "pc-approved",
+      vendor_division_id: "d-spine",
+      dedupeKey: "k",
+    })
+    expect((m.alerts[1].metadata as Record<string, unknown>).vendor_division_id).toBe("d-recon")
+    expect(m.logAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          movedSubmissionIds: ["pc-approved"],
+          movedAlertIds: ["al-1"],
+        }),
+      }),
+    )
+  })
+
+  it("locks the target division before checking it and writing, and re-matches before invalidating", async () => {
+    await setContractVendorDivision({ contractId: "c-recon", vendorDivisionId: "d-spine" })
+    const lockAt = m.order.findIndex((o) => o.startsWith("lock:") && o.includes("FOR SHARE") && o.endsWith("d-spine,v1"))
+    expect(lockAt).toBeGreaterThanOrEqual(0)
+    expect(lockAt).toBeLessThan(m.order.indexOf("division.findFirst"))
+    expect(m.order.indexOf("division.findFirst")).toBeLessThan(m.order.indexOf("contract.updateMany"))
+    expect(m.order.indexOf("rematch")).toBeLessThan(m.order.indexOf("invalidate"))
+  })
+
+  it("reports success when the write committed but cache invalidation fails", async () => {
+    m.invalidate.mockRejectedValueOnce(new Error("cache down"))
+    const res = await setContractVendorDivision({ contractId: "c-recon", vendorDivisionId: "d-spine" })
+    expect(res).toEqual({
+      ok: true,
+      data: { contractId: "c-recon", vendorDivisionId: "d-spine", refreshIncomplete: false },
+    })
+  })
+
+  it("guards the write on the division it read, so a concurrent move is refused", async () => {
+    const original = m.contracts.find((c) => c.id === "c-recon")
+    m.updateMany.mockImplementationOnce(
+      async ({ where }: { where: Record<string, unknown> }) => {
+        if (original) original.vendorDivisionId = "d-spine"
+        return { count: m.contracts.filter((c) => matchesWhere(c, where)).length }
+      },
+    )
+    const res = await setContractVendorDivision({ contractId: "c-recon", vendorDivisionId: "d-spine" })
+    expect(res).toMatchObject({ ok: false, error: expect.stringMatching(/changed since you opened it/) })
+    expect(m.logAudit).not.toHaveBeenCalled()
   })
 
   it("a restricted user in a single division cannot move anything", async () => {
