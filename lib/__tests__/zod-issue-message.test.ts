@@ -52,6 +52,70 @@ describe("zodIssueMessage", () => {
     }
   })
 
+  it("names a wrong type with the right article", () => {
+    const typed = z.object({
+      count: z.int(),
+      items: z.array(z.string()),
+      amount: z.number(),
+      name: z.string(),
+      active: z.boolean(),
+      start: z.date(),
+      details: z.object({ a: z.string() }),
+    })
+    const valid = {
+      count: 1,
+      items: [],
+      amount: 1,
+      name: "a",
+      active: true,
+      start: new Date(),
+      details: { a: "a" },
+    }
+    const cases: Array<[string, unknown, string]> = [
+      ["count", "x", "Count must be a number"],
+      ["count", 1.5, "Count must be a whole number"],
+      ["items", "x", "Items must be a list"],
+      ["amount", "x", "Amount must be a number"],
+      ["name", 1, "Name must be text"],
+      ["active", "x", "Active must be true or false"],
+      ["start", "x", "Start must be a valid date"],
+      ["details", "x", "Details must be a group of fields"],
+    ]
+    for (const [key, bad, expected] of cases) {
+      const r = typed.safeParse({ ...valid, [key]: bad })
+      if (r.success) throw new Error("expected a validation failure")
+      const message = zodIssueMessage(r.error)
+      expect(message).toBe(expected)
+      expect(message).not.toMatch(/\ba (array|int|object|e|i|o|u)/)
+    }
+  })
+
+  it("says a missing value is required", () => {
+    const r = z.object({ amount: z.number() }).safeParse({})
+    if (r.success) throw new Error("expected a validation failure")
+    expect(zodIssueMessage(r.error)).toBe("Amount is required")
+  })
+
+  it("falls back to the type name with an article", () => {
+    const r = z.object({ id: z.symbol() }).safeParse({ id: "x" })
+    if (r.success) throw new Error("expected a validation failure")
+    expect(zodIssueMessage(r.error)).toBe("Id must be a symbol")
+  })
+
+  it("says required for a null value", () => {
+    const r = z.object({ amount: z.number() }).safeParse({ amount: null })
+    if (r.success) throw new Error("expected a validation failure")
+    expect(zodIssueMessage(r.error)).toBe("Amount is required")
+  })
+
+  it("passes a custom wrong-type message through instead of a generic rule", () => {
+    const r = z
+      .object({ amount: z.number({ error: "Saisissez un montant" }) })
+      .safeParse({ amount: "x" })
+    if (r.success) throw new Error("expected a validation failure")
+    expect(zodIssueMessage(r.error)).toBe("Amount: Saisissez un montant")
+  })
+
   it("is what the vendor submission route returns", () => {
     const src = readFileSync(
       join(process.cwd(), "app/api/import-pending-contract/route.ts"),

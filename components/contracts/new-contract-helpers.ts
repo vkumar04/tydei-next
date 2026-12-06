@@ -70,3 +70,20 @@ export function matchOrCreateVendorId(
   if (best && best.score >= SIM_THRESHOLD) return best.id
   return null
 }
+
+export function extractedContractCategoryIds(input: {
+  existingCategoryIds: readonly string[] | null | undefined
+  labels: ReadonlyArray<string | null | undefined>
+  resolved: Readonly<Record<string, ReadonlyArray<{ id: string }>>>
+}): string[] {
+  if ((input.existingCategoryIds ?? []).length > 0) return []
+  const ids: string[] = []
+  for (const label of input.labels) {
+    const key = label?.trim()
+    if (!key) continue
+    for (const match of input.resolved[key] ?? []) {
+      if (!ids.includes(match.id)) ids.push(match.id)
+    }
+  }
+  return ids
+}

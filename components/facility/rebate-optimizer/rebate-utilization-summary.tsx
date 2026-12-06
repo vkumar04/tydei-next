@@ -6,7 +6,10 @@ import { Progress } from "@/components/ui/progress"
 import { Badge } from "@/components/ui/badge"
 import { formatCurrency } from "@/lib/formatting"
 import type { RebateOpportunity } from "@/lib/actions/rebate-optimizer"
-import { summarizeRebateUtilization } from "@/lib/rebate-optimizer/what-if"
+import {
+  nonDollarThresholdNote,
+  summarizeRebateUtilization,
+} from "@/lib/rebate-optimizer/what-if"
 
 export function RebateUtilizationSummary({
   opportunities,
@@ -16,6 +19,7 @@ export function RebateUtilizationSummary({
   scopeLabel: string
 }) {
   const summary = useMemo(() => summarizeRebateUtilization(opportunities), [opportunities])
+  const spendNote = nonDollarThresholdNote(summary.nonDollarThresholdCount)
 
   const utilTone =
     summary.utilizationPct >= 80
@@ -91,11 +95,11 @@ export function RebateUtilizationSummary({
             </div>
           </div>
           <p className="text-xs text-muted-foreground">
-            Additional spend to reach every contract&apos;s top tier:{" "}
+            Additional spend to reach every spend-tiered contract&apos;s top tier:{" "}
             <span className="font-medium text-foreground">
               {formatCurrency(summary.spendToReachCeiling)}
             </span>
-            .
+            .{spendNote ? ` ${spendNote}` : ""}
           </p>
         </div>
       </CardContent>

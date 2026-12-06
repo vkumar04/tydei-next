@@ -1,10 +1,9 @@
 "use client"
 
-// read-only-guard-skip: the division select renders only with settings.manage (super tier); everyone else sees a badge
+// read-only-guard-skip: the division select renders only for a caller who can mutate (super with settings.manage, or a restricted user moving between their own divisions); everyone else sees a badge
 
-import { clientErrorMessage } from "@/lib/action-result"
 import { useRouter } from "next/navigation"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -14,12 +13,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { useCan } from "@/components/shared/auth/access-context"
+import { useCan, useCanMutate } from "@/components/shared/auth/access-context"
+import { useToastMutation } from "@/hooks/use-toast-mutation"
 import { queryKeys } from "@/lib/query-keys"
 import {
   getAssignableVendorDivisions,
   setContractVendorDivision,
 } from "@/lib/actions/vendor-divisions"
+import { contractDivisionControlState } from "@/lib/divisions/contract-division-move"
 
 const NO_DIVISION = "__none__"
 
@@ -33,41 +34,55 @@ export function ContractDivisionControl({
   isPrimaryVendor: boolean
 }) {
   const router = useRouter()
-  const qc = useQueryClient()
-  const canManage = useCan("settings.manage") && isPrimaryVendor
+  const canMutate = useCanMutate()
+  const canManageAll = useCan("settings.manage")
+  const eligible = canMutate && isPrimaryVendor
 
   const { data: assignable } = useQuery({
     queryKey: queryKeys.settings.assignableVendorDivisions(),
     queryFn: () => getAssignableVendorDivisions(),
-    enabled: canManage,
+    enabled: eligible,
   })
-  const divisions = assignable?.divisions
-  const canClear = assignable ? !assignable.restricted : false
+  const state = contractDivisionControlState({
+    canMutate,
+    canManageAll,
+    isPrimaryVendor,
+    assignable,
+    division,
+  })
 
-  const save = useMutation({
-    mutationFn: (vendorDivisionId: string | null) =>
+  const save = useToastMutation(
+    (vendorDivisionId: string | null) =>
       setContractVendorDivision({ contractId, vendorDivisionId }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.settings.vendorDivisions() })
-      void qc.invalidateQueries({ queryKey: queryKeys.vendorContracts.detail(contractId) })
-      void qc.invalidateQueries({ queryKey: queryKeys.vendorContracts.all })
-      toast.success("Contract division updated")
-      router.refresh()
+    {
+      invalidate: [
+        queryKeys.settings.vendorDivisions(),
+        queryKeys.vendorContracts.detail(contractId),
+        queryKeys.vendorContracts.all,
+      ],
+      success: "Contract division updated",
+      error: "Failed to update contract division",
+      onSuccess: (result) => {
+        if (result.data.refreshIncomplete) {
+          toast.warning(
+            "The division was updated, but purchase matching could not be refreshed. It will catch up on the next re-match.",
+            { duration: 12_000 },
+          )
+        }
+        router.refresh()
+      },
     },
-    onError: (err: unknown) => {
-      const message = clientErrorMessage(err, "Unknown error")
-      toast.error(`Failed to update contract division: ${message}`)
-    },
-  })
+  )
 
-  if (!canManage || !divisions || divisions.length === 0) {
-    if (!division) return null
+  if (state.mode === "hidden") return null
+  if (state.mode === "badge") {
     return (
       <Badge variant="outline" data-testid="contract-division-badge">
-        Division: {division.name}
+        Division: {state.division.name}
       </Badge>
     )
   }
+  const { options, canClear } = state
 
   return (
     <div className="flex items-center gap-2">
@@ -88,7 +103,7 @@ export function ContractDivisionControl({
         </SelectTrigger>
         <SelectContent>
           {canClear && <SelectItem value={NO_DIVISION}>All divisions</SelectItem>}
-          {divisions.map((d) => (
+          {options.map((d) => (
             <SelectItem key={d.id} value={d.id}>
               {d.name}
             </SelectItem>

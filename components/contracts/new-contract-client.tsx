@@ -82,6 +82,7 @@ import {
 import {
   matchOrCreateVendorId,
   deriveRebatePayPeriod,
+  extractedContractCategoryIds,
 } from "@/components/contracts/new-contract-helpers"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -490,23 +491,32 @@ export function NewContractClient({
         appliesTo: scopes[i]?.appliesTo === "all_products" ? null : (t.appliesTo ?? null),
       })),
     )
-    setExtractedCategoryNames(
-      [data.productCategory, ...(data.productCategories ?? [])].filter(
-        (c): c is string => !!c,
-      ),
-    )
+    const productCategoryLabels = [data.productCategory, ...(data.productCategories ?? [])]
+      .map((c) => c?.trim() ?? "")
+      .filter((c) => c.length > 0)
+    setExtractedCategoryNames(productCategoryLabels)
     const scopeLabels = scopes
       .map((sc) => sc.scopeLabel)
       .filter((l): l is string => !!l)
+    const labelsToResolve = [...productCategoryLabels, ...scopeLabels]
     let resolvedScopes: Record<string, { id: string; name: string }[]> = {}
-    if (scopeLabels.length > 0) {
+    if (labelsToResolve.length > 0) {
       try {
-        resolvedScopes = await resolveExtractedScopeCategories(scopeLabels, {
+        resolvedScopes = await resolveExtractedScopeCategories(labelsToResolve, {
           vendorName: data.vendorName,
         })
       } catch (err) {
         console.error("[new-contract] resolveExtractedScopeCategories failed", err)
       }
+    }
+    const extractedCategoryIds = extractedContractCategoryIds({
+      existingCategoryIds: form.getValues("categoryIds"),
+      labels: labelsToResolve,
+      resolved: resolvedScopes,
+    })
+    if (extractedCategoryIds.length > 0) {
+      form.setValue("categoryIds", extractedCategoryIds, AI_FILLED)
+      form.setValue("productCategoryId", extractedCategoryIds[0], AI_FILLED)
     }
     if (extractedTerms.length > 0) {
       setTerms(

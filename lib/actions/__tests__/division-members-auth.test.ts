@@ -64,6 +64,7 @@ import {
 } from "@/lib/actions/division-members"
 
 const tx = {
+  $executeRaw: vi.fn(async () => 1),
   vendorDivision: {
     findFirst: txDivisionFindFirstMock,
     findMany: txDivisionFindManyMock,

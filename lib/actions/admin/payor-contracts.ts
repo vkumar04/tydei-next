@@ -21,6 +21,7 @@ import {
   effectivePayorContractStatus,
   payorContractEffectiveStatusWhere,
   payorContractInForceWhere,
+  payorDayKey,
 } from "@/lib/case-costing/payor-contract-term"
 import { countDistinctPayors } from "@/lib/case-costing/payor-name"
 import {
@@ -29,6 +30,7 @@ import {
   defaultPayorContractNumber,
   importPayorCptRatesAtomically,
   lockPayorContractRow,
+  removePayorCptRateAtomically,
 } from "@/lib/case-costing/payor-contract-writes"
 import {
   multiProcedureRuleToJson,
@@ -41,7 +43,10 @@ import {
   type StrandedPayorLinks,
 } from "@/lib/case-costing/stranded-payor-links"
 import { insensitiveContains } from "@/lib/db/insensitive-equals"
-import { mergePayorCptRates } from "@/lib/case-costing/payor-cpt-rates-merge"
+import {
+  mergePayorCptRates,
+  payorCptRateKey,
+} from "@/lib/case-costing/payor-cpt-rates-merge"
 import {
   MAX_CPT_RATE,
   MAX_CPT_RATE_FILE_BYTES,
@@ -88,6 +93,11 @@ export interface AdminPayorContractStats {
   payorNames: string[]
 }
 
+export type AdminPayorContractRateRow = Omit<PayorContractRate, "rate"> & {
+  rate: number | null
+  rateKey: string
+}
+
 export interface AdminPayorContractDetail {
   id: string
   payorName: string
@@ -97,7 +107,7 @@ export interface AdminPayorContractDetail {
   effectiveDate: string
   expirationDate: string
   facilityName: string
-  cptRates: PayorContractRate[]
+  cptRates: AdminPayorContractRateRow[]
   grouperRates: { grouperName: string; rate: number; cptCodes?: string[] }[]
   multiProcedureRule: MultiProcedureRule | null
   implantPassthrough: boolean
@@ -106,6 +116,26 @@ export interface AdminPayorContractDetail {
 }
 
 const idSchema = z.string().trim().min(1).max(100)
+
+function adminRateRow(row: unknown): AdminPayorContractRateRow | null {
+  if (!row || typeof row !== "object" || Array.isArray(row)) return null
+  const r = row as Record<string, unknown>
+  const code = r.cptCode ?? r.cpt
+  const rate =
+    typeof r.rate === "number" || (typeof r.rate === "string" && r.rate.trim() !== "")
+      ? Number(r.rate)
+      : Number.NaN
+  const day = r.effectiveDate ?? r.effectiveFrom
+  const effectiveDate =
+    (typeof day === "string" || day instanceof Date ? payorDayKey(day) : null) ?? undefined
+  return {
+    cptCode: typeof code === "string" ? code.trim() : "",
+    rate: Number.isFinite(rate) ? rate : null,
+    ...(typeof r.description === "string" && { description: r.description }),
+    ...(effectiveDate !== undefined && { effectiveDate }),
+    rateKey: payorCptRateKey(r),
+  }
+}
 
 function adminListWhere(
   input: { facilityId?: string; status?: string; search?: string },
@@ -271,7 +301,9 @@ export async function getPayorContractDetail(
     expirationDate: c.expirationDate.toISOString(),
     facilityName: c.facility.name,
     cptRates: Array.isArray(c.cptRates)
-      ? (c.cptRates as unknown as PayorContractRate[])
+      ? c.cptRates
+          .map((r) => adminRateRow(r))
+          .filter((r): r is AdminPayorContractRateRow => r !== null)
       : [],
     grouperRates: Array.isArray(c.grouperRates)
       ? (c.grouperRates as unknown as AdminPayorContractDetail["grouperRates"])
@@ -590,6 +622,51 @@ export async function importCPTRates(
       total: result.total,
     }
   })
+}
+
+export interface AdminRemoveCptRateResult {
+  removed: number
+  total: number
+}
+
+const cptRateKeySchema = z
+  .string()
+  .trim()
+  .min(1, "Choose the CPT rate to remove.")
+  .max(100)
+  .refine((k) => /^[^|]*\|[^|]*$/.test(k), "Choose the CPT rate to remove.")
+
+export async function adminDeletePayorContractRate(
+  contractId: string,
+  rateKey: string,
+): Promise<SafeResult<AdminRemoveCptRateResult>> {
+  return toSafeResult(
+    "adminDeletePayorContractRate",
+    { payorContractId: contractId },
+    async () => {
+      const session = await requireAdmin()
+      const id = idSchema.parse(contractId)
+      const key = cptRateKeySchema.parse(rateKey)
+
+      const result = await removePayorCptRateAtomically({ id }, key)
+
+      await logAudit({
+        userId: session.user.id,
+        action: "payor_contract.rate_removed",
+        entityType: "payorContract",
+        entityId: id,
+        metadata: {
+          source: "admin",
+          facilityId: result.facilityId,
+          rateKey: key,
+          removed: result.removed as Prisma.InputJsonValue[],
+          total: result.total,
+        },
+      })
+
+      return { removed: result.removed.length, total: result.total }
+    },
+  )
 }
 
 export interface AdminCptRatePreview extends ParsedCptRateFile {

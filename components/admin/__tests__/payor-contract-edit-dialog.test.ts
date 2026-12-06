@@ -16,7 +16,7 @@ const DETAIL = {
   effectiveDate: "2024-01-01T00:00:00.000Z",
   expirationDate: "2025-12-31T00:00:00.000Z",
   facilityName: "Lighthouse Surgical Center",
-  cptRates: [{ cptCode: "29881", rate: 1 }],
+  cptRates: [{ cptCode: "29881", rate: 1, rateKey: "29881|" }],
   grouperRates: [],
   multiProcedureRule: null,
   implantPassthrough: false,
