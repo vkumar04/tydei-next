@@ -47,6 +47,7 @@ vi.mock("@/lib/db", () => {
       createMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     contractAmortizationSchedule: { deleteMany: vi.fn() },
+    vendorRenewalStageOverride: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
   }
   prisma.$transaction = async (fn: unknown) =>
     typeof fn === "function"

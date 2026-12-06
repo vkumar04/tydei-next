@@ -68,6 +68,9 @@ vi.mock("@/lib/db", () => {
       deleteMany: amortDeleteManyMock,
       createMany: amortCreateManyMock,
     },
+    vendorRenewalStageOverride: {
+      deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+    },
     contractTerm: {
       update: termUpdateMock,
       findUnique: termFindUniqueMock,

@@ -4,13 +4,17 @@ import { unstable_rethrow } from "next/navigation"
 import { prisma } from "@/lib/db"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
-import { primaryContractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
+import {
+  contractDivisionVisibleSql,
+  primaryContractOwnershipWhereVendor,
+} from "@/lib/actions/contracts-vendor-auth"
 import { failAction, UserFacingError } from "@/lib/action-result"
 import type { SafeResult } from "@/lib/actions/safe-result"
 import { logAudit } from "@/lib/audit"
 import {
   daysUntilExpiration,
   effectiveContractStatus,
+  isContractInForce,
 } from "@/lib/contracts/lifecycle-status"
 import { setVendorRenewalStageInputSchema } from "@/lib/validators/vendor-renewal-stage"
 import {
@@ -32,7 +36,8 @@ export async function setVendorRenewalStage(input: {
     const scope = primaryContractOwnershipWhereVendor(parsed.contractId, vendor.id, divisionIds)
 
     const from = await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT 1 FROM "contract" WHERE "id" = ${parsed.contractId} FOR SHARE`
+      const visible = contractDivisionVisibleSql("ctr", vendor.id, divisionIds)
+      await tx.$executeRaw`SELECT 1 FROM "contract" AS "ctr" WHERE "ctr"."id" = ${parsed.contractId} AND "ctr"."vendorId" = ${vendor.id} AND ${visible} FOR NO KEY UPDATE`
       const contract = await tx.contract.findFirst({
         where: scope,
         select: {
@@ -52,6 +57,7 @@ export async function setVendorRenewalStage(input: {
       if (status === "expired") {
         throw new UserFacingError("An expired contract cannot be moved to another renewal stage")
       }
+      if (!isContractInForce(contract, now)) throw new UserFacingError("Contract not found")
       const stored = contract.vendorRenewalStageOverride
       const previous = activeVendorRenewalStageOverride({
         daysUntilExpiry: daysUntilExpiration(contract.expirationDate, now),

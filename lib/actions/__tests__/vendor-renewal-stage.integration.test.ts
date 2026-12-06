@@ -47,6 +47,7 @@ const ids = {
   facility: "",
   vendorUser: "",
   facilityUser: "",
+  otherVendorUser: "",
   a: "",
   c: "",
   inA: "",
@@ -54,6 +55,8 @@ const ids = {
   inC: "",
   grouped: "",
   expired: "",
+  draft: "",
+  pending: "",
 }
 
 function utcMidnight(daysFromNow: number): Date {
@@ -83,6 +86,10 @@ d("setVendorRenewalStage (real Postgres)", () => {
     })
     await prisma.member.create({ data: { organizationId: vOrg.id, userId: vendorUser.id } })
     await prisma.member.create({ data: { organizationId: fOrg.id, userId: facilityUser.id } })
+    const otherVendorUser = await prisma.user.create({
+      data: { name: "Other Rep", email: "rep@stage-other.test", role: "vendor" },
+    })
+    await prisma.member.create({ data: { organizationId: oOrg.id, userId: otherVendorUser.id } })
     const a = await prisma.vendorDivision.create({ data: { vendorId: vendor.id, name: "A", code: "A" } })
     const c = await prisma.vendorDivision.create({ data: { vendorId: vendor.id, name: "C", code: "C" } })
     Object.assign(ids, {
@@ -91,6 +98,7 @@ d("setVendorRenewalStage (real Postgres)", () => {
       facility: facility.id,
       vendorUser: vendorUser.id,
       facilityUser: facilityUser.id,
+      otherVendorUser: otherVendorUser.id,
       a: a.id,
       c: c.id,
     })
@@ -126,6 +134,8 @@ d("setVendorRenewalStage (real Postgres)", () => {
     ids.undivisioned = (await contract("Undivisioned", {})).id
     ids.inC = (await contract("In C", { vendorDivisionId: ids.c })).id
     ids.expired = (await contract("Expired", { status: "expired", expirationDate: utcMidnight(-5) })).id
+    ids.draft = (await contract("Draft", { status: "draft" })).id
+    ids.pending = (await contract("Pending", { status: "pending" })).id
     ids.grouped = (
       await contract("Grouped", { vendorId: ids.otherVendor, additionalVendorIds: [ids.vendor] })
     ).id
@@ -179,6 +189,8 @@ d("setVendorRenewalStage (real Postgres)", () => {
     ["a contract the vendor is only secondary on", () => ids.grouped, /Contract not found/],
     ["a missing contract", () => "missing-contract", /Contract not found/],
     ["an expired contract", () => ids.expired, /expired contract cannot be moved/],
+    ["a draft contract", () => ids.draft, /Contract not found/],
+    ["a pending contract", () => ids.pending, /Contract not found/],
   ])("refuses %s and writes nothing", async (_label, contractId, message) => {
     const res = await action.setVendorRenewalStage({ contractId: contractId(), stage: "due_90" })
     expect(res).toMatchObject({ ok: false, error: expect.stringMatching(message) })
@@ -237,6 +249,38 @@ d("setVendorRenewalStage (real Postgres)", () => {
     caller.authUserId = ids.vendorUser
     const exportRows = await renewals.getExpiringContracts({ vendorId: ids.vendor, windowDays: 365 })
     for (const row of exportRows) expect(row).not.toHaveProperty("renewalStageOverride")
+  })
+
+  it("never shows a previous primary vendor's override after the vendor changes", async () => {
+    await action.setVendorRenewalStage({ contractId: ids.inA, stage: "due_90" })
+    await prisma.contract.update({
+      where: { id: ids.inA },
+      data: { vendorId: ids.otherVendor, vendorDivisionId: null },
+    })
+    caller.authUserId = ids.otherVendorUser
+    caller.divisionIds = undefined
+    const otherRows = await renewals.getExpiringContracts({
+      vendorId: ids.otherVendor,
+      windowDays: 365,
+      includeRenewalStageOverrides: true,
+    })
+    const moved = otherRows.find((c) => c.id === ids.inA)
+    expect(moved).toBeDefined()
+    expect(moved?.renewalStageOverride).toBeNull()
+    expect(moved && effectiveVendorRenewalStage(moved)).toBe("beyond_180")
+    expect(
+      effectiveVendorRenewalStage({
+        daysUntilExpiry: 250,
+        status: "active",
+        vendorId: ids.otherVendor,
+        expirationDate: utcMidnight(250),
+        renewalStageOverride: {
+          stage: "due_90",
+          vendorId: ids.vendor,
+          setForExpiration: utcMidnight(250).toISOString().slice(0, 10),
+        },
+      }),
+    ).toBe("beyond_180")
   })
 
   it("removes the override with the contract", async () => {
