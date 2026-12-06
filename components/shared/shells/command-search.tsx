@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import {
   FileSignature,
+  FileClock,
   Building2,
   Bell,
   ShoppingCart,
@@ -28,6 +29,7 @@ import { RESTRICTED_CONTRACT_TOOLTIP } from "@/components/vendor/contracts/vendo
 
 const TYPE_META = {
   contract: { icon: FileSignature, label: "Contract" },
+  submission: { icon: FileClock, label: "Submission" },
   vendor: { icon: Building2, label: "Vendor" },
   alert: { icon: Bell, label: "Alert" },
   purchase_order: { icon: ShoppingCart, label: "PO" },
@@ -39,6 +41,7 @@ const TYPE_META = {
 
 const EMPTY: GroupedSearchResults = {
   contracts: [],
+  submissions: [],
   vendors: [],
   alerts: [],
   purchaseOrders: [],
@@ -102,6 +105,7 @@ export function CommandSearch() {
 
   const hasResults =
     results.contracts.length > 0 ||
+    results.submissions.length > 0 ||
     results.vendors.length > 0 ||
     results.alerts.length > 0 ||
     results.purchaseOrders.length > 0 ||
@@ -131,7 +135,7 @@ export function CommandSearch() {
         open={open}
         onOpenChange={setOpen}
         title="Global Search"
-        description="Search contracts, vendors, alerts, POs, invoices, COG items, categories, and report schedules"
+        description="Search contracts, pending submissions, vendors, alerts, POs, invoices, COG items, categories, and report schedules"
         shouldFilter={false}
       >
         <CommandInput
@@ -170,6 +174,32 @@ export function CommandSearch() {
                         {RESTRICTED_CONTRACT_TOOLTIP}
                       </span>
                     )}
+                    {item.description && (
+                      <span className="ml-2 truncate text-xs text-muted-foreground">
+                        {item.description}
+                      </span>
+                    )}
+                    <Badge variant="secondary" className="ml-2 text-[10px]">
+                      {meta.label}
+                    </Badge>
+                  </CommandItem>
+                )
+              })}
+            </CommandGroup>
+          )}
+
+          {!loading && results.submissions.length > 0 && (
+            <CommandGroup heading="Pending Submissions">
+              {results.submissions.map((item) => {
+                const meta = TYPE_META[item.type]
+                return (
+                  <CommandItem
+                    key={item.id}
+                    value={`${item.name} ${item.description ?? ""}`}
+                    onSelect={() => handleSelect(item.href)}
+                  >
+                    <meta.icon className="mr-2 h-4 w-4 shrink-0" />
+                    <span className="flex-1 truncate">{item.name}</span>
                     {item.description && (
                       <span className="ml-2 truncate text-xs text-muted-foreground">
                         {item.description}

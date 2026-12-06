@@ -1,15 +1,14 @@
 import { UserFacingError } from "@/lib/action-result"
 import type { Prisma } from "@/lib/generated/prisma/client"
-import { prisma } from "@/lib/db"
-
-type Client = typeof prisma | Prisma.TransactionClient
+import { lockVendorDivisionRows } from "@/lib/divisions/division-row-lock"
 
 export async function assertDivisionsDeletable(
-  client: Client,
+  client: Prisma.TransactionClient,
   vendorId: string,
   divisionIds: string[],
 ): Promise<void> {
   if (divisionIds.length === 0) return
+  await lockVendorDivisionRows(client, vendorId, divisionIds, "update")
   const rows = await client.vendorDivision.findMany({
     where: { id: { in: divisionIds }, vendorId },
     select: {

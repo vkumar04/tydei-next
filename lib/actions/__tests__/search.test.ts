@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 const {
   memberFindFirstMock,
   contractFindManyMock,
+  pendingFindManyMock,
   vendorFindManyMock,
   alertFindManyMock,
   poFindManyMock,
@@ -13,6 +14,7 @@ const {
   requireAuthMock,
   divisionState,
 } = vi.hoisted(() => ({
+  pendingFindManyMock: vi.fn(),
   divisionState: { ids: undefined as string[] | undefined },
   memberFindFirstMock: vi.fn(),
   contractFindManyMock: vi.fn(),
@@ -30,6 +32,7 @@ vi.mock("@/lib/db", () => ({
   prisma: {
     member: { findFirst: memberFindFirstMock },
     contract: { findMany: contractFindManyMock },
+    pendingContract: { findMany: pendingFindManyMock },
     vendor: { findMany: vendorFindManyMock },
     alert: { findMany: alertFindManyMock },
     purchaseOrder: { findMany: poFindManyMock },
@@ -56,6 +59,19 @@ import {
   purchaseOrderLinesVisibleWhere,
 } from "@/lib/actions/contracts-vendor-auth"
 import { vendorAlertScope } from "@/lib/alerts/vendor-alert-scope"
+import { facilityVisiblePendingContractWhere } from "@/lib/contracts/pending-facility-visibility"
+
+const NOT_APPROVED = {
+  AND: [{ approvedContractId: null }, { status: { not: "approved" } }],
+}
+const PENDING_ROW = {
+  id: "pc-1",
+  contractName: "Knee Implants 2027",
+  contractNumber: "KN-27",
+  status: "submitted",
+  vendorName: "Stryker",
+  facilityName: "Lighthouse Surgical Center",
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -63,6 +79,7 @@ beforeEach(() => {
   requireAuthMock.mockResolvedValue({ user: { id: "u-1" } })
   for (const m of [
     contractFindManyMock,
+    pendingFindManyMock,
     vendorFindManyMock,
     alertFindManyMock,
     poFindManyMock,
@@ -239,7 +256,7 @@ describe("globalSearch — tenant scope on every source", () => {
     memberFindFirstMock.mockResolvedValue(null)
     const res = await globalSearch("PO-1")
     expect(Object.values(res).every((group) => group.length === 0)).toBe(true)
-    for (const m of [contractFindManyMock, vendorFindManyMock, alertFindManyMock, poFindManyMock, invoiceFindManyMock, categoryFindManyMock]) {
+    for (const m of [contractFindManyMock, pendingFindManyMock, vendorFindManyMock, alertFindManyMock, poFindManyMock, invoiceFindManyMock, categoryFindManyMock]) {
       expect(m).not.toHaveBeenCalled()
     }
   })
@@ -303,5 +320,120 @@ describe("globalSearch — links stay in the caller's portal", () => {
       href: "/dashboard/contracts/c-1",
       financialsRestricted: false,
     })
+  })
+})
+
+describe("globalSearch — pending submissions", () => {
+  it("facility search reads only the caller facility's non-draft, unapproved submissions", async () => {
+    asFacility("f-1")
+    await globalSearch("knee")
+    expect(pendingFindManyMock).toHaveBeenCalledTimes(1)
+    const args = pendingFindManyMock.mock.calls[0][0]
+    expect(args.where.AND[0]).toEqual(facilityVisiblePendingContractWhere("f-1"))
+    expect(args.where.AND[0]).toEqual({
+      AND: [{ facilityId: "f-1" }, { status: { notIn: ["draft"] } }],
+    })
+    expect(args.where.AND[1]).toEqual(NOT_APPROVED)
+    expect(args.where.AND[2]).toEqual({
+      OR: [
+        { contractName: { contains: "knee", mode: "insensitive" } },
+        { contractNumber: { contains: "knee", mode: "insensitive" } },
+        { vendorName: { contains: "knee", mode: "insensitive" } },
+      ],
+    })
+    expect(Object.keys(args.where)).toEqual(["AND"])
+    expect(args.take).toBe(5)
+  })
+
+  it("selects identifying fields only, never money or free text", async () => {
+    for (const run of [() => asFacility("f-1"), () => asVendor("v-1")]) {
+      vi.clearAllMocks()
+      pendingFindManyMock.mockResolvedValue([])
+      run()
+      await globalSearch("knee")
+      const select = pendingFindManyMock.mock.calls[0][0].select
+      expect(Object.keys(select).sort()).toEqual(
+        ["contractName", "contractNumber", "facilityName", "id", "status", "vendorName"],
+      )
+      for (const banned of [
+        "totalValue",
+        "annualValue",
+        "notes",
+        "capitalCost",
+        "terms",
+        "pricingData",
+        "reviewNotes",
+        "documents",
+      ]) {
+        expect(select).not.toHaveProperty(banned)
+      }
+    }
+  })
+
+  it("an unrestricted (super) vendor search is still keyed to the caller's own vendor", async () => {
+    asVendor("v-1")
+    divisionState.ids = undefined
+    await globalSearch("knee")
+    const where = pendingFindManyMock.mock.calls[0][0].where
+    expect(Object.keys(where)).toEqual(["AND"])
+    expect(where.AND[0]).toEqual({ vendorId: "v-1" })
+    expect(where.AND[1]).toEqual({})
+    expect(where.AND[2]).toEqual(NOT_APPROVED)
+    expect(where.AND[3].OR).toContainEqual({
+      facilityName: { contains: "knee", mode: "insensitive" },
+    })
+    expect(JSON.stringify(where)).not.toContain("facilityId")
+  })
+
+  it("a division-restricted vendor search sees only its divisions plus undivisioned submissions", async () => {
+    asVendor("v-1")
+    divisionState.ids = ["d-1"]
+    await globalSearch("knee")
+    const where = pendingFindManyMock.mock.calls[0][0].where
+    expect(where.AND[0]).toEqual({ vendorId: "v-1" })
+    expect(where.AND[1]).toEqual({
+      OR: [{ vendorDivisionId: null }, { vendorDivisionId: { in: ["d-1"] } }],
+    })
+  })
+
+  it("a vendor user in no division sees only undivisioned submissions", async () => {
+    asVendor("v-1")
+    divisionState.ids = []
+    await globalSearch("knee")
+    const where = pendingFindManyMock.mock.calls[0][0].where
+    expect(where.AND[1]).toEqual({ vendorDivisionId: null })
+  })
+
+  it("links to existing routes and carries no money in the result", async () => {
+    pendingFindManyMock.mockResolvedValue([PENDING_ROW])
+    asFacility("f-1")
+    const facilityRes = await globalSearch("knee")
+    expect(facilityRes.submissions).toEqual([
+      {
+        id: "pc-1",
+        name: "Knee Implants 2027",
+        description: "Stryker · KN-27 · Submitted",
+        href: "/dashboard/contracts",
+        type: "submission",
+      },
+    ])
+    asVendor("v-1")
+    const vendorRes = await globalSearch("knee")
+    expect(vendorRes.submissions).toEqual([
+      {
+        id: "pc-1",
+        name: "Knee Implants 2027",
+        description: "Lighthouse Surgical Center · KN-27 · Submitted",
+        href: "/vendor/contracts/pending/pc-1/edit",
+        type: "submission",
+      },
+    ])
+  })
+
+  it("a failing submissions read degrades to [] without failing the search", async () => {
+    asFacility("f-1")
+    pendingFindManyMock.mockRejectedValue(new Error("boom"))
+    const res = await globalSearch("knee")
+    expect(res.submissions).toEqual([])
   })
 })
