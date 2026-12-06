@@ -93,7 +93,10 @@ export interface AdminPayorContractStats {
   payorNames: string[]
 }
 
-export type AdminPayorContractRateRow = PayorContractRate & { rateKey: string }
+export type AdminPayorContractRateRow = Omit<PayorContractRate, "rate"> & {
+  rate: number | null
+  rateKey: string
+}
 
 export interface AdminPayorContractDetail {
   id: string
@@ -114,23 +117,24 @@ export interface AdminPayorContractDetail {
 
 const idSchema = z.string().trim().min(1).max(100)
 
-function adminRateRow(row: unknown): AdminPayorContractRateRow[] {
-  if (!row || typeof row !== "object" || Array.isArray(row)) return []
+function adminRateRow(row: unknown): AdminPayorContractRateRow | null {
+  if (!row || typeof row !== "object" || Array.isArray(row)) return null
   const r = row as Record<string, unknown>
   const code = r.cptCode ?? r.cpt
-  const rate = Number(r.rate)
+  const rate =
+    typeof r.rate === "number" || (typeof r.rate === "string" && r.rate.trim() !== "")
+      ? Number(r.rate)
+      : Number.NaN
   const day = r.effectiveDate ?? r.effectiveFrom
   const effectiveDate =
     (typeof day === "string" || day instanceof Date ? payorDayKey(day) : null) ?? undefined
-  return [
-    {
-      cptCode: typeof code === "string" ? code.trim() : "",
-      rate: Number.isFinite(rate) ? rate : 0,
-      ...(typeof r.description === "string" && { description: r.description }),
-      ...(effectiveDate !== undefined && { effectiveDate }),
-      rateKey: payorCptRateKey(r),
-    },
-  ]
+  return {
+    cptCode: typeof code === "string" ? code.trim() : "",
+    rate: Number.isFinite(rate) ? rate : null,
+    ...(typeof r.description === "string" && { description: r.description }),
+    ...(effectiveDate !== undefined && { effectiveDate }),
+    rateKey: payorCptRateKey(r),
+  }
 }
 
 function adminListWhere(
@@ -297,7 +301,9 @@ export async function getPayorContractDetail(
     expirationDate: c.expirationDate.toISOString(),
     facilityName: c.facility.name,
     cptRates: Array.isArray(c.cptRates)
-      ? c.cptRates.flatMap((r) => adminRateRow(r))
+      ? c.cptRates
+          .map((r) => adminRateRow(r))
+          .filter((r): r is AdminPayorContractRateRow => r !== null)
       : [],
     grouperRates: Array.isArray(c.grouperRates)
       ? (c.grouperRates as unknown as AdminPayorContractDetail["grouperRates"])
@@ -628,7 +634,7 @@ const cptRateKeySchema = z
   .trim()
   .min(1, "Choose the CPT rate to remove.")
   .max(100)
-  .refine((k) => /^[^|]+\|[^|]*$/.test(k), "Choose the CPT rate to remove.")
+  .refine((k) => /^[^|]*\|[^|]*$/.test(k), "Choose the CPT rate to remove.")
 
 export async function adminDeletePayorContractRate(
   contractId: string,

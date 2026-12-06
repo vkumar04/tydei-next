@@ -65,6 +65,7 @@ import {
   getPayorContractDetail,
 } from "@/lib/actions/admin/payor-contracts"
 import { payorCptRateKey } from "@/lib/case-costing/payor-cpt-rates-merge"
+import { removePayorCptRateAtomically } from "@/lib/case-costing/payor-contract-writes"
 
 function persisted(): unknown[] {
   return (lastUpdate?.data.cptRates ?? []) as unknown[]
@@ -143,12 +144,63 @@ describe("adminDeletePayorContractRate", () => {
   })
 
   it("refuses a malformed or empty key before opening a transaction", async () => {
-    for (const bad of ["", "   ", "29881", "|2025-01-01", "a|b|c"]) {
+    for (const bad of ["", "   ", "29881", "a|b|c", "||"]) {
       const result = await adminDeletePayorContractRate("pc-1", bad)
       expect(result.ok).toBe(false)
     }
     expect(queryRaw).not.toHaveBeenCalled()
     expect(update).not.toHaveBeenCalled()
+  })
+
+  it("removes a broken row with no usable code through its empty-code key", async () => {
+    storedCptRates = [
+      { rate: 100 },
+      { cptCode: "  ", rate: 200, effectiveDate: "2025-01-01" },
+      { cptCode: "29881", rate: 1000 },
+    ]
+    expect(await adminDeletePayorContractRate("pc-1", "|")).toEqual({
+      ok: true,
+      data: { removed: 1, total: 2 },
+    })
+    expect(persisted()).toEqual([
+      { cptCode: "  ", rate: 200, effectiveDate: "2025-01-01" },
+      { cptCode: "29881", rate: 1000 },
+    ])
+    storedCptRates = persisted()
+    expect(await adminDeletePayorContractRate("pc-1", "|2025-01-01")).toEqual({
+      ok: true,
+      data: { removed: 1, total: 1 },
+    })
+    expect(persisted()).toEqual([{ cptCode: "29881", rate: 1000 }])
+  })
+
+  it("keys an unparseable effective date as undated, so it is removed with the undated rate", async () => {
+    storedCptRates = [
+      { cptCode: "29881", rate: 1000 },
+      { cptCode: "29881", rate: 1100, effectiveDate: "not a date" },
+      { cptCode: "29881", rate: 1200, effectiveDate: "2025-01-01" },
+    ]
+    expect(payorCptRateKey({ cptCode: "29881", effectiveDate: "not a date" })).toBe("29881|")
+    const result = await adminDeletePayorContractRate("pc-1", "29881|")
+    expect(result).toEqual({ ok: true, data: { removed: 2, total: 1 } })
+    expect(persisted()).toEqual([{ cptCode: "29881", rate: 1200, effectiveDate: "2025-01-01" }])
+  })
+
+  it("matches a lower-case stored code through the upper-case key", async () => {
+    storedCptRates = [
+      { cptCode: "g0289", rate: 300 },
+      { cptCode: "G0290", rate: 400 },
+    ]
+    const result = await adminDeletePayorContractRate("pc-1", payorCptRateKey({ cptCode: "g0289" }))
+    expect(result).toEqual({ ok: true, data: { removed: 1, total: 1 } })
+    expect(persisted()).toEqual([{ cptCode: "G0290", rate: 400 }])
+  })
+
+  it("keeps non-object junk rows untouched", async () => {
+    storedCptRates = ["junk", 5, null, ["29881"], { cptCode: "29881", rate: 1000 }]
+    const result = await adminDeletePayorContractRate("pc-1", "29881|")
+    expect(result).toEqual({ ok: true, data: { removed: 1, total: 4 } })
+    expect(persisted()).toEqual(["junk", 5, null, ["29881"]])
   })
 
   it("refuses a missing contract", async () => {
@@ -184,5 +236,49 @@ describe("getPayorContractDetail rate rows", () => {
       { cptCode: "27447", description: "TKA", rate: 18500, rateKey: "27447|" },
       { cptCode: "29881", rate: 4800, effectiveDate: "2025-03-01", rateKey: "29881|2025-03-01" },
     ])
+  })
+
+  it("shows a non-numeric rate as null and a codeless row with its empty-code key", async () => {
+    storedCptRates = [
+      { cptCode: "29881", rate: "free" },
+      { cptCode: "29880", rate: null },
+      { rate: 100 },
+    ]
+    const detail = await getPayorContractDetail("pc-1")
+    expect(detail.cptRates).toEqual([
+      { cptCode: "29881", rate: null, rateKey: "29881|" },
+      { cptCode: "29880", rate: null, rateKey: "29880|" },
+      { cptCode: "", rate: 100, rateKey: "|" },
+    ])
+  })
+})
+
+describe("removePayorCptRateAtomically facility scope", () => {
+  beforeEach(() => {
+    storedCptRates = [{ cptCode: "29881", rate: 1000 }]
+    contractFound = true
+    lastUpdate = null
+    callOrder.length = 0
+    vi.clearAllMocks()
+  })
+
+  it("locks and reads the contract only inside the given facility", async () => {
+    const result = await removePayorCptRateAtomically({ id: "pc-1", facilityId: "fac-1" }, "29881|")
+    expect(result).toEqual({ facilityId: "fac-1", removed: [{ cptCode: "29881", rate: 1000 }], total: 0 })
+    expect(callOrder).toEqual(["lock", "read", "write"])
+    const lockCall = queryRaw.mock.calls[0] as unknown as [TemplateStringsArray, ...unknown[]]
+    expect(lockCall[0].join("?")).toMatch(/"facilityId" = \?/)
+    expect(lockCall.slice(1)).toEqual(["pc-1", "fac-1"])
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "pc-1", facilityId: "fac-1" } }),
+    )
+  })
+
+  it("refuses a contract outside the facility", async () => {
+    contractFound = false
+    await expect(
+      removePayorCptRateAtomically({ id: "pc-1", facilityId: "fac-other" }, "29881|"),
+    ).rejects.toThrow(/not found/)
+    expect(update).not.toHaveBeenCalled()
   })
 })

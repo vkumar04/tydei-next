@@ -378,6 +378,9 @@ export function PayorContractTable() {
 
   const pageInfo = payorContractPageInfo(total, page, contracts.length)
   const cptRates = detail?.cptRates ?? []
+  const removingRateRowCount = removingRate
+    ? cptRates.filter((r) => r.rateKey === removingRate.rateKey).length
+    : 0
   const grouperRates = detail?.grouperRates ?? []
 
   return (
@@ -895,7 +898,7 @@ export function PayorContractTable() {
                           </TableCell>
                           <TableCell>{rate.description}</TableCell>
                           <TableCell className="text-right font-medium text-green-600 dark:text-green-400">
-                            {formatRate(rate.rate)}
+                            {rate.rate === null ? "—" : formatRate(rate.rate)}
                           </TableCell>
                           <TableCell className="text-sm text-muted-foreground">
                             {rate.effectiveDate
@@ -906,7 +909,7 @@ export function PayorContractTable() {
                             <Button
                               variant="ghost"
                               size="icon"
-                              aria-label={`Remove CPT rate ${rate.cptCode}${rate.effectiveDate ? ` effective ${formatCalendarDate(rate.effectiveDate)}` : ""}`}
+                              aria-label={`Remove CPT rate ${rate.cptCode || "(no code)"}${rate.effectiveDate ? ` effective ${formatCalendarDate(rate.effectiveDate)}` : ""}`}
                               disabled={removeRateMut.isPending}
                               onClick={() => setRemovingRate(rate)}
                             >
@@ -1053,7 +1056,7 @@ export function PayorContractTable() {
         title="Remove CPT rate"
         description={
           removingRate
-            ? `Remove the ${formatRate(removingRate.rate)} rate for CPT ${removingRate.cptCode}${removingRate.effectiveDate ? ` effective ${formatCalendarDate(removingRate.effectiveDate)}` : " (no effective date)"} from ${selectedContract?.payorName ?? "this contract"}? Cases priced from this rate will be repriced from the contract's other rates.`
+            ? `Remove the ${removingRate.rate === null ? "unreadable" : formatRate(removingRate.rate)} rate for CPT ${removingRate.cptCode || "(no code)"}${removingRate.effectiveDate ? ` effective ${formatCalendarDate(removingRate.effectiveDate)}` : " (no effective date)"} from ${selectedContract?.payorName ?? "this contract"}?${removingRateRowCount > 1 ? ` ${removingRateRowCount} stored rates share this CPT code and effective date; all ${removingRateRowCount} will be removed.` : ""} Cases priced from this rate will be repriced from the contract's other rates.`
             : ""
         }
         onConfirm={async () => {

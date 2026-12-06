@@ -343,6 +343,20 @@ describe("cancelTeamInvitation", () => {
     })
     expect(logAuditMock).not.toHaveBeenCalled()
   })
+
+  it("writes no audit row when the cancel throws an unexpected error", async () => {
+    callerIn("org-1")
+    invitationFindFirstMock.mockResolvedValue({
+      id: "inv-1",
+      email: "a@example.com",
+      role: "member",
+      organizationId: "org-1",
+    })
+    authCancelInvitationMock.mockRejectedValue(new Error("connection reset"))
+    const result = await cancelTeamInvitation("inv-1")
+    expect(result).toMatchObject({ ok: false, error: "Could not cancel the invitation. Try again." })
+    expect(logAuditMock).not.toHaveBeenCalled()
+  })
 })
 
 describe("personal notification preferences", () => {
