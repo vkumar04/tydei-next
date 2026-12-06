@@ -75,6 +75,35 @@ function formatBound(value: unknown): string {
   return typeof value === "number" ? value.toLocaleString("en-US") : String(value)
 }
 
+const EXPECTED_TYPE_NOUNS: Record<string, string> = {
+  string: "text",
+  number: "a number",
+  int: "a whole number",
+  bigint: "a whole number",
+  boolean: "true or false",
+  date: "a valid date",
+  array: "a list",
+  tuple: "a list",
+  set: "a list",
+  object: "a group of fields",
+  record: "a group of fields",
+  map: "a group of fields",
+  file: "a file",
+  null: "empty",
+  undefined: "empty",
+}
+
+function expectedTypeNoun(expected: string): string {
+  const noun = EXPECTED_TYPE_NOUNS[expected]
+  if (noun) return noun
+  return /^[aeiou]/i.test(expected) ? `an ${expected}` : `a ${expected}`
+}
+
+function isMissingValueIssue(issue: ZodIssue): boolean {
+  if ("input" in issue) return issue.input === undefined || issue.input === null
+  return /received (undefined|null)$/.test(issue.message)
+}
+
 function zodIssueRule(issue: ZodIssue): string | null {
   if (issue.code === "too_small") {
     const min = formatBound(issue.minimum)
@@ -92,9 +121,9 @@ function zodIssueRule(issue: ZodIssue): string | null {
     return `must be one of ${issue.values.map((v) => String(v)).join(", ")}`
   }
   if (issue.code === "invalid_type") {
-    return issue.input === undefined || issue.input === null
+    return isMissingValueIssue(issue)
       ? "is required"
-      : `must be a ${issue.expected}`
+      : `must be ${expectedTypeNoun(issue.expected)}`
   }
   return null
 }

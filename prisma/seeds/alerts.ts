@@ -23,7 +23,7 @@ export async function seedAlerts(
     { portalType: "vendor", alertType: "off_contract" as const, title: "Uncontracted Sales: Rocky Mountain", description: "Zimmer Biomet products sold at Rocky Mountain without active agreement.", severity: "medium" as const, vendorId: v.zimmerBiomet.id },
 
     { portalType: "facility", alertType: "tier_threshold" as const, title: "Approaching Tier 2: Stryker Joint", description: "Stryker Joint Replacement spend is 85% toward Tier 2 ($500K threshold).", severity: "medium" as const, facilityId: f.lighthouseSurgical.id, contractId: c.strykerJoint.id, actionLink: "/dashboard/contracts" },
-    { portalType: "facility", alertType: "tier_threshold" as const, title: "Tier 2 Achieved: DePuy Trauma", description: "DePuy Synthes Trauma spend crossed $300K — Tier 2 rebate rate now active.", severity: "low" as const, facilityId: f.summitGeneral.id, contractId: c.depuyTrauma.id },
+    { portalType: "facility", alertType: "tier_threshold" as const, title: "Tier 2 Achieved: DePuy Trauma", description: "DePuy Synthes Trauma compliance reached 80% — Tier 2 rebate now active.", severity: "low" as const, facilityId: f.summitGeneral.id, contractId: c.depuyTrauma.id },
     { portalType: "facility", alertType: "tier_threshold" as const, title: "Near Tier 2: Zimmer Biomet Knee", description: "Zimmer Biomet Persona Knee spend at 92% of $400K Tier 2 threshold.", severity: "medium" as const, facilityId: f.heritageRegional.id, contractId: c.zbKnee.id },
     { portalType: "vendor", alertType: "tier_threshold" as const, title: "Customer Near Tier 3: Stryker Joint", description: "Lighthouse Surgical approaching Tier 3 ($1M) on Joint Replacement.", severity: "low" as const, vendorId: v.stryker.id, contractId: c.strykerJoint.id },
 

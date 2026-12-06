@@ -216,9 +216,9 @@ export async function seedContracts(
     paymentTiming: "semi_annual",
     effectiveStart: oneYearAgo, effectiveEnd: twoYearsFromNow, desiredMarketShare: 65,
   }, [
-    { tierNumber: 1, marketShareMin: 0, marketShareMax: 50, rebateType: "fixed_rebate", rebateValue: 5_000 },
-    { tierNumber: 2, marketShareMin: 50, marketShareMax: 65, rebateType: "fixed_rebate", rebateValue: 12_500 },
-    { tierNumber: 3, marketShareMin: 65, rebateType: "fixed_rebate", rebateValue: 25_000 },
+    { tierNumber: 1, spendMin: 0, spendMax: 50, marketShareMin: 0, marketShareMax: 50, rebateType: "fixed_rebate", rebateValue: 5_000 },
+    { tierNumber: 2, spendMin: 50, spendMax: 65, marketShareMin: 50, marketShareMax: 65, rebateType: "fixed_rebate", rebateValue: 12_500 },
+    { tierNumber: 3, spendMin: 65, marketShareMin: 65, rebateType: "fixed_rebate", rebateValue: 25_000 },
   ])
 
   contracts.snWound = await prisma.contract.create({
@@ -288,9 +288,9 @@ export async function seedContracts(
     evaluationPeriod: "quarterly", paymentTiming: "annual",
     effectiveStart: oneYearAgo, effectiveEnd: twoYearsFromNow, spendBaseline: 300000,
   }, [
-    { tierNumber: 1, spendMin: 0, spendMax: 300000, rebateType: "fixed_rebate", rebateValue: 3_000 },
-    { tierNumber: 2, spendMin: 300000, spendMax: 600000, rebateType: "fixed_rebate", rebateValue: 5_500 },
-    { tierNumber: 3, spendMin: 600000, rebateType: "fixed_rebate", rebateValue: 8_000 },
+    { tierNumber: 1, spendMin: 0, spendMax: 80, rebateType: "fixed_rebate", rebateValue: 3_000 },
+    { tierNumber: 2, spendMin: 80, spendMax: 95, rebateType: "fixed_rebate", rebateValue: 5_500 },
+    { tierNumber: 3, spendMin: 95, rebateType: "fixed_rebate", rebateValue: 8_000 },
   ])
 
   contracts.depuyGrouped = await prisma.contract.create({
