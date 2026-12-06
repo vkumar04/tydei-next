@@ -6,6 +6,10 @@ import { prisma } from "@/lib/db"
 import { requireVendor } from "@/lib/actions/auth"
 import { requireCan, requireCanMutate } from "@/lib/actions/auth-permissions"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
+import { contractDivisionMoveRefusal } from "@/lib/divisions/contract-division-move"
+import { rematchVendorCogForVendors } from "@/lib/cog/vendor-cog-recompute"
+import { actionOk, failAction, UserFacingError, type ActionResult } from "@/lib/action-result"
+import { unstable_rethrow } from "next/navigation"
 import { primaryContractOwnershipWhereVendor } from "@/lib/actions/contracts-vendor-auth"
 import { invalidateVendorAnalytics } from "@/lib/actions/analytics/_cache"
 import { logAudit } from "@/lib/audit"
@@ -164,48 +168,71 @@ export async function setVendorDivisions(
   }
 }
 
+export interface ContractVendorDivisionResult {
+  contractId: string
+  vendorDivisionId: string | null
+  refreshIncomplete: boolean
+}
+
 export async function setContractVendorDivision(input: {
   contractId: string
   vendorDivisionId: string | null
-}): Promise<{ contractId: string; vendorDivisionId: string | null }> {
+}): Promise<ActionResult<ContractVendorDivisionResult>> {
   let vendorId: string | undefined
   let contractId: string | undefined
   try {
     const { vendor, user, divisionIds } = await requireVendorDivisionScope()
     vendorId = vendor.id
-    await requireCan("settings.manage")
     await requireCanMutate()
+    if (divisionIds === undefined) await requireCan("settings.manage")
 
     const parsed = setContractVendorDivisionSchema.parse(input)
     contractId = parsed.contractId
+    const target = parsed.vendorDivisionId
 
     const contract = await prisma.contract.findFirst({
       where: primaryContractOwnershipWhereVendor(parsed.contractId, vendor.id, divisionIds),
       select: { id: true, vendorDivisionId: true },
     })
-    if (!contract) throw new Error("Contract not found")
+    if (!contract) throw new UserFacingError("Contract not found")
 
-    if (parsed.vendorDivisionId === null) {
-      if (divisionIds !== undefined) {
-        throw new Error(
-          "Only users with access to every division can make a contract visible to all divisions",
-        )
-      }
-    } else {
-      if (divisionIds !== undefined && !divisionIds.includes(parsed.vendorDivisionId)) {
-        throw new Error("You can only assign a contract to one of your own divisions")
-      }
+    const refusal = contractDivisionMoveRefusal({
+      callerDivisionIds: divisionIds,
+      currentDivisionId: contract.vendorDivisionId,
+      targetDivisionId: target,
+    })
+    if (refusal) throw new UserFacingError(refusal)
+
+    if (target !== null) {
       const division = await prisma.vendorDivision.findFirst({
-        where: { id: parsed.vendorDivisionId, vendorId: vendor.id },
+        where: { id: target, vendorId: vendor.id },
         select: { id: true },
       })
-      if (!division) throw new Error("Division not found")
+      if (!division) throw new UserFacingError("Division not found")
     }
 
-    await prisma.contract.update({
-      where: { id: contract.id, vendorId: vendor.id },
-      data: { vendorDivisionId: parsed.vendorDivisionId },
+    const from = contract.vendorDivisionId
+    if (from === target) {
+      return actionOk({ contractId: contract.id, vendorDivisionId: target, refreshIncomplete: false })
+    }
+
+    const written = await prisma.contract.updateMany({
+      where: {
+        AND: [
+          { vendorId: vendor.id },
+          primaryContractOwnershipWhereVendor(contract.id, vendor.id, divisionIds),
+          divisionIds === undefined
+            ? { vendorDivisionId: from }
+            : { vendorDivisionId: { in: divisionIds } },
+        ],
+      },
+      data: { vendorDivisionId: target },
     })
+    if (written.count !== 1) {
+      throw new UserFacingError(
+        "This contract's division changed since you opened it. Reload and try again.",
+      )
+    }
 
     await logAudit({
       userId: user.id,
@@ -213,17 +240,30 @@ export async function setContractVendorDivision(input: {
       entityType: "contract",
       entityId: contract.id,
       metadata: {
-        from: contract.vendorDivisionId,
-        to: parsed.vendorDivisionId,
+        from,
+        to: target,
+        restricted: divisionIds !== undefined,
       },
     })
     await invalidateVendorAnalytics(vendor.id)
     revalidatePath(`/vendor/contracts/${contract.id}`)
     revalidatePath("/vendor/contracts")
 
-    return { contractId: contract.id, vendorDivisionId: parsed.vendorDivisionId }
+    const rematchFailures = await rematchVendorCogForVendors([vendor.id], {
+      action: "setContractVendorDivision",
+      contractId: contract.id,
+    })
+
+    return actionOk({
+      contractId: contract.id,
+      vendorDivisionId: target,
+      refreshIncomplete: rematchFailures.length > 0,
+    })
   } catch (err) {
-    console.error("[setContractVendorDivision]", err, { vendorId, contractId })
-    throw err
+    unstable_rethrow(err)
+    return failAction("[setContractVendorDivision]", err, "Could not update the contract division.", {
+      vendorId,
+      contractId,
+    })
   }
 }

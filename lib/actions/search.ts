@@ -19,6 +19,12 @@ import { serialize } from "@/lib/serialize"
 import { rateLimit } from "@/lib/rate-limit"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
 import { insensitiveContains } from "@/lib/db/insensitive-equals"
+import {
+  pendingSubmissionSearchDescription,
+  pendingSubmissionSearchHref,
+  searchFacilityPendingSubmissions,
+  searchVendorPendingSubmissions,
+} from "@/lib/search/pending-submission-search"
 
 export interface SearchResult {
   id: string
@@ -28,6 +34,7 @@ export interface SearchResult {
   financialsRestricted?: boolean
   type:
     | "contract"
+    | "submission"
     | "vendor"
     | "alert"
     | "purchase_order"
@@ -39,6 +46,7 @@ export interface SearchResult {
 
 export interface GroupedSearchResults {
   contracts: SearchResult[]
+  submissions: SearchResult[]
   vendors: SearchResult[]
   alerts: SearchResult[]
   purchaseOrders: SearchResult[]
@@ -50,6 +58,7 @@ export interface GroupedSearchResults {
 
 const EMPTY_RESULTS: GroupedSearchResults = {
   contracts: [],
+  submissions: [],
   vendors: [],
   alerts: [],
   purchaseOrders: [],
@@ -113,7 +122,7 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
       return []
     })
 
-  const [contracts, vendors, alerts, purchaseOrders, invoices, reports, categories, cogItems] = await Promise.all([
+  const [contracts, submissions, vendors, alerts, purchaseOrders, invoices, reports, categories, cogItems] = await Promise.all([
     safe(prisma.contract.findMany({
       where: {
         AND: [
@@ -137,6 +146,12 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
       take: 5,
       orderBy: { updatedAt: "desc" },
     }), "contracts"),
+
+    facilityId
+      ? safe(searchFacilityPendingSubmissions(facilityId, trimmed), "submissions")
+      : vendorId
+        ? safe(searchVendorPendingSubmissions(vendorId, vendorDivisionIds, trimmed), "submissions")
+        : Promise.resolve([]),
 
     safe(prisma.vendor.findMany({
       where: {
@@ -287,6 +302,16 @@ export async function globalSearch(query: string): Promise<GroupedSearchResults>
             : `/dashboard/contracts/${c.id}`,
         financialsRestricted,
         type: "contract" as const,
+      }
+    }),
+    submissions: submissions.map((p) => {
+      const portal = isVendorPortal ? "vendor" : "facility"
+      return {
+        id: p.id,
+        name: p.contractName,
+        description: pendingSubmissionSearchDescription(p, portal),
+        href: pendingSubmissionSearchHref(p.id, portal),
+        type: "submission" as const,
       }
     }),
     vendors: vendors.map((v) => ({
