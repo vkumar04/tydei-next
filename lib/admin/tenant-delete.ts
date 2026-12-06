@@ -71,6 +71,7 @@ export const VENDOR_RELATION_POLICY: Record<VendorRelation, TenantRelationPolicy
   medicareRateSets: block("Medicare rate set(s)"),
   medicareRateOverrides: block("Medicare rate override(s)"),
   contractDcfLinks: block("contract DCF link(s)"),
+  renewalStageOverrides: cleanup,
 }
 
 export interface ScalarReferencePolicy {

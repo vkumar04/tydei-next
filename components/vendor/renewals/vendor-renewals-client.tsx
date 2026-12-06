@@ -37,8 +37,8 @@ import {
   countVendorRenewalStages,
   DEFAULT_VENDOR_RENEWAL_STAGE,
   expiringWithin90Days,
+  effectiveVendorRenewalStage,
   VENDOR_RENEWAL_STAGES,
-  vendorRenewalStage,
   type VendorRenewalStageFilter,
 } from "@/lib/renewals/vendor-stages"
 
@@ -113,7 +113,7 @@ export function VendorRenewalsClient({ vendorId }: VendorRenewalsClientProps) {
   )
 
   const contractStages = useMemo(
-    () => contracts.map((c) => ({ c, stage: vendorRenewalStage(c) })),
+    () => contracts.map((c) => ({ c, stage: effectiveVendorRenewalStage(c) })),
     [contracts],
   )
 

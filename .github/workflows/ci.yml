@@ -71,3 +71,75 @@ jobs:
 
       - name: Unit tests
         run: bunx vitest run --exclude '**/.claude/**' --exclude '**/.worktrees/**'
+
+  integration:
+    name: Integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18.7-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: tydei_ci_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d tydei_ci_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      CI: "true"
+      RESEND_API_KEY: re_dummy
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/tydei_ci_test
+      BETTER_AUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_SITE_URL: http://localhost:3000
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install pinned runtimes from mise.toml (jdx/mise-action v5.5.0)
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
+        with:
+          install: true
+          cache: true
+
+      - name: Cache bun install cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('mise.toml', 'bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
+
+      - name: Show runtime and Docker versions
+        run: |
+          node --version
+          bun --version
+          docker version --format '{{.Server.Version}}'
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: bunx prisma generate
+
+      - name: Pre-pull testcontainers images
+        run: |
+          docker pull postgres:18.7-alpine
+          docker pull testcontainers/ryuk:0.14.0
+
+      - name: Apply migrations
+        run: bunx prisma migrate deploy --config prisma/prisma.config.ts
+
+      - name: Seed the CI database
+        run: bun run db:seed
+
+      - name: Integration tests
+        run: bun run test:integration

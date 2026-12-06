@@ -324,6 +324,12 @@ async function _updateContractImpl(
       data: updateData,
     })
 
+    if (data.vendorId !== undefined) {
+      await tx.vendorRenewalStageOverride.deleteMany({
+        where: { contractId: updated.id, vendorId: { not: updated.vendorId } },
+      })
+    }
+
     if (data.amortizationShape === "symmetrical") {
       await tx.contractAmortizationSchedule.deleteMany({
         where: { contractId: id },

@@ -27,6 +27,7 @@ import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
 import { withBucketedRebates } from "@/lib/reports/rebate-period-buckets"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
+import type { VendorRenewalStageOverrideView } from "@/lib/renewals/vendor-stages"
 
 export interface ExpiringContract {
   id: string
@@ -50,6 +51,7 @@ export interface ExpiringContract {
   currentMarketShare?: number | null
   tier?: { current: number; total: number }
   daysUntilExpiration?: number
+  renewalStageOverride?: VendorRenewalStageOverrideView | null
 }
 
 export interface RenewalSummary {
@@ -159,6 +161,7 @@ export async function getExpiringContracts(input: {
   facilityId?: string
   vendorId?: string
   windowDays: number
+  includeRenewalStageOverrides?: boolean
 }): Promise<ExpiringContract[]> {
   const session = await requireAuth()
   const member = await prisma.member.findFirst({
@@ -175,12 +178,12 @@ export async function getExpiringContracts(input: {
   const now = new Date()
   const windowEnd = addDays(now, windowDays)
 
+  const vendorDivisionIds = facilityId
+    ? undefined
+    : await callerVendorDivisionIds(session.user.id, vendorId as string)
   const tenantWhere: Prisma.ContractWhereInput = facilityId
     ? contractsOwnedByFacility(facilityId)
-    : contractsPrimaryOwnedByVendor(
-        vendorId as string,
-        await callerVendorDivisionIds(session.user.id, vendorId as string),
-      )
+    : contractsPrimaryOwnedByVendor(vendorId as string, vendorDivisionIds)
 
   const contracts = await prisma.contract.findMany({
     where: {
@@ -208,6 +211,14 @@ export async function getExpiringContracts(input: {
   const spendByContract = await trailing12moSpendByContract(
     contracts.map((c) => c.id),
   )
+  const overrides =
+    facilityId || !vendorId || input.includeRenewalStageOverrides !== true
+      ? null
+      : await loadVendorRenewalStageOverrides(
+          contracts.map((c) => c.id),
+          vendorId,
+          vendorDivisionIds,
+        )
 
   return serialize(contracts.map((c) => {
     const totalSpend = spendByContract.get(c.id) ?? 0
@@ -239,8 +250,34 @@ export async function getExpiringContracts(input: {
         c.currentMarketShare != null
           ? Number(c.currentMarketShare)
           : null,
+      ...(overrides ? { renewalStageOverride: overrides.get(c.id) ?? null } : {}),
     }
   }))
+}
+
+async function loadVendorRenewalStageOverrides(
+  contractIds: string[],
+  vendorId: string,
+  divisionIds: string[] | undefined,
+): Promise<Map<string, VendorRenewalStageOverrideView>> {
+  const byContract = new Map<string, VendorRenewalStageOverrideView>()
+  if (contractIds.length === 0) return byContract
+  const rows = await prisma.vendorRenewalStageOverride.findMany({
+    where: {
+      contractId: { in: contractIds },
+      vendorId,
+      contract: contractsPrimaryOwnedByVendor(vendorId, divisionIds),
+    },
+    select: { contractId: true, vendorId: true, stage: true, setForExpiration: true },
+  })
+  for (const r of rows) {
+    byContract.set(r.contractId, {
+      stage: r.stage,
+      vendorId: r.vendorId,
+      setForExpiration: r.setForExpiration.toISOString().slice(0, 10),
+    })
+  }
+  return byContract
 }
 
 export async function getRenewalSummary(contractId: string): Promise<RenewalSummary> {

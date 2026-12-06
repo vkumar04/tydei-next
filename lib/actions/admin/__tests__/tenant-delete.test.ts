@@ -13,6 +13,7 @@ const { tx, transaction, logAudit, outerFacility, outerVendor, countOpenSubs } =
     facilityAssignment: { deleteMany: vi.fn() },
     rebateInsightCache: { deleteMany: vi.fn() },
     vendorAlias: { deleteMany: vi.fn() },
+    vendorRenewalStageOverride: { deleteMany: vi.fn() },
     vendorCogRecord: { count: vi.fn() },
     contractChangeProposal: { count: vi.fn() },
     tieInBundleMember: { count: vi.fn() },
@@ -310,6 +311,9 @@ describe("adminDeleteVendor", () => {
     const result = await adminDeleteVendor({ id: "v-1", confirmName: "Empty Vendor" })
     expect(result).toEqual({ ok: true, data: { id: "v-1" } })
     expect(tx.vendorAlias.deleteMany).toHaveBeenCalledWith({ where: { vendorId: "v-1" } })
+    expect(tx.vendorRenewalStageOverride.deleteMany).toHaveBeenCalledWith({
+      where: { vendorId: "v-1" },
+    })
     expect(tx.vendor.delete).toHaveBeenCalledWith({ where: { id: "v-1" } })
     expect(tx.organization.delete).toHaveBeenCalledWith({ where: { id: "org-v" } })
     expect(transaction.mock.calls[0][1]).toEqual({ isolationLevel: "Serializable" })

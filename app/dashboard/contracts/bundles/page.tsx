@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { HydrationBoundary, dehydrate } from "@tanstack/react-query"
 import { listBundles } from "@/lib/actions/bundles"
 import {
   Card,
@@ -10,20 +11,25 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { NewBundleButton } from "@/components/contracts/new-bundle-button"
+import { CrossVendorTieInsCard } from "@/components/facility/rebate-optimizer/cross-vendor-tie-ins-card"
 import {
   BUNDLE_MODE_LABELS,
-  crossVendorTieInsElsewhereNote,
+  showNoBundlesEmptyState,
 } from "@/lib/contracts/bundle-labels"
 import { requireFacility } from "@/lib/actions/auth"
-import { countActiveCrossVendorTieIns } from "@/lib/actions/analytics/cross-vendor-tie-in"
+import { getQueryClient } from "@/lib/query/get-query-client"
+import { rebateOptimizerQueries } from "@/hooks/rebate-optimizer-queries"
 
 export default async function BundlesPage() {
-  await requireFacility()
-  const [bundles, crossVendorCount] = await Promise.all([
+  const { facility } = await requireFacility()
+  const queryClient = getQueryClient()
+  const crossVendorQuery = rebateOptimizerQueries.crossVendorTieIns(facility.id)
+  const [bundles] = await Promise.all([
     listBundles(),
-    countActiveCrossVendorTieIns(),
+    queryClient.prefetchQuery(crossVendorQuery),
   ])
-  const crossVendorNote = crossVendorTieInsElsewhereNote(crossVendorCount)
+  const crossVendorCount = queryClient.getQueryData(crossVendorQuery.queryKey)?.length ?? 0
+  const showEmptyState = showNoBundlesEmptyState(bundles.length, crossVendorCount)
 
   return (
     <div className="space-y-6">
@@ -43,16 +49,7 @@ export default async function BundlesPage() {
         </div>
       </div>
 
-      {crossVendorNote && (
-        <p className="text-sm text-muted-foreground">
-          {crossVendorNote}{" "}
-          <Link href="/dashboard/rebate-optimizer" className="underline">
-            Open the Rebate Optimizer
-          </Link>
-        </p>
-      )}
-
-      {bundles.length === 0 ? (
+      {showEmptyState && (
         <Card>
           <CardHeader>
             <CardTitle>No bundles yet</CardTitle>
@@ -62,7 +59,9 @@ export default async function BundlesPage() {
             </CardDescription>
           </CardHeader>
         </Card>
-      ) : (
+      )}
+
+      {bundles.length > 0 && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {bundles.map((b) => (
             <Link
@@ -96,6 +95,10 @@ export default async function BundlesPage() {
           ))}
         </div>
       )}
+
+      <HydrationBoundary state={dehydrate(queryClient)}>
+        <CrossVendorTieInsCard facilityId={facility.id} />
+      </HydrationBoundary>
     </div>
   )
 }
