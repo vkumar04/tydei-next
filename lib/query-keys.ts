@@ -5,6 +5,11 @@ export const queryKeys = {
     all: ["contracts"] as const,
     list: (facilityId: string, filters?: Record<string, unknown>) =>
       ["contracts", "list", facilityId, filters] as const,
+    tieInCapitalLinkOptions: (
+      facilityId: string,
+      vendorId: string,
+      contractId: string | null,
+    ) => ["contracts", "tieInCapitalLinkOptions", facilityId, vendorId, contractId] as const,
     detail: (id: string, periodId?: string) =>
       ["contracts", "detail", id, periodId ?? null] as const,
     stats: (facilityId: string, scope?: string) =>
@@ -51,7 +56,6 @@ export const queryKeys = {
       ["contracts", "perf-history", contractId] as const,
     proposals: (contractId: string) =>
       ["contracts", "proposals", contractId] as const,
-    linkOptions: () => ["contracts", "link-options"] as const,
     tieInCandidates: () => ["contracts", "tie-in-candidates"] as const,
     derivedMetrics: (
       vendorId: string | undefined,
@@ -184,8 +188,13 @@ export const queryKeys = {
       dateRange: DateRange,
     ) =>
       ["vendorReports", "data", vendorId, reportType, facilityId, dateRange] as const,
-    overview: (vendorId: string, facilityId: string, dateRange: DateRange) =>
-      ["vendorReports", "overview", vendorId, facilityId, dateRange] as const,
+    overview: (
+      vendorId: string,
+      facilityId: string,
+      dateRange: DateRange,
+      contractId: string = "all",
+    ) =>
+      ["vendorReports", "overview", vendorId, facilityId, dateRange, contractId] as const,
     byRebateType: (vendorId: string, facilityId: string) =>
       ["vendorReports", "byRebateType", vendorId, facilityId] as const,
     audit: (vendorId: string, contractId: string) =>
@@ -507,6 +516,14 @@ export const queryKeys = {
     healthSystems: () => ["admin", "healthSystems"] as const,
     payorContractDetail: (id: string) =>
       ["admin", "payorContracts", "detail", id] as const,
+    globalCategoryMappings: () =>
+      ["admin", "categories", "globalMappings"] as const,
+    vendorDivisions: (vendorId: string) =>
+      ["admin", "vendors", "divisions", vendorId] as const,
+    auditLogBase: ["admin", "auditLog"] as const,
+    auditLog: (filters: Record<string, unknown>) =>
+      ["admin", "auditLog", filters] as const,
+    auditLogFacets: () => ["admin", "auditLog", "facets"] as const,
   },
   vendorAnalytics: {
     marketShare: (vendorId: string, filters?: Record<string, unknown>) =>

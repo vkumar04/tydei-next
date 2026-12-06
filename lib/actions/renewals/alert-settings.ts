@@ -5,6 +5,9 @@ import { requireFacility } from "@/lib/actions/auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { logAudit } from "@/lib/audit"
 import { serialize } from "@/lib/serialize"
+import { isAccessDenied } from "@/lib/auth/access-denied"
+import { readOnlyRefusal } from "@/lib/contracts/pending-review-result"
+import { toSafeResult, type SafeResult } from "@/lib/actions/safe-result"
 import {
   DEFAULT_EXPIRATION_ALERT_DAYS,
   DEFAULT_RENEWAL_REMINDER_DAYS,
@@ -51,10 +54,24 @@ export async function getRenewalAlertSettings(): Promise<RenewalAlertSettings> {
 
 export async function saveRenewalAlertSettings(
   input: RenewalAlertSettingsInput,
-): Promise<RenewalAlertSettings> {
+): Promise<SafeResult<RenewalAlertSettings>> {
   const { user } = await requireFacility()
-  await requireCanMutate()
+  try {
+    await requireCanMutate()
+  } catch (err) {
+    if (isAccessDenied(err)) return readOnlyRefusal(err.message)
+    throw err
+  }
+  return toSafeResult("saveRenewalAlertSettings", { userId: user.id }, () =>
+    persistRenewalAlertSettings(user.id, input),
+  )
+}
 
+async function persistRenewalAlertSettings(
+  userId: string,
+  input: RenewalAlertSettingsInput,
+): Promise<RenewalAlertSettings> {
+  const user = { id: userId }
   const validated = validateRenewalAlertSettings(input)
 
   const row = await prisma.renewalAlertSettings.upsert({

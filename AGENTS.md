@@ -792,7 +792,8 @@ never the test.
     vendor's rows plus rows on those contracts (`cogWhere`).
     - **Report rebate scope is per surface.** The per-type tabs read
       contracts the facility owns (`reportContractWhere(facilityId, type)`,
-      `lib/reports/report-contract-scope.ts`, engine-eligible status). The
+      `lib/reports/report-contract-scope.ts`, engine-eligible status); the
+      Pricing tab and its PDF read `pricing_only` contracts. The
       Overview counts and values every contract the facility owns or
       participates in (`contractsOwnedByFacility`, any status) and totals the
       session facility's rebate rows (`rebate.facilityId`) on engine-eligible
@@ -805,8 +806,13 @@ never the test.
       earned for a type. Their totals differ by
       design. On every surface a draft or pending contract's rebates count
       nowhere (`report-rebate-scope-per-surface.integration.test.ts`).
-      Reports open on the last 3 months (`REPORTS_DEFAULT_RANGE_MONTHS`);
-      the rebate PDF defaults to the current quarter.
+      Reports open on the last 3 months (`REPORTS_DEFAULT_RANGE_MONTHS`),
+      rolling: the same day three months back to today, as before Dec 1.
+      The vendor portal uses the same rolling rule but on UTC dates
+      (`vendorReportsRangeMonthsBack`), so near midnight the two can be a
+      day apart. The 1M/3M/6M/12M presets roll back
+      from today too (`reportMonthsRange`), so 12M is never YTD. The rebate
+      PDF defaults to the current calendar quarter.
 - **Engine accrual rows are locked.** A `Rebate` row whose `notes` starts with
   one of `AUTO_ACCRUAL_PREFIXES` belongs to the accrual engine: test with
   `isEngineAccrualNotes`, refuse delete and earned-amount edits, and keep the
@@ -911,7 +917,9 @@ never the test.
   (`onContractListSavings`, `lib/cog/savings.ts`), 0 when the pricing row has
   no list price; its `isOnContract` is true. A `price_variance` row's savings
   are contract minus paid (`computeCogSavings`) and its `isOnContract` is
-  false (it is matched to a contract but not on it cleanly).
+  false (it is matched to a contract but not on it cleanly), on vendor COG
+  too; the vendor "On Contract" count is `matchStatus in (on_contract,
+  price_variance)` and the vendor COGS badge reads `matchStatus` first.
   `computeCogSavings` returns `uomMismatch: true` and no savings when contract price and unit
   cost differ by a near-integer multiple (each vs. box), and no savings when
   the result would exceed the line's spend. COG re-match writes (facility and
@@ -1079,7 +1087,16 @@ never the test.
   `contract_amortization_schedule` in one transaction. It refuses a contract
   with more than one capital item and amounts that do not pay off the
   financed amount (`customScheduleBalanceProblem`, within the larger of $1 and
-  0.05%). `getContractCapitalSchedule` and its vendor twin read the stored
+  0.05%). The contract edit form saves the capital items and the schedule
+  together through `saveContractCapitalItems` (same file): one transaction,
+  the refusal returned as a `SafeResult`, and an item change that breaks a
+  stored per-period schedule it was not sent is refused. The form runs
+  `capitalDraftsScheduleProblem` before any write and shows its success toast
+  only after the whole save. A tie-in linked to a capital contract shows
+  "Rebates apply to <capital contract>" on its amortization card, and its
+  balance tiles leave those rebates out (`amortizationCardFigures`,
+  `lib/contracts/capital-schedule-types.ts`); the capital split is unchanged.
+  `getContractCapitalSchedule` and its vendor twin read the stored
   rows, dated by the capital item's cadence (`customScheduleCadence`), and the
   shortfall ledger follows from that schedule. The same balance check runs at
   entry through `capitalItemsScheduleProblem` (drafts:

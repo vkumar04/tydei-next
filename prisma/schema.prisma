@@ -450,6 +450,7 @@ model Invitation {
   organizationId String
   email          String
   role           String?
+  accessTier     AccessTier?
   status         String   @default("pending")
   expiresAt      DateTime
   inviterId      String

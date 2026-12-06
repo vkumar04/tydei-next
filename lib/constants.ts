@@ -39,6 +39,7 @@ export const adminNav: NavItem[] = [
   { label: "Categories", href: "/admin/categories", icon: "Tags" },
   { label: "Vendors", href: "/admin/vendors", icon: "Truck" },
   { label: "Users", href: "/admin/users", icon: "Users" },
+  { label: "Audit Log", href: "/admin/audit-log", icon: "ScrollText" },
   { label: "Billing", href: "/admin/billing", icon: "CreditCard" },
 ]
 

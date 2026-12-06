@@ -7,6 +7,7 @@ import { Progress } from "@/components/ui/progress"
 import { Skeleton } from "@/components/ui/skeleton"
 import { CheckCircle2, XCircle } from "lucide-react"
 import { formatCurrency } from "@/lib/formatting"
+import { bundleMinimumMetPctLabel } from "@/lib/contracts/bundle-labels"
 import { vendorPerformanceQueries } from "./performance-queries"
 
 export function VendorTieInMembershipsCard() {
@@ -75,13 +76,17 @@ export function VendorTieInMembershipsCard() {
                 <span className="font-mono text-muted-foreground">
                   {formatCurrency(bundle.self.currentSpend)} /{" "}
                   {formatCurrency(bundle.self.minimumSpend)} (
-                  {bundle.self.metPct.toFixed(0)}%)
+                  {bundleMinimumMetPctLabel(
+                    bundle.self.metPct,
+                    bundle.self.compliant,
+                  )}
+                  )
                 </span>
               </div>
               <Progress
                 value={bundle.self.metPct}
                 className={
-                  bundle.self.metPct >= 100
+                  bundle.self.compliant
                     ? "[&>div]:bg-emerald-500"
                     : bundle.self.metPct >= 75
                       ? "[&>div]:bg-yellow-500"

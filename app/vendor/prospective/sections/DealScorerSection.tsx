@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage, isActionFailure } from "@/lib/action-result"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import {
@@ -44,6 +45,7 @@ import { DealInputsHeader } from "./deal-scorer/DealInputsHeader"
 import { ConstructsTable } from "./deal-scorer/ConstructsTable"
 import { AssumptionFields } from "./deal-scorer/AssumptionFields"
 import { ResultsView } from "./deal-scorer/DealScorerResults"
+import { ReadOnlyGuard } from "@/components/shared/auth/can"
 
 interface FacilityOption {
   id: string
@@ -223,8 +225,11 @@ export function DealScorerSection({ facilities, proposals, vendorId, onDealAnaly
   })
 
   const mutation = useMutation({
-    mutationFn: (input: VendorProspectiveAnalysisInput) =>
-      getVendorProspectiveAnalysis(input),
+    mutationFn: async (input: VendorProspectiveAnalysisInput) => {
+      const result = await getVendorProspectiveAnalysis(input)
+      if (isActionFailure(result)) throw new Error(result.error)
+      return result
+    },
     onSuccess: (_result, input) => {
       if (input.proposalRowId) {
         queryClient.invalidateQueries({ queryKey: queryKeys.prospective.all })
@@ -232,7 +237,7 @@ export function DealScorerSection({ facilities, proposals, vendorId, onDealAnaly
       }
     },
     onError: (err: Error) =>
-      toast.error(err.message || "Failed to analyze deal"),
+      toast.error(clientErrorMessage(err, "Failed to analyze deal")),
   })
 
   async function handleAnalyze() {
@@ -578,10 +583,12 @@ export function DealScorerSection({ facilities, proposals, vendorId, onDealAnaly
           />
 
           <div className="flex justify-end">
-            <Button onClick={handleAnalyze} disabled={mutation.isPending}>
-              <Gauge className="mr-2 h-4 w-4" />
-              {mutation.isPending ? "Analyzing…" : "Analyze deal"}
-            </Button>
+            <ReadOnlyGuard title="Read-only access can't analyze deals">
+              <Button onClick={handleAnalyze} disabled={mutation.isPending}>
+                <Gauge className="mr-2 h-4 w-4" />
+                {mutation.isPending ? "Analyzing…" : "Analyze deal"}
+              </Button>
+            </ReadOnlyGuard>
           </div>
         </CardContent>
       </Card>

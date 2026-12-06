@@ -1,6 +1,8 @@
 "use server"
 
 import { prisma } from "@/lib/db"
+import { unstable_rethrow } from "next/navigation"
+import { failAction, UserFacingError, type ActionFailure } from "@/lib/action-result"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { requireVendor } from "@/lib/actions/auth"
@@ -10,7 +12,6 @@ import { onlyProspectiveProposalRows } from "@/lib/prospective/proposal-rows"
 import { dealConstructSchema } from "@/lib/prospective/deal-construct-schema"
 import {
   callerVendorDivisionIds,
-  divisionScopeWhere,
   requireVendorDivisionScope,
 } from "@/lib/divisions/caller-divisions"
 import {
@@ -18,6 +19,8 @@ import {
   categoryInDivisionScope,
 } from "@/lib/divisions/category-scope"
 import { vendorRelatedFacilityWhere } from "@/lib/vendors/related-facilities"
+import { pendingContractDivisionVisibleWhere } from "@/lib/actions/contracts-vendor-auth"
+import { isVendorArtifactEditable } from "@/lib/divisions/vendor-artifact-scope"
 import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { normalizeSku } from "@/lib/contracts/normalize-sku"
 import {
@@ -211,24 +214,23 @@ export async function getFacilityActualsForVendor(
 
 export async function getVendorProspectiveAnalysis(
   input: VendorProspectiveAnalysisInput,
-): Promise<VendorProspectiveAnalysisResult> {
+): Promise<VendorProspectiveAnalysisResult | ActionFailure> {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
-  await requireCanMutate()
-  const divisionScope = await divisionScopeWhere(divisionIds)
-  const divisionCategoryKeys = await divisionCategoryKeySet(divisionIds)
-
   try {
-    return await runAnalysis(vendor, input, divisionIds, divisionScope, divisionCategoryKeys)
+    await requireCanMutate()
+    const divisionCategoryKeys = await divisionCategoryKeySet(divisionIds)
+    return await runAnalysis(vendor, input, divisionIds, divisionCategoryKeys)
   } catch (err) {
-    console.error("[getVendorProspectiveAnalysis]", err, {
+    unstable_rethrow(err)
+    return failAction("[getVendorProspectiveAnalysis]", err, "Deal analysis failed. Please try again.", {
       vendorId: vendor.id,
       facilityId: input.facilityId,
     })
-    const reason = err instanceof Error ? err.message : "unknown error"
-    if (reason.startsWith("Deal analysis failed:")) throw err
-    throw new Error(`Deal analysis failed: ${reason}`)
   }
 }
+
+const SHARED_PROPOSAL_SCORE_NOT_SAVED =
+  "This proposal is shared across your whole organization, so the score was not saved to it. Only a user with access to every division can change it."
 
 const NO_DIVISION_CATEGORIES_WARNING =
   "Your divisions have no product categories assigned, so your current sales at this facility can't be measured. Enter the facility's total category spend (or your current share %) for penetration figures."
@@ -256,7 +258,6 @@ async function runAnalysis(
   vendor: { id: string },
   input: VendorProspectiveAnalysisInput,
   divisionIds: string[] | undefined,
-  divisionScope: { vendorDivisionId?: { in: string[] } } = {},
   divisionCategoryKeys: Set<string> | null = null,
 ): Promise<VendorProspectiveAnalysisResult> {
   const facility = await prisma.facility.findFirst({
@@ -267,7 +268,7 @@ async function runAnalysis(
     select: { id: true, name: true, type: true },
   })
   if (!facility) {
-    throw new Error(
+    throw new UserFacingError(
       "Deal analysis failed: Facility not found or not related to your organization",
     )
   }
@@ -275,12 +276,13 @@ async function runAnalysis(
   const proposalRow = input.proposalRowId
     ? await prisma.pendingContract.findFirst({
         where: {
-          id: input.proposalRowId,
-          vendorId: vendor.id,
-          ...onlyProspectiveProposalRows(),
-          ...divisionScope,
+          AND: [
+            { id: input.proposalRowId, vendorId: vendor.id },
+            onlyProspectiveProposalRows(),
+            pendingContractDivisionVisibleWhere(divisionIds),
+          ],
         },
-        select: { id: true, pricingData: true },
+        select: { id: true, pricingData: true, vendorDivisionId: true },
       })
     : null
 
@@ -399,7 +401,9 @@ async function runAnalysis(
   const dealScore = deriveOverallScore(result, input, benchmarkMedianById)
 
   if (input.proposalRowId) {
-    if (proposalRow) {
+    if (proposalRow && !isVendorArtifactEditable(divisionIds, proposalRow.vendorDivisionId)) {
+      result.warnings.push(SHARED_PROPOSAL_SCORE_NOT_SAVED)
+    } else if (proposalRow) {
       const score = dealScore.overall
       const safeScoreComponents = dealScoreComponentsSchema.safeParse(
         dealScore.components,

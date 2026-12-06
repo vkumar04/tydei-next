@@ -44,13 +44,14 @@ beforeEach(() => {
 })
 
 describe("monthSlicesBetween", () => {
-  it("clips the first and last month to the range so a 3-month preset is three buckets", () => {
+  it("clips the first and last month to the range for the rolling 3-month preset", () => {
     const range = reportMonthsRange(3, new Date(2026, 11, 3))
-    expect(range).toEqual({ from: "2026-10-01", to: "2026-12-03" })
+    expect(range).toEqual({ from: "2026-09-03", to: "2026-12-03" })
     const slices = monthSlicesBetween(d(range.from), d(range.to))
-    expect(slices.map((s) => s.key)).toEqual(["2026-10", "2026-11", "2026-12"])
-    expect(slices[2].start).toEqual(d("2026-12-01"))
-    expect(slices[2].end).toEqual(d("2026-12-03"))
+    expect(slices.map((s) => s.key)).toEqual(["2026-09", "2026-10", "2026-11", "2026-12"])
+    expect(slices[0].start).toEqual(d("2026-09-03"))
+    expect(slices[3].start).toEqual(d("2026-12-01"))
+    expect(slices[3].end).toEqual(d("2026-12-03"))
   })
 
   it("keeps a partial first month instead of dropping it", () => {

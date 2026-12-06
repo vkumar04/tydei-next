@@ -21,6 +21,7 @@ import { ReportTrendChart } from "./report-trend-chart"
 import type { ContractPeriodRow } from "./report-columns"
 import type { ReportsDateRange, ReportsContract } from "./reports-types"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
+import type { ReportContractType } from "@/lib/reports/report-contract-scope"
 
 export type PerTypeTab =
   | "usage"
@@ -40,14 +41,14 @@ export interface ReportsPerTypeTabProps {
 
 const TAB_TO_SERVER_TYPE: Record<
   PerTypeTab,
-  "usage" | "service" | "capital" | "tie_in" | "grouped"
+  ReportContractType
 > = {
   usage: "usage",
   capital: "capital",
   service: "service",
   tie_in: "tie_in",
   grouped: "grouped",
-  pricing: "usage",
+  pricing: "pricing_only",
 }
 
 const TAB_TITLE: Record<PerTypeTab, string> = {
@@ -204,7 +205,9 @@ export function ReportsPerTypeTab({
               {formatDateRange(dateRange.from, dateRange.to)}
             </CardDescription>
           </div>
-          <Badge variant="outline">{aggregates.length} contracts</Badge>
+          <Badge variant="outline">
+            {aggregates.length} {aggregates.length === 1 ? "contract" : "contracts"}
+          </Badge>
         </div>
       </CardHeader>
       <CardContent>

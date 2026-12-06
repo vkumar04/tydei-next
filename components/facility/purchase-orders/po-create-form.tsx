@@ -1,5 +1,8 @@
 "use client"
 
+// read-only-guard-skip: opened only from the PO list New button (ReadOnlyGuard) and the Edit Draft actions in POTable and PODetail, which render only when useCanMutate() is true
+
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState, useMemo, useCallback, useRef, useEffect } from "react"
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
@@ -368,7 +371,7 @@ export function POCreateDialog({
       setShowExceptionForm(false)
     } catch (err) {
       toast.error("Scan lookup failed", {
-        description: err instanceof Error ? err.message : "Unknown error",
+        description: clientErrorMessage(err, "Unknown error"),
       })
     } finally {
       setIsLookingUp(false)

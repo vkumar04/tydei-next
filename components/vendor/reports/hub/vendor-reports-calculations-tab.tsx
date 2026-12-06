@@ -9,6 +9,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Button } from "@/components/ui/button"
 import {
   Select,
   SelectContent,
@@ -34,14 +35,16 @@ export function VendorReportsCalculationsTab({
   selectedContract,
   onSelectContract,
 }: VendorReportsCalculationsTabProps) {
-  if (!selectedContract) {
+  const auditable = contracts.filter((c) => c.isPrimary)
+  if (!selectedContract || !selectedContract.isPrimary) {
     return (
       <Card>
         <CardHeader>
           <CardTitle>Calculation Audit</CardTitle>
           <CardDescription>
             Select a contract to view the full rebate calculation audit
-            trail.
+            trail. Only contracts where you are the primary vendor are
+            listed.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -50,7 +53,7 @@ export function VendorReportsCalculationsTab({
               <SelectValue placeholder="Choose a contract..." />
             </SelectTrigger>
             <SelectContent>
-              {contracts.map((c) => (
+              {auditable.map((c) => (
                 <SelectItem key={c.id} value={c.id}>
                   {c.name} · {c.facilityName}
                 </SelectItem>
@@ -85,8 +88,28 @@ function CalculationsForContract({
     queryFn: () => getVendorRebateCalculationAudit(contractId),
   })
 
-  if (isLoading || !data) {
+  if (isLoading || data === undefined) {
     return <Skeleton className="h-[600px] rounded-xl" />
+  }
+
+  if (data === null) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Calculation Audit</CardTitle>
+          <CardDescription>
+            This contract&apos;s calculation audit is not available to you.
+            The audit is shown only for contracts where you are the primary
+            vendor.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button variant="outline" size="sm" onClick={onClear}>
+            Choose another contract
+          </Button>
+        </CardContent>
+      </Card>
+    )
   }
 
   return <LedgerCalculationAudit data={data} onClear={onClear} spendBasis="contract" />

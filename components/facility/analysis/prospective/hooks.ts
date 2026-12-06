@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 import {
@@ -20,7 +21,7 @@ export function useAnalyzeProspectiveProposal() {
   return useMutation<AnalyzeProposalResult, Error, AnalyzeProposalInput>({
     mutationFn: (input) => analyzeProposal(input),
     onError: (err) => {
-      toast.error(err.message || "Failed to score proposal")
+      toast.error(clientErrorMessage(err, "Failed to score proposal"))
     },
   })
 }
@@ -45,7 +46,7 @@ export function useAnalyzePDFClauses() {
   >({
     mutationFn: (input) => analyzeUploadedPDF(input),
     onError: (err) => {
-      toast.error(err.message || "Failed to analyze PDF clauses")
+      toast.error(clientErrorMessage(err, "Failed to analyze PDF clauses"))
     },
   })
 }
@@ -58,7 +59,7 @@ export function useExtractAndAnalyzeCanonical() {
   >({
     mutationFn: (input) => extractAndAnalyzeUploadedPDFCanonical(input),
     onError: (err) => {
-      toast.error(err.message || "Failed to analyze contract clauses")
+      toast.error(clientErrorMessage(err, "Failed to analyze contract clauses"))
     },
   })
 }

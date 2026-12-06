@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { toast } from "sonner"
 import {
   Card,
@@ -22,7 +23,7 @@ export interface FacilityAssignmentTabProps {
 }
 
 function errMessage(err: unknown): string {
-  return err instanceof Error ? err.message : "Unknown error"
+  return clientErrorMessage(err, "Unknown error")
 }
 
 export function FacilityAssignmentTab({ orgId, canManage }: FacilityAssignmentTabProps) {

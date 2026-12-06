@@ -30,6 +30,19 @@ export class TieInLinkError extends UserFacingError {
   }
 }
 
+export function tieInCapitalTargetWhere(input: {
+  facilityId: string
+  vendorId: string
+  excludeContractId?: string | null
+}): Prisma.ContractWhereInput {
+  return {
+    facilityId: input.facilityId,
+    vendorId: input.vendorId,
+    contractType: TIE_IN_CAPITAL_TARGET_TYPE,
+    ...(input.excludeContractId ? { NOT: { id: input.excludeContractId } } : {}),
+  }
+}
+
 export async function assertTieInCapitalLinkForFacility(
   db: ContractReader,
   input: {

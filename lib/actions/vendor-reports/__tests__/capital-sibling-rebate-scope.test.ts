@@ -96,6 +96,7 @@ vi.mock("@/lib/divisions/caller-divisions", () => ({
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: {
+      count: vi.fn(async () => 0),
       findMany: vi.fn(async ({ where }: { where: unknown }) =>
         CONTRACTS.filter((c) => c.contractType === "capital" && matches(c, where)),
       ),

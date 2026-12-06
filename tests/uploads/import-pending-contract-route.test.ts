@@ -1,11 +1,13 @@
 import { describe, expect, it, vi, beforeEach } from "vitest"
 import { MB, forbidden } from "../support/import-route-harness"
 
-const { getSession, denyUnlessPortalWriter, createPendingContract } = vi.hoisted(() => ({
-  getSession: vi.fn(),
-  denyUnlessPortalWriter: vi.fn(),
-  createPendingContract: vi.fn(),
-}))
+const { getSession, denyUnlessPortalWriter, createPendingContract, savePendingContractDraft } =
+  vi.hoisted(() => ({
+    getSession: vi.fn(),
+    denyUnlessPortalWriter: vi.fn(),
+    createPendingContract: vi.fn(),
+    savePendingContractDraft: vi.fn(),
+  }))
 
 vi.mock("@/lib/auth-server", () => ({
   auth: { api: { getSession: (args: unknown) => getSession(args) } },
@@ -18,7 +20,10 @@ vi.mock("@/lib/auth/active-session", async () => {
 })
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }))
 vi.mock("@/lib/api/import-route-auth", () => ({ denyUnlessPortalWriter }))
-vi.mock("@/lib/actions/pending-contracts", () => ({ createPendingContract }))
+vi.mock("@/lib/actions/pending-contracts", () => ({
+  createPendingContract,
+  savePendingContractDraft,
+}))
 
 import { POST } from "@/app/api/import-pending-contract/route"
 
@@ -69,6 +74,37 @@ beforeEach(() => {
   getSession.mockResolvedValue({ user: { id: userId } })
   denyUnlessPortalWriter.mockResolvedValue(null)
   createPendingContract.mockResolvedValue({ id: "pc-1" })
+  savePendingContractDraft.mockResolvedValue({ ok: true, data: { id: "draft-1", status: "draft" } })
+})
+
+describe("POST /api/import-pending-contract draft mode", () => {
+  it("saves a draft with light validation and never submits", async () => {
+    const res = await postJson({ draft: true, submission: { contractName: "Half-finished" } })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ draft: { id: "draft-1", status: "draft" } })
+    expect(savePendingContractDraft).toHaveBeenCalledWith(
+      expect.objectContaining({ contractName: "Half-finished" }),
+    )
+    expect(createPendingContract).not.toHaveBeenCalled()
+  })
+
+  it("rejects a draft without a name and returns the action's refusal as 400", async () => {
+    const noName = await postJson({ draft: true, submission: { contractName: " " } })
+    expect(noName.status).toBe(400)
+    expect(savePendingContractDraft).not.toHaveBeenCalled()
+
+    savePendingContractDraft.mockResolvedValue({ ok: false, error: "Choose one of your own divisions" })
+    const refused = await postJson({ draft: true, submission: { contractName: "x" } })
+    expect(refused.status).toBe(400)
+    expect(await refused.json()).toEqual({ error: "Choose one of your own divisions" })
+  })
+
+  it("still refuses read-only callers before saving a draft", async () => {
+    denyUnlessPortalWriter.mockResolvedValue(forbidden())
+    const res = await postJson({ draft: true, submission: { contractName: "x" } })
+    expect(res.status).toBe(403)
+    expect(savePendingContractDraft).not.toHaveBeenCalled()
+  })
 })
 
 describe("POST /api/import-pending-contract", () => {
@@ -91,6 +127,15 @@ describe("POST /api/import-pending-contract", () => {
     const res = await postJson({ contractName: "" })
     expect(res.status).toBe(400)
     expect(createPendingContract).not.toHaveBeenCalled()
+  })
+
+  it("names the first invalid field in the 400 body", async () => {
+    const payload = submission(1)
+    const res = await postJson({ ...payload, submission: { ...payload.submission, contractName: "" } })
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { error: string }
+    expect(body.error).toMatch(/^Invalid contract submission: Contract name /)
+    expect(body.error).not.toContain("submission.")
   })
 
   it("accepts an 80,000-SKU submission well past the server-action limit", async () => {

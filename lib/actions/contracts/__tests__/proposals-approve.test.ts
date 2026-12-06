@@ -7,7 +7,7 @@ const {
   transactionMock,
 } = vi.hoisted(() => {
   const contractUpdate = vi.fn().mockResolvedValue({})
-  const txProposalUpdate = vi.fn().mockResolvedValue({})
+  const txProposalUpdate = vi.fn().mockResolvedValue({ count: 1 })
   return {
     findUniqueOrThrowMock: vi.fn(),
     contractUpdateMock: contractUpdate,
@@ -15,7 +15,7 @@ const {
     transactionMock: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
       cb({
         contract: { update: contractUpdate },
-        contractChangeProposal: { update: txProposalUpdate },
+        contractChangeProposal: { updateMany: txProposalUpdate },
       }),
     ),
   }

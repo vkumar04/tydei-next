@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { useToastMutation } from "@/hooks/use-toast-mutation"
@@ -53,7 +54,7 @@ export function useUpdateVendor() {
       })
       toast.success("Vendor updated")
     },
-    onError: (err) => toast.error(err.message || "Failed to update vendor"),
+    onError: (err) => toast.error(clientErrorMessage(err, "Failed to update vendor")),
   })
 }
 

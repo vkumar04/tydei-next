@@ -36,6 +36,7 @@ import type {
   DivisionMemberUser,
 } from "@/lib/actions/division-members"
 import { clientErrorMessage } from "@/lib/action-result"
+import { ConfirmDialog } from "@/components/shared/forms/confirm-dialog"
 
 export interface DivisionsTabProps {
   vendorId: string
@@ -57,6 +58,10 @@ export function DivisionsTab({ vendorId, canManage }: DivisionsTabProps) {
   const detachMut = useDetachUserFromDivision()
 
   const [newName, setNewName] = useState("")
+  const [pendingDelete, setPendingDelete] = useState<{
+    id: string
+    name: string
+  } | null>(null)
   const [newCode, setNewCode] = useState("")
   const [newCategories, setNewCategories] = useState("")
 
@@ -121,6 +126,7 @@ export function DivisionsTab({ vendorId, canManage }: DivisionsTabProps) {
     deleteMut.mutate(id, {
       onSuccess: () => toast.success("Division deleted"),
       onError: (err) => toast.error(`Failed to delete division: ${errMessage(err)}`),
+      onSettled: () => setPendingDelete(null),
     })
   }
 
@@ -287,8 +293,8 @@ export function DivisionsTab({ vendorId, canManage }: DivisionsTabProps) {
                             variant="ghost"
                             size="icon"
                             disabled={d.isDefault || deleteMut.isPending}
-                            onClick={() => handleDelete(d.id)}
-                            aria-label="Delete division"
+                            onClick={() => setPendingDelete({ id: d.id, name: d.name })}
+                            aria-label={`Delete division ${d.name}`}
                           >
                             <Trash2 className="h-4 w-4 text-destructive" />
                           </Button>
@@ -349,6 +355,19 @@ export function DivisionsTab({ vendorId, canManage }: DivisionsTabProps) {
             })}
           </div>
         )}
+        <ConfirmDialog
+          open={pendingDelete !== null}
+          onOpenChange={(open) => {
+            if (!open) setPendingDelete(null)
+          }}
+          title="Delete division"
+          description={`Delete division "${pendingDelete?.name ?? ""}"? A division that still has contracts or submissions cannot be deleted.`}
+          onConfirm={() => {
+            if (pendingDelete) handleDelete(pendingDelete.id)
+          }}
+          isLoading={deleteMut.isPending}
+          variant="destructive"
+        />
       </CardContent>
     </Card>
   )

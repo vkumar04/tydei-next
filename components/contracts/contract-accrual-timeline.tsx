@@ -9,18 +9,38 @@ import { formatRebateMethodLabel } from "@/lib/contracts/rebate-method-label"
 import { getAccrualTimeline } from "@/lib/actions/contracts/accrual"
 import { queryKeys } from "@/lib/query-keys"
 
+export function accrualTimelineEmptyMessage(input: {
+  hasCarveOutTerm: boolean
+  hasTiers: boolean
+  scope: "facility" | "vendor"
+}): string {
+  if (input.hasCarveOutTerm) {
+    return "Carve-out contract — rebate accrues per matched line item (see the Pricing tab for carve-out rates), not by spend tier."
+  }
+  if (!input.hasTiers) {
+    return "No tiers defined yet — add terms and tiers to see accrual schedule."
+  }
+  return input.scope === "vendor"
+    ? "No accruals yet — this contract has tiers, but no contract-tagged purchases have been matched to it."
+    : "No accruals yet — this contract has tiers, but no qualifying purchases fall in its terms yet."
+}
+
 interface ContractAccrualTimelineProps {
   contractId: string
   fetcher?: (
     contractId: string,
   ) => ReturnType<typeof getAccrualTimeline>
   hasCarveOutTerm?: boolean
+  hasTiers?: boolean
+  scope?: "facility" | "vendor"
 }
 
 export function ContractAccrualTimeline({
   contractId,
   fetcher = getAccrualTimeline,
   hasCarveOutTerm = false,
+  hasTiers = false,
+  scope = "facility",
 }: ContractAccrualTimelineProps) {
   const { data, isLoading } = useQuery({
     queryKey: queryKeys.contracts.accrualTimeline(contractId),
@@ -47,9 +67,7 @@ export function ContractAccrualTimeline({
           <CardTitle>Accrual Timeline</CardTitle>
         </CardHeader>
         <CardContent className="py-8 text-center text-sm text-muted-foreground">
-          {hasCarveOutTerm
-            ? "Carve-out contract — rebate accrues per matched line item (see the Pricing tab for carve-out rates), not by spend tier."
-            : "No tiers defined yet — add terms and tiers to see accrual schedule."}
+          {accrualTimelineEmptyMessage({ hasCarveOutTerm, hasTiers, scope })}
         </CardContent>
       </Card>
     )
@@ -65,13 +83,23 @@ export function ContractAccrualTimeline({
   const latest = data.rows[data.rows.length - 1]
   const termLabels = data.termLabels ?? []
   const isMultiTerm = termLabels.length > 1
-  const resetLabel: Record<string, string> = {
-    monthly: "month-to-date",
-    quarterly: "quarter-to-date",
-    semi_annual: "half-to-date",
-    annual: "year-to-date",
-    lifetime: "lifetime",
-  }
+  const cumulativeAnchored =
+    "cumulativeAnchored" in data && data.cumulativeAnchored === true
+  const resetLabel: Record<string, string> = cumulativeAnchored
+    ? {
+        monthly: "month-to-date",
+        quarterly: "evaluation quarter to date",
+        semi_annual: "evaluation half to date",
+        annual: "evaluation year to date",
+        lifetime: "lifetime",
+      }
+    : {
+        monthly: "month-to-date",
+        quarterly: "quarter-to-date",
+        semi_annual: "half-to-date",
+        annual: "year-to-date",
+        lifetime: "lifetime",
+      }
   const cumulativeHeader =
     "cumulativeReset" in data && data.cumulativeReset
       ? `Cumulative (${resetLabel[data.cumulativeReset] ?? "lifetime"})`

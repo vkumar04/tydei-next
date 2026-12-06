@@ -46,8 +46,8 @@ export function PerformanceCategoriesTab({
         <CardTitle className="text-base">Performance by Category</CardTitle>
         <CardDescription>
           Trailing 12-month vendor-scoped COG spend by category, with the
-          prior 12 months as the baseline. Same source as your dashboard
-          market-share card (cOGRecord, vendorId-filtered).
+          prior 12 months as the baseline. Same purchase data as your
+          dashboard market-share card.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -120,7 +120,7 @@ export function PerformanceCategoriesTab({
                   <TableHead>Category</TableHead>
                   <TableHead className="text-right">Prior 12 mo</TableHead>
                   <TableHead className="text-right">Last 12 mo</TableHead>
-                  <TableHead className="text-right">vs Prior</TableHead>
+                  <TableHead className="text-right">% of Prior</TableHead>
                   <TableHead>Trend</TableHead>
                 </TableRow>
               </TableHeader>

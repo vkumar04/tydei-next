@@ -155,8 +155,11 @@ describe("facility category-mapping actions", () => {
     await expect(admin.adminListGlobalCategoryMappings()).rejects.toThrow(/forbidden/)
     await expect(
       admin.adminUpsertGlobalCategoryMapping({ cogCategory: "Spine", contractCategory: "Ortho-Joints" }),
-    ).rejects.toThrow(/forbidden/)
-    await expect(admin.adminDeleteGlobalCategoryMapping("g1")).rejects.toThrow(/forbidden/)
+    ).resolves.toMatchObject({ ok: false, error: expect.stringMatching(/forbidden/) })
+    await expect(admin.adminDeleteGlobalCategoryMapping("g1")).resolves.toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/forbidden/),
+    })
     expect(db.rows.map((r) => r.id).sort()).toEqual(["a1", "b1", "g1"])
   })
 })
@@ -182,6 +185,17 @@ describe("admin global category-mapping actions", () => {
     expect(db.rows.find((r) => r.id === "a1")).toMatchObject({ contractCategory: null })
   })
 
+  it("refuses a self-mapping and a blank side as returned errors", async () => {
+    const { adminUpsertGlobalCategoryMapping } = await import("@/lib/actions/admin/category-mappings")
+    await expect(
+      adminUpsertGlobalCategoryMapping({ cogCategory: "Spine", contractCategory: " spine " }),
+    ).resolves.toMatchObject({ ok: false, error: expect.stringMatching(/mapped to itself/) })
+    await expect(
+      adminUpsertGlobalCategoryMapping({ cogCategory: "  ", contractCategory: "Spine" }),
+    ).resolves.toMatchObject({ ok: false })
+    expect(db.rows.map((r) => r.id).sort()).toEqual(["a1", "b1", "g1"])
+  })
+
   it("serialises global upserts on a per-category advisory lock instead of relying on the unique index", async () => {
     const { adminUpsertGlobalCategoryMapping } = await import("@/lib/actions/admin/category-mappings")
     await adminUpsertGlobalCategoryMapping({ cogCategory: "  Hip ", contractCategory: "Ortho-Joints" })
@@ -192,8 +206,11 @@ describe("admin global category-mapping actions", () => {
 
   it("deletes a global rule but never a facility rule", async () => {
     const { adminDeleteGlobalCategoryMapping } = await import("@/lib/actions/admin/category-mappings")
-    await expect(adminDeleteGlobalCategoryMapping("a1")).rejects.toThrow(/not found/)
-    await adminDeleteGlobalCategoryMapping("g1")
+    await expect(adminDeleteGlobalCategoryMapping("a1")).resolves.toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/not found/),
+    })
+    await expect(adminDeleteGlobalCategoryMapping("g1")).resolves.toEqual({ ok: true, data: { id: "g1" } })
     expect(db.rows.map((r) => r.id).sort()).toEqual(["a1", "b1"])
   })
 })

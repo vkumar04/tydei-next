@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useCallback, useState } from "react"
 import {
   Card,
@@ -119,7 +120,7 @@ export function UploadPricingTab({
           `Parsed ${items.length} rows — ${analysis.summary.itemsWithCOGMatch} matched to COG`,
         )
       } catch (err) {
-        const msg = err instanceof Error ? err.message : "Parse failed"
+        const msg = clientErrorMessage(err, "Parse failed")
         toast.error(msg)
       } finally {
         setIsAnalyzing(false)

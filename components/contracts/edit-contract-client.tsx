@@ -1,5 +1,8 @@
 "use client"
 
+// read-only-guard-skip: rendered only by the contract edit page, which redirects read-only users (redirectUnlessCanMutate)
+
+import { clientErrorMessage } from "@/lib/action-result"
 import { useRouter } from "next/navigation"
 import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
@@ -19,19 +22,27 @@ import { ContractFormBasicInfo } from "@/components/contracts/contract-form"
 import { ContractTermsEntry } from "@/components/contracts/contract-terms-entry"
 import {
   CapitalLineItemsEditor,
+  capitalDraftsScheduleProblem,
+  capitalScheduleSaveBlockedMessage,
   customScheduleRowsToSave,
   type CapitalLineItemDraft,
 } from "@/components/contracts/capital-line-items-editor"
 import {
   getCapitalLineItems,
   getCustomCapitalSchedule,
-  createCapitalLineItem,
-  updateCapitalLineItem,
-  deleteCapitalLineItem,
-  saveCustomCapitalSchedule,
+  saveContractCapitalItems,
 } from "@/lib/actions/contracts/capital-line-items"
 import { shouldDeriveTotalsOnEdit } from "@/lib/contracts/edit-auto-fill"
+import {
+  CAPITAL_ITEMS_LOAD_FAILED_MESSAGE,
+  capitalLoadSaveBlock,
+  type CapitalItemsLoadState,
+} from "@/lib/contracts/capital-items-load"
 import { missingCategoryScopeTerms } from "@/lib/contracts/term-scope-check"
+import {
+  termsOutsideContractWindow,
+  termsOutsideContractWindowWarning,
+} from "@/lib/contracts/terms-page-save"
 import { normalizeCadence } from "@/lib/contracts/capital-line-items"
 import { selectScopeableCategories } from "@/lib/contracts/scopeable-categories"
 import { linkedCategoryOption } from "@/lib/categories/linked-category-option"
@@ -54,6 +65,16 @@ interface EditContractClientProps {
 }
 
 const TERM_WRITE_DEFERRED = { skipRecompute: true } as const
+
+class CapitalSaveError extends Error {}
+
+
+function editSaveFailureMessage(err: unknown): string {
+  if (err instanceof CapitalSaveError) {
+    return `The contract details were saved, but the capital items were not: ${clientErrorMessage(err, "Failed to save capital items")}`
+  }
+  return `Save failed: ${clientErrorMessage(err, "Failed to save contract changes")}`
+}
 
 type LoadedContract = NonNullable<ReturnType<typeof useContract>["data"]>
 
@@ -96,6 +117,7 @@ function contractToFormValues(
         : null,
     isGrouped: undefined,
     additionalFacilityIds: undefined,
+    tieInCapitalContractId: contract.tieInCapitalContractId ?? null,
   }
 }
 
@@ -217,7 +239,8 @@ function EditContractForm({
   })
 
   const [capitalItems, setCapitalItems] = useState<CapitalLineItemDraft[]>([])
-  const initialCapitalItemsRef = useRef<CapitalLineItemDraft[]>([])
+  const [capitalLoad, setCapitalLoad] = useState<CapitalItemsLoadState>("loading")
+  const [capitalSaveBlocked, setCapitalSaveBlocked] = useState(false)
   const hadCustomScheduleRef = useRef(false)
 
   useEffect(() => {
@@ -250,7 +273,11 @@ function EditContractForm({
       }))
       hadCustomScheduleRef.current = stored.shape === "custom"
       setCapitalItems(drafts)
-      initialCapitalItemsRef.current = drafts
+      setCapitalLoad("loaded")
+    }).catch((err: unknown) => {
+      if (cancelled) return
+      console.error("[edit-contract] capital items load failed", err, { contractId: contractKey })
+      setCapitalLoad("failed")
     })
     return () => {
       cancelled = true
@@ -290,7 +317,7 @@ function EditContractForm({
         effectiveDate: watchedEffective || null,
         expirationDate: watchedExpiration || null,
       })
-      return { totalValue: r.totalValue, annualValue: r.annualValue }
+      return { totalValue: r.totalValue }
     },
     [watchedVendorId, watchedEffective, watchedExpiration],
     true,
@@ -300,7 +327,7 @@ function EditContractForm({
     try {
       await recomputeAccrualForContract(contractId)
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
+      const message = clientErrorMessage(err, String(err))
       toast.error(`Saved, but the rebate recompute failed: ${message}`)
     }
     await invalidateContractLedgerQueries(queryClient, contractId)
@@ -318,12 +345,25 @@ function EditContractForm({
     }
 
     const t = form.getValues("contractType")
+    const capitalBlock = capitalLoadSaveBlock(t, capitalLoad)
+    if (capitalBlock) {
+      toast.error(capitalBlock)
+      return
+    }
     if ((t === "tie_in" || t === "capital") && capitalItems.length === 0) {
       toast.error(
         "Add at least one Capital / Leased Item before saving a tie-in or capital contract.",
       )
       return
     }
+
+    const isCapitalType = t === "tie_in" || t === "capital"
+    const capitalProblem = isCapitalType ? capitalDraftsScheduleProblem(capitalItems) : null
+    if (capitalProblem) {
+      setCapitalSaveBlocked(true)
+      return
+    }
+    setCapitalSaveBlocked(false)
 
     const contractStart = contract
       ? new Date(contract.effectiveDate).toISOString().split("T")[0]
@@ -358,6 +398,13 @@ function EditContractForm({
     }
 
     const values = contractUpdatePayload(form.getValues())
+    const outsideWarning = termsOutsideContractWindowWarning(
+      termsOutsideContractWindow(seededTerms, {
+        effectiveDate: values.effectiveDate,
+        expirationDate: values.expirationDate,
+      }),
+    )
+    if (outsideWarning) toast.warning(outsideWarning)
 
     let headerSaved = false
     try {
@@ -417,60 +464,56 @@ function EditContractForm({
         }
       }
 
-      const initialItems = initialCapitalItemsRef.current
-      const currentIds = new Set(
-        capitalItems.filter((i) => i.id).map((i) => i.id as string),
-      )
-      for (const old of initialItems) {
-        if (old.id && !currentIds.has(old.id)) {
-          await deleteCapitalLineItem(old.id)
-        }
-      }
-      for (const it of capitalItems) {
-        const payload = {
-          description: it.description,
-          itemNumber: it.itemNumber || null,
-          serialNumber: it.serialNumber || null,
-          contractTotal: it.contractTotal,
-          initialSales: it.initialSales,
-          interestRate: Math.min(
-            1,
-            Math.max(0, it.interestRatePercent / 100),
-          ),
-          termMonths: it.termMonths,
-          paymentType: it.paymentType,
-          paymentCadence: it.paymentCadence,
-        }
-        if (it.id) {
-          await updateCapitalLineItem(it.id, payload)
-        } else {
-          await createCapitalLineItem(contractId, payload)
-        }
-      }
-
-      const isCapitalType = t === "tie_in" || t === "capital"
       const customSchedule = customScheduleRowsToSave(isCapitalType ? capitalItems : [])
-      if (customSchedule.unsupported) {
+      if (isCapitalType && customSchedule.unsupported) {
         toast.warning(
           "Per-period capital amounts are saved only when the contract has one capital item. The stored schedule was left as it was.",
         )
-      } else if (customSchedule.rows.length > 0 || hadCustomScheduleRef.current) {
-        await saveCustomCapitalSchedule(
-          contractId,
-          { rows: customSchedule.rows },
-          TERM_WRITE_DEFERRED,
-        )
+      }
+      const capitalResult = !isCapitalType
+        ? null
+        : await saveContractCapitalItems(
+        contractId,
+        {
+          items: capitalItems.map((it) => ({
+            ...(it.id ? { id: it.id } : {}),
+            description: it.description,
+            itemNumber: it.itemNumber || null,
+            serialNumber: it.serialNumber || null,
+            contractTotal: it.contractTotal,
+            initialSales: it.initialSales,
+            interestRate: Math.min(1, Math.max(0, it.interestRatePercent / 100)),
+            termMonths: it.termMonths,
+            paymentType: it.paymentType,
+            paymentCadence: it.paymentCadence,
+          })),
+          schedule:
+            !customSchedule.unsupported &&
+            (customSchedule.rows.length > 0 || hadCustomScheduleRef.current)
+              ? { rows: customSchedule.rows }
+              : null,
+        },
+        TERM_WRITE_DEFERRED,
+      )
+      if (capitalResult && !capitalResult.ok) {
+        throw new CapitalSaveError(capitalResult.error)
       }
 
       await refreshAccrualsAfterSave()
+      toast.success("Contract updated successfully")
       router.push(`/dashboard/contracts/${contractId}`)
     } catch (err) {
-      if (headerSaved) await refreshAccrualsAfterSave()
-      const message =
-        err instanceof Error ? err.message : "Failed to save contract changes"
-      toast.error(`Save failed: ${message}`)
+      if (!headerSaved) return
+      await refreshAccrualsAfterSave()
+      toast.error(editSaveFailureMessage(err))
     }
   }
+
+  const capitalSaveProblem =
+    capitalSaveBlocked &&
+    (watchedContractType === "tie_in" || watchedContractType === "capital")
+      ? capitalDraftsScheduleProblem(capitalItems)
+      : null
 
   return (
     <div className="flex flex-col gap-6">
@@ -501,6 +544,14 @@ function EditContractForm({
           </Button>
         </div>
       </div>
+      {capitalSaveProblem && (
+        <p
+          role="alert"
+          className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
+        >
+          {capitalScheduleSaveBlockedMessage(capitalSaveProblem)}
+        </p>
+      )}
 
       <Tabs defaultValue="basic">
         <TabsList>
@@ -537,15 +588,23 @@ function EditContractForm({
         <TabsContent value="terms" className="mt-6 space-y-6">
           {(watchedContractType === "tie_in" ||
             watchedContractType === "capital") && (
-            <CapitalLineItemsEditor
-              items={capitalItems}
-              onChange={setCapitalItems}
-            />
+            capitalLoad === "loaded" ? (
+              <CapitalLineItemsEditor
+                items={capitalItems}
+                onChange={setCapitalItems}
+                effectiveDate={watchedEffective}
+              />
+            ) : (
+              <p className="rounded-md border p-4 text-sm text-muted-foreground">
+                {capitalLoad === "failed" ? CAPITAL_ITEMS_LOAD_FAILED_MESSAGE : "Loading capital items…"}
+              </p>
+            )
           )}
           <ContractTermsEntry
             terms={terms}
             onChange={setTerms}
             contractType={watchedContractType}
+            contractDates={{ effectiveDate: watchedEffective, expirationDate: watchedExpiration }}
             availableItems={availableItems}
             availableCategories={selectScopeableCategories(
               (liveCategories ?? categories) ?? [],

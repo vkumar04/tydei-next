@@ -294,7 +294,7 @@ export function ProposalCards({
                         Opportunity Engine
                       </Button>
                     )}
-                    {canMutate && (
+                    {canMutate && !p.sharedReadOnly && (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0">

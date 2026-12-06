@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: rendered only on the vendor settings page, which redirects without settings.view (super tier)
+
 import { placeholderKeys } from "@/lib/utils/keyed-list"
 import { useCallback, useRef } from "react"
 import {
@@ -23,6 +25,7 @@ import {
 } from "@/components/ui/table"
 import { Boxes, Loader2, Lock, RefreshCw, Upload } from "lucide-react"
 import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
+import { VendorCogMatchBadge } from "./vendor-cog-match-badge"
 import {
   useImportVendorCog,
   useRecomputeVendorCog,
@@ -373,11 +376,7 @@ export function CogsTab({ vendorId, isOneWay, activeDivisionId }: CogsTabProps) 
                           {formatCalendarDate(row.transactionDate)}
                         </TableCell>
                         <TableCell>
-                          {row.isOnContract ? (
-                            <Badge>On contract</Badge>
-                          ) : (
-                            <Badge variant="secondary">Off contract</Badge>
-                          )}
+                          <VendorCogMatchBadge row={row} />
                         </TableCell>
                       </TableRow>
                     ))}

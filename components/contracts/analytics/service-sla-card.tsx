@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { useMutation } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -34,7 +35,7 @@ export function ServiceSlaCard({ contractId }: { contractId: string }) {
   const mutation = useMutation({
     mutationFn: () => evaluateServiceSla({ contractId, ...form }),
     onError: (err) =>
-      toast.error(err instanceof Error ? err.message : "Evaluation failed"),
+      toast.error(clientErrorMessage(err, "Evaluation failed")),
   })
 
   const result = mutation.data as SlaResult | undefined

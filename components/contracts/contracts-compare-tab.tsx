@@ -5,6 +5,7 @@ import { useMemo } from "react"
 import { ArrowLeftRight, Check } from "lucide-react"
 import type { useContracts } from "@/hooks/use-contracts"
 import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
+import { contractTypeLabel, humanizeEnum } from "@/lib/reports/labels"
 import {
   COMPARE_DAYS_RED_BELOW,
   effectiveContractStatus,
@@ -108,8 +109,8 @@ export function CompareTab({
                       </div>
                       <div>
                         <p className="text-muted-foreground">Type</p>
-                        <p className="font-medium capitalize">
-                          {contract.contractType.replace("_", " ")}
+                        <p className="font-medium">
+                          {contractTypeLabel(contract.contractType)}
                         </p>
                       </div>
                     </div>
@@ -292,9 +293,7 @@ function CompareOverviewCard({ contracts }: { contracts: ContractRow[] }) {
         style={style}
         contracts={contracts}
         cell={(c) => (
-          <span className="capitalize">
-            {c.contractType.replace("_", " ")}
-          </span>
+          <span>{contractTypeLabel(c.contractType)}</span>
         )}
       />
       <CompareRow
@@ -378,14 +377,14 @@ function CompareRebateTermsCard({ contracts }: { contracts: ContractRow[] }) {
             <div className="space-y-1 text-sm text-muted-foreground">
               <div className="flex items-center justify-between">
                 <span>Performance</span>
-                <span className="capitalize text-foreground">
-                  {c.performancePeriod ?? "monthly"}
+                <span className="text-foreground">
+                  {humanizeEnum(c.performancePeriod)}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span>Rebate Pay</span>
-                <span className="capitalize text-foreground">
-                  {c.rebatePayPeriod ?? "quarterly"}
+                <span className="text-foreground">
+                  {humanizeEnum(c.rebatePayPeriod)}
                 </span>
               </div>
               <div className="flex items-center justify-between">

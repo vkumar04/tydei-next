@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: opened only from the case costing Manual Entry button, which sits inside ReadOnlyGuard
+
 import { useState } from "react"
 import { Plus, Trash2, Loader2 } from "lucide-react"
 import {

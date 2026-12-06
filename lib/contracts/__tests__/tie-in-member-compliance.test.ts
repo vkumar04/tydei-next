@@ -4,6 +4,9 @@ import {
   prorateAnnualMinimum,
   tieInMemberCompliance,
 } from "@/lib/contracts/tie-in-member-compliance"
+import { bundleMinimumMetPctLabel } from "@/lib/contracts/bundle-labels"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 
 describe("tie-in member compliance against a prorated annual minimum", () => {
   it("counts the open period's days inclusively", () => {
@@ -46,5 +49,49 @@ describe("tie-in member compliance against a prorated annual minimum", () => {
       compliant: false,
       overallCompliance: 0,
     })
+  })
+
+  it("does not count a member at 99.76% of its minimum as met, and labels it 99.7%", () => {
+    const r = tieInMemberCompliance([
+      { name: "Short", minimumSpend: 100_000, open: null },
+    ])
+    expect(r.members[0].met).toBe(false)
+    const short = tieInMemberCompliance([
+      {
+        name: "Almost",
+        minimumSpend: 365_000,
+        open: { periodStart: "2025-01-01", periodEnd: "2026-12-31", qualifyingSpend: 364_124 },
+      },
+    ])
+    const m = short.members[0]
+    expect(m.met).toBe(false)
+    expect(short.membersMet).toBe(0)
+    expect(short.compliant).toBe(false)
+    expect(bundleMinimumMetPctLabel(m.metPct, m.met)).toBe("99.7%")
+  })
+
+  it("counts a member within half a cent of its minimum as met", () => {
+    const r = tieInMemberCompliance([
+      {
+        name: "Penny",
+        minimumSpend: 365_000,
+        open: { periodStart: "2025-01-01", periodEnd: "2026-12-31", qualifyingSpend: 364_999.996 },
+      },
+    ])
+    expect(r.members[0].met).toBe(true)
+    expect(r.compliant).toBe(true)
+    expect(bundleMinimumMetPctLabel(r.members[0].metPct, r.members[0].met)).toBe("100%")
+  })
+
+  it("renders every tie-in member percentage through bundleMinimumMetPctLabel", () => {
+    for (const file of [
+      "components/facility/rebate-optimizer/cross-vendor-tie-ins-card.tsx",
+      "components/contracts/analytics/tie-in-compliance-card.tsx",
+      "components/vendor/performance/vendor-tie-in-memberships-card.tsx",
+    ]) {
+      const src = readFileSync(join(process.cwd(), file), "utf8")
+      expect(src).toContain("bundleMinimumMetPctLabel(")
+      expect(src).not.toMatch(/metPct\.toFixed\(/)
+    }
   })
 })

@@ -17,6 +17,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import { deleteBundle } from "@/lib/actions/bundles"
+import { ReadOnlyGuard } from "@/components/shared/auth/can"
 
 export function BundleDeleteButton({
   bundleId,
@@ -49,12 +50,14 @@ export function BundleDeleteButton({
 
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>
-      <AlertDialogTrigger asChild>
-        <Button variant="outline" size="sm">
-          <Trash2 className="mr-1.5 h-3.5 w-3.5" />
-          Delete bundle
-        </Button>
-      </AlertDialogTrigger>
+      <ReadOnlyGuard title="Read-only access can't delete bundles">
+        <AlertDialogTrigger asChild>
+          <Button variant="outline" size="sm">
+            <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+            Delete bundle
+          </Button>
+        </AlertDialogTrigger>
+      </ReadOnlyGuard>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Delete this bundle?</AlertDialogTitle>

@@ -1,7 +1,10 @@
 import { tool } from "ai"
 import { z } from "zod"
 import { prisma } from "@/lib/db"
-import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
+import {
+  CONTRACT_EXPIRING_WINDOW_DAYS,
+  inForceContractWhere,
+} from "@/lib/contracts/lifecycle-status"
 import {
   contractsOwnedByVendor,
   contractsPrimaryOwnedByVendor,
@@ -14,6 +17,15 @@ import { loadFacilityAiRebateTotals } from "@/lib/ai/facility-rebate-totals"
 import { loadFacilityAiSpendAnalysis } from "@/lib/ai/facility-spend-analysis"
 import { loadVendorAiContractPerformance } from "@/lib/ai/vendor-contract-performance"
 import { loadContractsMatchedSpend } from "@/lib/contracts/contract-matched-spend"
+import {
+  AI_CONTRACT_LIST_LIMIT,
+  AI_CONTRACT_LIST_MAX_WINDOW_DAYS,
+  AI_CONTRACT_LIST_STATUSES,
+  loadFacilityAiContractList,
+  loadVendorAiContractList,
+} from "@/lib/ai/contract-list"
+import { AI_REBATE_TOTALS_WINDOWS } from "@/lib/ai/rebate-totals-core"
+import { loadVendorAiRebateTotals } from "@/lib/ai/vendor-rebate-totals"
 
 export type VendorChatToolContext = {
   vendorId: string
@@ -27,6 +39,31 @@ type ToolLogScope = { facilityId: string } | { vendorId: string }
 export function toolLoadFailure(name: string): { error: string } {
   return { error: `${name} could not load this data. Try again, or open the page in the app.` }
 }
+
+const listContractsInputSchema = z.object({
+  status: z
+    .enum(AI_CONTRACT_LIST_STATUSES)
+    .nullable()
+    .describe(
+      `Lifecycle status to filter on: active (in force, ending more than ${CONTRACT_EXPIRING_WINDOW_DAYS} days out), expiring (in force and ending within ${CONTRACT_EXPIRING_WINDOW_DAYS} days; a contract already marked expiring stays expiring even with more days left), expired, draft or pending; null for every status. For "ending in the next N days" use expiringWithinDays instead`,
+    ),
+  expiringWithinDays: z
+    .number()
+    .int()
+    .min(0)
+    .max(AI_CONTRACT_LIST_MAX_WINDOW_DAYS)
+    .nullable()
+    .describe(
+      "Only in-force contracts whose expiration date is within this many days from today; null for no date filter",
+    ),
+})
+
+const rebateTotalsInputSchema = z.object({
+  window: z
+    .enum(AI_REBATE_TOTALS_WINDOWS)
+    .nullable()
+    .describe("ytd for year to date, lifetime for all time; null for both"),
+})
 
 function guardToolExecute<I, O>(
   name: string,
@@ -168,6 +205,25 @@ export function buildVendorChatTools(ctx: VendorChatToolContext) {
       }),
     }),
 
+    listContracts: tool({
+      description:
+        `List your vendor's contracts (where you are the primary vendor, in the divisions you can see) with facility, lifecycle status, effective and expiration dates and days left, soonest expiration first. Filter by lifecycle status and/or by expiration within a number of days. Returns at most ${AI_CONTRACT_LIST_LIMIT} contracts plus totalMatching, so use totalMatching for counts. Each row has its contractId for getContractPerformance.`,
+      inputSchema: listContractsInputSchema,
+      execute: guardToolExecute("listContracts", vendorScope, async ({ status, expiringWithinDays }) =>
+        loadVendorAiContractList(ctx.vendorId, ctx.divisionIds, {
+          status: status ?? null,
+          expiringWithinDays: expiringWithinDays ?? null,
+        })),
+    }),
+
+    getPortfolioRebateTotals: tool({
+      description:
+        "Get your vendor's total rebates across all your contracts (where you are the primary vendor, in the divisions you can see), year to date and/or lifetime: earned, collected on those earned rebates, outstanding and cash received, from the rebate ledger. Includes the top contracts and their contract IDs",
+      inputSchema: rebateTotalsInputSchema,
+      execute: guardToolExecute("getPortfolioRebateTotals", vendorScope, async ({ window }) =>
+        loadVendorAiRebateTotals(ctx.vendorId, ctx.divisionIds, new Date(), window ?? null)),
+    }),
+
     getAlertsSummary: tool({
       description:
         "Get a summary of active alerts for your vendor's contracts",
@@ -242,9 +298,21 @@ export function buildFacilityChatTools(ctx: FacilityChatToolContext) {
 
     getRebateTotals: tool({
       description:
-        "Get your facility's total rebates across all contracts, year to date and lifetime: earned, collected on those earned rebates, outstanding and cash received, from the rebate ledger (the dashboard's figures). Counts only rebates recorded for your facility, so a shared contract's figures here can be lower than getContractPerformance, which covers the whole contract. Includes the top contracts and their contract IDs",
-      inputSchema: z.object({}),
-      execute: guardToolExecute("getRebateTotals", facilityScope, async () => loadFacilityAiRebateTotals(ctx.facilityId)),
+        "Get your facility's total rebates across all contracts, year to date and/or lifetime: earned, collected on those earned rebates, outstanding and cash received, from the rebate ledger (the dashboard's figures). Counts only rebates recorded for your facility, so a shared contract's figures here can be lower than getContractPerformance, which covers the whole contract. Includes the top contracts and their contract IDs",
+      inputSchema: rebateTotalsInputSchema,
+      execute: guardToolExecute("getRebateTotals", facilityScope, async ({ window }) =>
+        loadFacilityAiRebateTotals(ctx.facilityId, new Date(), window ?? null)),
+    }),
+
+    listContracts: tool({
+      description:
+        `List the contracts your facility owns or participates in, with vendor, lifecycle status, effective and expiration dates and days left, soonest expiration first. Filter by lifecycle status and/or by expiration within a number of days. Returns at most ${AI_CONTRACT_LIST_LIMIT} contracts plus totalMatching, so use totalMatching for counts. Each row has its contractId for getContractPerformance.`,
+      inputSchema: listContractsInputSchema,
+      execute: guardToolExecute("listContracts", facilityScope, async ({ status, expiringWithinDays }) =>
+        loadFacilityAiContractList(ctx.facilityId, {
+          status: status ?? null,
+          expiringWithinDays: expiringWithinDays ?? null,
+        })),
     }),
 
     getRebateProjection: tool({

@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import {
@@ -164,7 +165,7 @@ export function UserTable({
   })
 
   const onMutationError = (verb: string) => (err: unknown) =>
-    toast.error(err instanceof Error && err.message ? err.message : `Failed to ${verb} user`)
+    toast.error(clientErrorMessage(err, `Failed to ${verb} user`))
 
   const invalidate = () => qc.invalidateQueries({ queryKey: queryKeys.admin.usersBase })
 
@@ -379,7 +380,7 @@ export function UserTable({
         </div>
       )}
       {listError && (
-        <p className="text-sm text-destructive">{listError.message}</p>
+        <p className="text-sm text-destructive">{clientErrorMessage(listError, "Could not load users")}</p>
       )}
 
       <Tabs

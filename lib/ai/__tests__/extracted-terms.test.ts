@@ -419,13 +419,15 @@ describe("equipment contribution schedules", () => {
 
 describe("never silently zeroing a rebate value", () => {
   it("reports the value it could not store as a percentage", () => {
-    expect(normalizeAIRebateValueChecked("percent_of_spend", 3)).toEqual({ value: 0.03, rejected: null })
-    expect(normalizeAIRebateValueChecked("percent_of_spend", 0.05)).toEqual({ value: 0.05, rejected: null })
+    expect(normalizeAIRebateValueChecked("percent_of_spend", 3)).toEqual({ value: 0.03, rejected: null, subOnePercent: null })
+    expect(normalizeAIRebateValueChecked("percent_of_spend", 1)).toEqual({ value: 0.01, rejected: null, subOnePercent: null })
+    expect(normalizeAIRebateValueChecked("percent_of_spend", 0.05)).toEqual({ value: 0.0005, rejected: null, subOnePercent: 0.05 })
     expect(normalizeAIRebateValueChecked("percent_of_spend", 164366.05)).toEqual({
       value: 0,
       rejected: 164366.05,
+      subOnePercent: null,
     })
-    expect(normalizeAIRebateValueChecked("fixed_rebate", 30000)).toEqual({ value: 30000, rejected: null })
+    expect(normalizeAIRebateValueChecked("fixed_rebate", 30000)).toEqual({ value: 30000, rejected: null, subOnePercent: null })
   })
 })
 
@@ -440,6 +442,43 @@ function extraction(terms: unknown[], extra: Partial<ExtractedContractData> = {}
     ...extra,
   } as ExtractedContractData
 }
+
+describe("sub-1% rebate review warning", () => {
+  it("flags a 0.5 percent tier even when the AI names the type loosely", () => {
+    const data = extraction([
+      {
+        termName: "Annual Spend Rebate",
+        termType: "spend_rebate",
+        appliesTo: "all_products",
+        tiers: [
+          { tierNumber: 1, spendMin: 0, rebateType: "percentage", rebateValue: 0.5 },
+          { tierNumber: 2, spendMin: 250000, rebateType: "percent_of_spend", rebateValue: 1 },
+        ],
+      },
+    ])
+    const lines = findContractWarnings(data).filter((w) => w.message.includes("under 1%"))
+    expect(lines).toHaveLength(1)
+    expect(lines[0]!.message).toContain('"Annual Spend Rebate" tier 1 rate read as 0.5%')
+  })
+
+  it("does not flag a fixed-dollar tier or a flat-period term's tier", () => {
+    const data = extraction([
+      {
+        termName: "Spend Bonus",
+        termType: "spend_rebate",
+        appliesTo: "all_products",
+        tiers: [{ tierNumber: 1, spendMin: 0, rebateType: "fixed_rebate", rebateValue: 0.5 }],
+      },
+      {
+        termName: "Share Bonus",
+        termType: "market_share",
+        appliesTo: "all_products",
+        tiers: [{ tierNumber: 1, spendMin: 60, rebateType: "percent_of_spend", rebateValue: 0.5 }],
+      },
+    ])
+    expect(findContractWarnings(data).filter((w) => w.message.includes("under 1%"))).toEqual([])
+  })
+})
 
 describe("review warnings", () => {
   const arthrex = extraction(

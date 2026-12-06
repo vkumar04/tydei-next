@@ -1,7 +1,6 @@
 import { Suspense } from "react"
 import { headers } from "next/headers"
 import Link from "next/link"
-import { redirect } from "next/navigation"
 
 import { AuthCard } from "@/components/auth/auth-card"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -12,6 +11,7 @@ import { getActiveSession } from "@/lib/auth/active-session"
 import { findOpenInvitationRecipient } from "@/lib/auth/invitation-lookup"
 import { invitationLifetimeLabel, maskEmail } from "@/lib/auth/invitation-expiry"
 import { SignOutButton } from "@/components/auth/sign-out-button"
+import { acceptInvitationPath, signUpPathForInvitation } from "@/lib/auth/sign-up-invitation"
 
 function InvitationUnavailable() {
   return (
@@ -55,8 +55,22 @@ async function AcceptInvitationContent({
   const session = await getActiveSession(requestHeaders)
 
   if (!session) {
-    redirect(
-      `/login?callbackUrl=${encodeURIComponent(`/accept-invitation?id=${id}`)}`,
+    return (
+      <AuthCard
+        title="Accept invitation"
+        description="Sign in, or create your account with the address this invitation was sent to."
+      >
+        <div className="space-y-2">
+          <Button asChild className="w-full">
+            <Link href={`/login?callbackUrl=${encodeURIComponent(acceptInvitationPath(id))}`}>
+              Sign in
+            </Link>
+          </Button>
+          <Button asChild variant="outline" className="w-full">
+            <Link href={signUpPathForInvitation(id)}>Create your account</Link>
+          </Button>
+        </div>
+      </AuthCard>
     )
   }
 

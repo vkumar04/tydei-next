@@ -236,6 +236,10 @@ test.describe("not-found handling", () => {
   const NOT_FOUND_ROUTES = [
     { path: "/dashboard/does-not-exist", wireStatus: 404 },
     { path: "/dashboard/contracts/not-a-real-contract-id", wireStatus: 200 },
+    { path: "/dashboard/contracts/not-a-real-contract-id/edit", wireStatus: 200 },
+    { path: "/dashboard/contracts/not-a-real-contract-id/terms", wireStatus: 200 },
+    { path: "/dashboard/purchase-orders/not-a-real-po-id", wireStatus: 200 },
+    { path: "/dashboard/alerts/not-a-real-alert-id", wireStatus: 200 },
   ]
 
   for (const { path, wireStatus } of NOT_FOUND_ROUTES) {

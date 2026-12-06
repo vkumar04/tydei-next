@@ -1,5 +1,8 @@
 "use client"
 
+// read-only-guard-skip: rendered only by the pending submission edit page, which redirects read-only users (redirectUnlessCanMutate)
+
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "next/navigation"
@@ -26,6 +29,7 @@ import {
   getVendorPendingContract,
   updatePendingContract,
   resubmitPendingContract,
+  submitPendingContractDraft,
 } from "@/lib/actions/pending-contracts"
 import { PageHeader } from "@/components/shared/page-header"
 import { Field } from "@/components/shared/forms/field"
@@ -43,7 +47,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
-import { ArrowLeft, Save, AlertCircle } from "lucide-react"
+import { ArrowLeft, Save, Send, AlertCircle } from "lucide-react"
 import { toast } from "sonner"
 import Link from "next/link"
 import type { UpdatePendingContractInput } from "@/lib/validators/pending-contracts"
@@ -284,7 +288,9 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
     contract?.status === "rejected" ||
     contract?.status === "revision_requested"
 
-  const handleSave = async () => {
+  const isDraft = contract?.status === "draft"
+
+  const handleSave = async (submitDraft = false) => {
     const capitalType = contractType === "capital" || contractType === "tie_in"
     let editedCapitalItems: UpdatePendingContractInput["capitalLineItems"]
     if (capitalType && hasCapitalItems && contract) {
@@ -378,19 +384,36 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
       if (needsResubmit) {
         await resubmitPendingContract(pendingContractId)
       }
+      const submitted = submitDraft ? await submitPendingContractDraft(pendingContractId) : null
       await Promise.all(
         [queryKeys.pendingContracts.all, ...VENDOR_SUBMISSION_TOTALS_KEYS].map((queryKey) =>
           queryClient.invalidateQueries({ queryKey }),
         ),
       )
+      if (submitted && !submitted.ok) {
+        toast.error(`Draft saved, but not submitted. ${submitted.error}`, { duration: 12_000 })
+        return
+      }
+      if (submitted?.ok && "refreshIncomplete" in submitted.data && submitted.data.refreshIncomplete) {
+        toast.warning(
+          "The contract was activated, but the facility's rebate figures could not be refreshed. The facility can recompute them.",
+          { duration: 12_000 },
+        )
+      }
       toast.success(
-        needsResubmit
-          ? "Updated and resubmitted for facility review"
-          : "Pending contract updated successfully",
+        submitted?.ok
+          ? submitted.data.status === "approved"
+            ? "Contract created and activated"
+            : "Draft submitted for facility review"
+          : needsResubmit
+            ? "Updated and resubmitted for facility review"
+            : isDraft
+              ? "Draft saved"
+              : "Pending contract updated successfully",
       )
-      router.push("/vendor/contracts")
+      router.push(isDraft && !submitted ? "/vendor/contracts/pending" : "/vendor/contracts")
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to update pending contract")
+      toast.error(clientErrorMessage(error, "Failed to update pending contract"))
     } finally {
       setSaving(false)
     }
@@ -421,11 +444,17 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
   return (
     <div className="space-y-6">
       <PageHeader
-        title={`Edit Pending Contract: ${contract.contractName}`}
+        title={
+          isDraft
+            ? `Draft: ${contract.contractName}`
+            : `Edit Pending Contract: ${contract.contractName}`
+        }
         description={
-          isEditable
-            ? "Edit and resubmit this contract for review"
-            : "This contract cannot be edited in its current status"
+          isDraft
+            ? `Only your team can see this draft${contract.facility?.name || contract.facilityName ? `. It will go to ${contract.facility?.name ?? contract.facilityName} when you submit it` : ""}.`
+            : isEditable
+              ? "Edit and resubmit this contract for review"
+              : "This contract cannot be edited in its current status"
         }
         action={
           <div className="flex items-center gap-2">
@@ -806,6 +835,7 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
         <ContractTermsCard
           contractTerms={contractTerms}
           onContractTermsChange={setContractTerms}
+          contractDates={{ effectiveDate, expirationDate }}
         />
       ) : (
         <div className="pointer-events-none opacity-60">
@@ -817,15 +847,26 @@ export function PendingContractEditClient({ pendingContractId }: PendingContract
       )}
 
       {isEditable && (
-        <div className="flex justify-end pt-2">
-          <Button onClick={handleSave} disabled={saving || !contractName}>
+        <div className="flex justify-end gap-2 pt-2">
+          <Button
+            variant={isDraft ? "outline" : "default"}
+            onClick={() => handleSave()}
+            disabled={saving || !contractName}
+          >
             <Save className="size-4" />{" "}
             {saving
               ? "Saving..."
               : needsResubmit
                 ? "Save & Resubmit"
-                : "Save Changes"}
+                : isDraft
+                  ? "Save draft"
+                  : "Save Changes"}
           </Button>
+          {isDraft && (
+            <Button onClick={() => handleSave(true)} disabled={saving || !contractName}>
+              <Send className="size-4" /> Submit for review
+            </Button>
+          )}
         </div>
       )}
     </div>

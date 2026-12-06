@@ -37,14 +37,20 @@ export const vendorReportsQueries = {
       queryKey: queryKeys.vendorReports.contracts(vendorId),
       queryFn: () => getVendorReportContracts(),
     }),
-  overview: (vendorId: string, facilityId: string, dateRange: ReportsDateRange) =>
+  overview: (
+    vendorId: string,
+    facilityId: string,
+    dateRange: ReportsDateRange,
+    contractId: string = "all",
+  ) =>
     queryOptions({
-      queryKey: queryKeys.vendorReports.overview(vendorId, facilityId, dateRange),
+      queryKey: queryKeys.vendorReports.overview(vendorId, facilityId, dateRange, contractId),
       queryFn: () =>
         getVendorReportsOverview({
           dateFrom: new Date(dateRange.from),
           dateTo: new Date(dateRange.to),
           facilityId: facilityId === "all" ? undefined : facilityId,
+          contractId: contractId === "all" ? undefined : contractId,
         }),
     }),
   purchaseLeakage: (vendorId: string, range: { from: string; to: string }) =>

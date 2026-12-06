@@ -1,9 +1,10 @@
 "use client"
 
+import Link from "next/link"
 import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
-import { formatCurrency, formatDate, formatPercent } from "@/lib/formatting"
+import { formatCalendarDate, formatCurrency, formatPercent } from "@/lib/formatting"
 import type { ReimbursementBasis } from "@/lib/case-costing/reimbursement-basis"
 import { ReimbursementBasisBadge } from "./reimbursement-basis"
 import { complianceBadgeVariant } from "@/lib/case-costing/compliance"
@@ -32,14 +33,19 @@ export const caseListColumns: ColumnDef<CaseListRow>[] = [
     header: "Case #",
     meta: { filterVariant: "text", filterLabel: "Case #" },
     cell: ({ row }) => (
-      <span className="font-medium">{row.original.caseNumber}</span>
+      <Link
+        href={`/dashboard/case-costing/cases/${row.original.id}`}
+        className="font-medium text-primary underline-offset-4 hover:underline"
+      >
+        {row.original.caseNumber}
+      </Link>
     ),
   },
   {
     accessorKey: "date",
     header: "Date",
     meta: { filterVariant: "none" },
-    cell: ({ row }) => formatDate(row.original.date),
+    cell: ({ row }) => formatCalendarDate(row.original.date),
   },
   {
     accessorKey: "surgeon",

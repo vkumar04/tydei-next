@@ -1,5 +1,6 @@
 "use client"
 
+import { useCanMutate } from "@/components/shared/auth/access-context"
 import { useState, useMemo } from "react"
 import { useRouter } from "next/navigation"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -49,6 +50,7 @@ export function VendorContractList({ vendorId }: VendorContractListProps) {
     name: string
   } | null>(null)
   const deleteMutation = useDeletePendingContract()
+  const canMutate = useCanMutate()
 
   const { data: pendingData, isLoading: pendingLoading } =
     useVendorPendingContracts(vendorId)
@@ -66,8 +68,8 @@ export function VendorContractList({ vendorId }: VendorContractListProps) {
           facilityId: pc.facilityId ?? null,
           contractType: pc.contractType,
           status: pc.status as unknown as ContractStatus,
-          effectiveDate: pc.effectiveDate ? new Date(pc.effectiveDate) : new Date(),
-          expirationDate: pc.expirationDate ? new Date(pc.expirationDate) : new Date(),
+          effectiveDate: pc.effectiveDate ? new Date(pc.effectiveDate) : null,
+          expirationDate: pc.expirationDate ? new Date(pc.expirationDate) : null,
           totalValue: pc.totalValue ?? 0,
           annualValue: null,
           description: null,
@@ -160,8 +162,9 @@ export function VendorContractList({ vendorId }: VendorContractListProps) {
     if (href) router.push(href)
   }
 
-  const columns = getVendorContractColumns(handleView, (row) =>
-    setDeleteTarget(row),
+  const columns = getVendorContractColumns(
+    handleView,
+    canMutate ? (row) => setDeleteTarget(row) : undefined,
   )
 
   const { totalContracts, totalValue, facilitiesServed, pendingReview } =

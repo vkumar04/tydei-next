@@ -5,13 +5,11 @@ import { requireFacility } from "@/lib/actions/auth"
 import { serialize } from "@/lib/serialize"
 import { resolveCaseReimbursement } from "@/lib/case-costing/cpt-rate-map"
 import { casesCompatibleWithPayorContract } from "@/lib/case-costing/payor-compatibility"
-import {
-  loadPayorContractRateSchedule,
-  payorRateEligibleWhere,
-} from "@/lib/case-costing/payor-rate-schedule"
+import { loadPayorContractRateSchedule } from "@/lib/case-costing/payor-rate-schedule"
 import {
   effectivePayorContractStatus,
   isPayorContractInForce,
+  isPayorRateEligibleStatus,
   payorContractTermContains,
 } from "@/lib/case-costing/payor-contract-term"
 import {
@@ -33,6 +31,8 @@ export interface FacilityPayorContract {
   effectiveDate: string
   expirationDate: string
   status: string
+  storedStatus: string
+  pricesCases: boolean
   inTermToday: boolean
   cptRates: { cptCode: string; description?: string; rate: number }[]
   multiProcedureRule: MultiProcedureRule | null
@@ -44,7 +44,7 @@ export async function getFacilityPayorContracts(): Promise<FacilityPayorContract
   const { facility } = await requireFacility()
 
   const contracts = await prisma.payorContract.findMany({
-    where: payorRateEligibleWhere(facility.id),
+    where: { facilityId: facility.id },
     select: {
       id: true,
       payorName: true,
@@ -71,6 +71,8 @@ export async function getFacilityPayorContracts(): Promise<FacilityPayorContract
       effectiveDate: c.effectiveDate.toISOString(),
       expirationDate: c.expirationDate.toISOString(),
       status: effectivePayorContractStatus(c, today),
+      storedStatus: c.status,
+      pricesCases: isPayorRateEligibleStatus(c.status),
       inTermToday: isPayorContractInForce(c, today),
       cptRates: (c.cptRates as { cptCode: string; description?: string; rate: number }[]) ?? [],
       multiProcedureRule: parseMultiProcedureRule(c.multiProcedureRule),

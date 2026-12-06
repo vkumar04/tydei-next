@@ -1,5 +1,7 @@
 "use client"
 
+// read-only-guard-skip: Resolve, Dismiss and bulk actions render only when useCanMutate() is true, inside AlertsInbox and AlertsRow
+
 import { useMemo, useState } from "react"
 import { AlertTriangle, Bell, Check, CheckCircle2 } from "lucide-react"
 
@@ -12,12 +14,14 @@ import {
 } from "@/components/shared/alerts/alerts-toolbar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { markAllReadTitle } from "@/lib/alerts/mark-all-read-title"
 import {
   useBulkDismissVendorAlerts,
   useBulkMarkVendorAlertsRead,
   useBulkResolveVendorAlerts,
   useDismissVendorAlert,
   useMarkAllVendorAlertsRead,
+  useMarkVendorAlertsUnread,
   useResolveVendorAlert,
   useVendorAlerts,
 } from "@/hooks/use-vendor-alerts"
@@ -38,6 +42,7 @@ export function VendorAlertsClient() {
   const bulkDismiss = useBulkDismissVendorAlerts()
   const bulkMarkRead = useBulkMarkVendorAlertsRead()
   const markAllRead = useMarkAllVendorAlertsRead()
+  const markUnread = useMarkVendorAlertsUnread()
 
   const alerts = useMemo(
     () => (data?.alerts ?? []) as AlertRowItem[],
@@ -74,16 +79,18 @@ export function VendorAlertsClient() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1.5"
-              disabled={unreadCount === 0 || markAllRead.isPending}
-              onClick={() => markAllRead.mutate()}
-            >
-              <Check className="h-3.5 w-3.5" />
-              Mark all read
-            </Button>
+            <span title={markAllReadTitle(unreadCount)}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                disabled={unreadCount === 0 || markAllRead.isPending}
+                onClick={() => markAllRead.mutate()}
+              >
+                <Check className="h-3.5 w-3.5" />
+                Mark all read
+              </Button>
+            </span>
             {hasAny ? (
               <Badge
                 variant="secondary"
@@ -149,8 +156,12 @@ export function VendorAlertsClient() {
         onBulkResolve={(ids) => bulkResolve.mutate(ids)}
         onBulkDismiss={(ids) => bulkDismiss.mutate(ids)}
         onBulkMarkRead={(ids) => bulkMarkRead.mutate(ids)}
+        onBulkMarkUnread={(ids) => markUnread.mutate(ids)}
         isBulkPending={
-          bulkResolve.isPending || bulkDismiss.isPending || bulkMarkRead.isPending
+          bulkResolve.isPending ||
+          bulkDismiss.isPending ||
+          bulkMarkRead.isPending ||
+          markUnread.isPending
         }
         detailHrefFor={(a) => a.actionLink ?? undefined}
       />

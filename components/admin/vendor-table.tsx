@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import {
@@ -14,6 +15,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { DataTable } from "@/components/shared/tables/data-table"
 import { TenantDeleteDialog } from "./tenant-delete-dialog"
+import { VendorDivisionsDialog } from "./vendor-divisions-dialog"
 import { AICreditTierDialog } from "./ai-credit-tier-dialog"
 import { FormDialog } from "@/components/shared/forms/form-dialog"
 import { Field } from "@/components/shared/forms/field"
@@ -89,6 +91,7 @@ export function VendorTable({ initialCreateOpen = false }: VendorTableProps = {}
   const [editing, setEditing] = useState<{ row: AdminVendorRow; initial: VendorForm } | null>(null)
   const [deleting, setDeleting] = useState<AdminVendorRow | null>(null)
   const [creditTarget, setCreditTarget] = useState<AdminVendorRow | null>(null)
+  const [divisionsTarget, setDivisionsTarget] = useState<AdminVendorRow | null>(null)
   const [formData, setFormData] = useState<VendorForm>(EMPTY_VENDOR_FORM)
 
   const [page, setPage] = useState(1)
@@ -119,7 +122,7 @@ export function VendorTable({ initialCreateOpen = false }: VendorTableProps = {}
   })
 
   const onMutationError = (verb: string) => (err: unknown) =>
-    toast.error(err instanceof Error ? err.message : `Failed to ${verb} vendor`, {
+    toast.error(clientErrorMessage(err, `Failed to ${verb} vendor`), {
       duration: verb === "delete" ? 12_000 : undefined,
     })
 
@@ -169,6 +172,7 @@ export function VendorTable({ initialCreateOpen = false }: VendorTableProps = {}
       rematchMut.mutate(v)
     },
     (v) => setCreditTarget(v),
+    (v) => setDivisionsTarget(v),
   )
 
   const handleSubmit = async () => {
@@ -377,6 +381,10 @@ export function VendorTable({ initialCreateOpen = false }: VendorTableProps = {}
         entityType="vendor"
         target={creditTarget}
         onOpenChange={(open) => { if (!open) setCreditTarget(null) }}
+      />
+      <VendorDivisionsDialog
+        vendor={divisionsTarget}
+        onOpenChange={(open) => { if (!open) setDivisionsTarget(null) }}
       />
       <TenantDeleteDialog
         noun="vendor"

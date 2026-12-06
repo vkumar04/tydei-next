@@ -1,5 +1,8 @@
 "use client"
 
+// read-only-guard-skip: rendered only by the new contract page, which redirects read-only users (redirectUnlessCanMutate)
+
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState, useCallback, useMemo, useRef } from "react"
 import { useWatch } from "react-hook-form"
 import { useRouter } from "next/navigation"
@@ -34,6 +37,8 @@ import type {
 } from "@/lib/validators/contract-terms"
 import {
   normalizeAIRebateValueChecked,
+  aiTierRebateTypeForTerm,
+  subOnePercentRebateMessage,
   rejectedRebateValueMessage,
   toDisplayRebateValue,
 } from "@/lib/contracts/rebate-value-normalize"
@@ -47,6 +52,10 @@ import {
 } from "@/lib/ai/extracted-terms"
 import { findTermScopeWarnings } from "@/lib/ai/cross-field-warnings"
 import { missingCategoryScopeTerms } from "@/lib/contracts/term-scope-check"
+import {
+  termsOutsideContractWindow,
+  termsOutsideContractWindowWarning,
+} from "@/lib/contracts/terms-page-save"
 import { computeContractYears } from "@/lib/contracts/term-years"
 import { selectScopeableCategories } from "@/lib/contracts/scopeable-categories"
 import { applyCategoryRemap } from "@/lib/categories/apply-category-remap"
@@ -62,6 +71,7 @@ import {
   buildSeededCapitalLineItem,
   capitalDraftsScheduleProblem,
   customScheduleRowsToSave,
+  reseedUntouchedCapitalItem,
   resolveSeededFinancedTotal,
   type CapitalLineItemDraft,
 } from "@/components/contracts/capital-line-items-editor"
@@ -85,6 +95,8 @@ interface NewContractClientProps {
   categories: CategoryOption[]
   mappedCategories?: string[]
 }
+
+const AI_FILLED = { shouldDirty: true } as const
 
 export function NewContractClient({
   vendors,
@@ -165,23 +177,34 @@ export function NewContractClient({
     control: form.control,
     name: "categoryIds",
   })
+  const watchedTotalValue = useWatch({ control: form.control, name: "totalValue" })
+  const [seededCapitalItem, setSeededCapitalItem] = useState<CapitalLineItemDraft | null>(null)
   const [prevContractType, setPrevContractType] = useState(watchedContractType)
+  const [prevTotalValue, setPrevTotalValue] = useState(watchedTotalValue)
   if (prevContractType !== watchedContractType) {
     setPrevContractType(watchedContractType)
     if (
       (watchedContractType === "tie_in" || watchedContractType === "capital") &&
       capitalItems.length === 0
     ) {
-      setCapitalItems([
-        buildSeededCapitalLineItem({
-          financedTotal: resolveSeededFinancedTotal({
-            totalValue: form.getValues("totalValue"),
-            fallback: form.getValues("annualValue"),
-          }),
-          contractName: form.getValues("name"),
-          description: form.getValues("description"),
+      const seeded = buildSeededCapitalLineItem({
+        financedTotal: resolveSeededFinancedTotal({
+          totalValue: form.getValues("totalValue"),
+          fallback: form.getValues("annualValue"),
         }),
-      ])
+        contractName: form.getValues("name"),
+        description: form.getValues("description"),
+      })
+      setCapitalItems([seeded])
+      setSeededCapitalItem(seeded)
+    }
+  }
+  if (prevTotalValue !== watchedTotalValue) {
+    setPrevTotalValue(watchedTotalValue)
+    const reseeded = reseedUntouchedCapitalItem(capitalItems, seededCapitalItem, watchedTotalValue)
+    if (reseeded) {
+      setCapitalItems([reseeded])
+      setSeededCapitalItem(reseeded)
     }
   }
 
@@ -208,7 +231,7 @@ export function NewContractClient({
         effectiveDate: watchedEffective || null,
         expirationDate: watchedExpiration || null,
       })
-      return { totalValue: r.totalValue, annualValue: r.annualValue }
+      return { totalValue: r.totalValue }
     },
     [watchedVendorId, watchedEffective, watchedExpiration],
   )
@@ -219,7 +242,7 @@ export function NewContractClient({
       parsed = await parsePricingFile(file)
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to read the pricing file. Please check the format.",
+        clientErrorMessage(err, "Failed to read the pricing file. Please check the format."),
       )
       return
     }
@@ -343,22 +366,22 @@ export function NewContractClient({
     if (fileName) setContractFileName(fileName)
     setExtractionComplete(true)
 
-    form.setValue("name", data.contractName)
-    if (data.contractNumber) form.setValue("contractNumber", data.contractNumber)
-    form.setValue("contractType", data.contractType)
-    form.setValue("effectiveDate", data.effectiveDate ?? "")
-    form.setValue("expirationDate", data.expirationDate ?? "")
+    form.setValue("name", data.contractName, AI_FILLED)
+    if (data.contractNumber) form.setValue("contractNumber", data.contractNumber, AI_FILLED)
+    form.setValue("contractType", data.contractType, AI_FILLED)
+    form.setValue("effectiveDate", data.effectiveDate ?? "", AI_FILLED)
+    form.setValue("expirationDate", data.expirationDate ?? "", AI_FILLED)
     const payPeriod = deriveRebatePayPeriod(data.rebatePayPeriod, data.terms)
     if (payPeriod) {
       form.setValue("performancePeriod", payPeriod)
       form.setValue("rebatePayPeriod", payPeriod)
     }
     if (data.totalValue) {
-      form.setValue("totalValue", data.totalValue)
+      form.setValue("totalValue", data.totalValue, AI_FILLED)
       const years = computeContractYears(data.effectiveDate, data.expirationDate)
-      form.setValue("annualValue", roundToCents(data.totalValue / years))
+      form.setValue("annualValue", roundToCents(data.totalValue / years), AI_FILLED)
     }
-    if (data.description) form.setValue("description", data.description)
+    if (data.description) form.setValue("description", data.description, AI_FILLED)
 
     const prepared = prepareExtractedTerms(data.terms)
     const notes: string[] = [
@@ -502,31 +525,20 @@ export function NewContractClient({
           const sortedTiers = [...(t.tiers ?? [])].sort(
             (a, b) => (a.tierNumber ?? 0) - (b.tierNumber ?? 0),
           )
-          const PER_OCCURRENCE_TYPES = new Set([
-            "volume_rebate",
-            "rebate_per_use",
-            "capitated_pricing_rebate",
-          ])
-          const FLAT_PERIOD_TYPES = new Set([
-            "market_share",
-            "compliance_rebate",
-            "fixed_fee",
-            "payment_rebate",
-            "po_rebate",
-          ])
-          const tierRebateType: TierInput["rebateType"] =
-            PER_OCCURRENCE_TYPES.has(termType)
-              ? "per_procedure_rebate"
-              : FLAT_PERIOD_TYPES.has(termType)
-                ? "fixed_rebate"
-                : "percent_of_spend"
           const normalizedTiers = sortedTiers.map((tier, idx) => {
             const next = sortedTiers[idx + 1]
             const derivedSpendMax =
               next?.spendMin != null ? next.spendMin - 1 : undefined
+            const tierRebateType: TierInput["rebateType"] = aiTierRebateTypeForTerm(
+              termType,
+              tier.rebateType,
+            )
             const checked = normalizeAIRebateValueChecked(tierRebateType, tier.rebateValue)
             if (checked.rejected !== null) {
               notes.push(rejectedRebateValueMessage(t.termName, tier.tierNumber, checked.rejected))
+            }
+            if (checked.subOnePercent !== null) {
+              notes.push(subOnePercentRebateMessage(t.termName, tier.tierNumber, checked.subOnePercent))
             }
             return {
               tierNumber: tier.tierNumber,
@@ -536,15 +548,18 @@ export function NewContractClient({
               rebateValue: checked.value,
             }
           })
-          const displayRebates = normalizedTiers.map((tr) =>
-            toDisplayRebateValue(tr.rebateType, tr.rebateValue),
-          )
+          const displayRebates = normalizedTiers
+            .filter((tr) => tr.rebateType === "percent_of_spend")
+            .map((tr) => toDisplayRebateValue(tr.rebateType, tr.rebateValue))
           const minRebate = displayRebates.length > 0 ? Math.min(...displayRebates) : 0
           const maxRebate = displayRebates.length > 0 ? Math.max(...displayRebates) : 0
+          const termLabel = termType.replace(/_/g, " ")
           const smartName = t.termName || (
-            minRebate !== maxRebate
-              ? `${termType.replace(/_/g, " ")} (${minRebate}%-${maxRebate}%)`
-              : `${termType.replace(/_/g, " ")} (${maxRebate}%)`
+            displayRebates.length === 0
+              ? termLabel
+              : minRebate !== maxRebate
+                ? `${termLabel} (${minRebate}%-${maxRebate}%)`
+                : `${termLabel} (${maxRebate}%)`
           )
           return {
             termName: smartName,
@@ -583,7 +598,16 @@ export function NewContractClient({
 
   function termScopesAreChosen(): boolean {
     const missing = missingCategoryScopeTerms(terms)
-    if (missing.length === 0) return true
+    if (missing.length === 0) {
+      const outsideWarning = termsOutsideContractWindowWarning(
+        termsOutsideContractWindow(terms, {
+          effectiveDate: form.getValues("effectiveDate"),
+          expirationDate: form.getValues("expirationDate"),
+        }),
+      )
+      if (outsideWarning) toast.warning(outsideWarning)
+      return true
+    }
     toast.error(
       `Choose a category for ${missing.map((n) => `"${n}"`).join(", ")}, or set the Product Scope to All Products, before saving.`,
     )
@@ -931,6 +955,7 @@ export function NewContractClient({
           <CapitalLineItemsEditor
             items={capitalItems}
             onChange={setCapitalItems}
+            effectiveDate={watchedEffective}
           />
         )}
 
@@ -948,6 +973,7 @@ export function NewContractClient({
                 terms={terms}
                 onChange={setTerms}
                 contractType={watchedContractType}
+                contractDates={{ effectiveDate: watchedEffective, expirationDate: watchedExpiration }}
                 availableItems={pricingItems.map((p) => ({
                   vendorItemNo: p.vendorItemNo,
                   description: p.description ?? null,

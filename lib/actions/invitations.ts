@@ -96,7 +96,12 @@ export async function acceptOrganizationInvitation(
   }
 
   try {
-    await finalizeAcceptedMembership({ userId, organizationId, resetAccessTier: true })
+    await finalizeAcceptedMembership({
+      userId,
+      organizationId,
+      resetAccessTier: true,
+      invitationId: id,
+    })
     return { ok: true, data: null }
   } catch (err) {
     console.error("[acceptOrganizationInvitation] finalizing the membership failed", err, ctx)

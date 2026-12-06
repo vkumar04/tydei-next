@@ -21,11 +21,11 @@ import {
 } from "@/lib/reports/export-formatters"
 import { INVOICE_FLAG_LABEL, type InvoiceFlag } from "@/lib/invoices/validation"
 import {
+  allInvoicesTabLabel,
   invoiceStatusLabel,
-  isApprovedStatus,
-  isAwaitingReview,
+  invoiceTabBuckets,
   isDisputeOpen,
-  isPaidStatus,
+  isVoidStatus,
 } from "@/lib/invoices/status"
 import {
   InvoiceValidationHero,
@@ -114,14 +114,8 @@ export function InvoiceValidationClient({
     })
   }, [invoices, searchQuery, disputeFilter])
 
-  const awaitingInvoices = searchFiltered.filter((i) => isAwaitingReview(i.status))
-  const flaggedInvoices = searchFiltered.filter((i) => i.hasFindings)
-  const approvedInvoices = searchFiltered.filter(
-    (i) => isApprovedStatus(i.status) || isPaidStatus(i.status),
-  )
-  const disputedInvoices = searchFiltered.filter(
-    (i) => isDisputeOpen(i.disputeStatus) || i.status === "disputed",
-  )
+  const { awaitingInvoices, flaggedInvoices, approvedInvoices, disputedInvoices } =
+    invoiceTabBuckets(searchFiltered)
 
   const heroStats: InvoiceValidationHeroStats = summary ?? EMPTY_STATS
   const notValidated = summary?.notValidated ?? 0
@@ -325,7 +319,12 @@ export function InvoiceValidationClient({
           <TabsTrigger value="disputed">
             Disputed ({disputedInvoices.length})
           </TabsTrigger>
-          <TabsTrigger value="all">All ({searchFiltered.length})</TabsTrigger>
+          <TabsTrigger value="all">
+            {allInvoicesTabLabel(
+              searchFiltered.length,
+              searchFiltered.filter((inv) => isVoidStatus(inv.status)).length,
+            )}
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="awaiting" className="mt-4">
           {renderTable(awaitingInvoices, "No invoices awaiting review.")}

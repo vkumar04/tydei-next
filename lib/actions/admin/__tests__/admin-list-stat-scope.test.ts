@@ -381,7 +381,7 @@ describe.each([
       ["Total Facilities", "catalogTotal"],
       ["Active", "activeTotal"],
       ["Total Users", "userTotal"],
-      ["Contracts (all statuses)", "contractTotal"],
+      ["Contracts owned by a facility (all statuses)", "contractTotal"],
     ],
   ],
 ] as const)("%s stat row", (file, rows, cardSpec) => {

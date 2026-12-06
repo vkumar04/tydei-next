@@ -18,6 +18,7 @@ import {
   useFlagInvoiceAsDisputed,
   useResolveInvoiceDispute,
 } from "@/hooks/use-invoices"
+import { ReadOnlyGuard } from "@/components/shared/auth/can"
 
 type DisputeStatus = "none" | "disputed" | "resolved" | "rejected"
 
@@ -149,31 +150,33 @@ export function InvoiceDisputeDialog({
           >
             Cancel
           </Button>
-          {isDisputed ? (
-            <>
+          <ReadOnlyGuard title="Read-only access can't change disputes">
+            {isDisputed ? (
+              <>
+                <Button
+                  variant="outline"
+                  onClick={() => handleResolve("rejected")}
+                  disabled={resolve.isPending}
+                >
+                  Reject
+                </Button>
+                <Button
+                  onClick={() => handleResolve("resolved")}
+                  disabled={resolve.isPending}
+                >
+                  Mark Resolved
+                </Button>
+              </>
+            ) : (
               <Button
-                variant="outline"
-                onClick={() => handleResolve("rejected")}
-                disabled={resolve.isPending}
+                variant="destructive"
+                onClick={handleFlag}
+                disabled={!note.trim() || flag.isPending}
               >
-                Reject
+                Flag as Disputed
               </Button>
-              <Button
-                onClick={() => handleResolve("resolved")}
-                disabled={resolve.isPending}
-              >
-                Mark Resolved
-              </Button>
-            </>
-          ) : (
-            <Button
-              variant="destructive"
-              onClick={handleFlag}
-              disabled={!note.trim() || flag.isPending}
-            >
-              Flag as Disputed
-            </Button>
-          )}
+            )}
+          </ReadOnlyGuard>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -37,6 +37,13 @@ export interface CrossVendorTieInRow {
   }>
 }
 
+export async function countActiveCrossVendorTieIns(): Promise<number> {
+  const { facility } = await requireFacility()
+  return prisma.crossVendorTieIn.count({
+    where: { facilityId: facility.id, status: "active" },
+  })
+}
+
 export async function getCrossVendorTieIns(): Promise<CrossVendorTieInRow[]> {
   return withTelemetry("getCrossVendorTieIns", {}, () =>
     _getCrossVendorTieInsImpl(),

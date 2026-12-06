@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -150,8 +151,7 @@ export function PayorContractEditDialog({
         <DialogHeader>
           <DialogTitle>Edit Payor Contract</DialogTitle>
           <DialogDescription>
-            {contract.payorName} at {contract.facilityName}. CPT rates are
-            changed through a rate import.
+            {`${contract.payorName} at ${contract.facilityName}. To add or replace CPT rates, close this dialog and use Import rates on the contract's row.`}
           </DialogDescription>
         </DialogHeader>
         {detail && isFetchedAfterMount ? (
@@ -209,7 +209,7 @@ function PayorContractEditFormBody({
       onClose()
     },
     onError: (err: Error) => {
-      toast.error(`Could not update payor contract: ${err.message}`)
+      toast.error(`Could not update payor contract: ${clientErrorMessage(err, "unexpected error")}`)
     },
   })
 

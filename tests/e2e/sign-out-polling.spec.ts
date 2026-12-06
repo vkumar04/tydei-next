@@ -34,4 +34,21 @@ test.describe("sign-out stops the header polls", () => {
 
     expect(unauthorized).toEqual([])
   })
+
+  test("Back after sign-out does not show the signed-out user's pages", async ({ page }) => {
+    test.setTimeout(120_000)
+    await browserSignIn(page, "demo-facility@tydei.com", "demo-facility-2024", /\/dashboard/)
+    await page.goto("/dashboard/contracts")
+    await expect(page.getByRole("heading", { name: /contracts/i }).first()).toBeVisible({ timeout: 30_000 })
+
+    const signOut = page.waitForResponse((res) => new URL(res.url()).pathname === "/api/auth/sign-out")
+    await page.getByRole("button", { name: /demo-facility@tydei\.com/ }).click()
+    await page.getByRole("menuitem", { name: "Sign out" }).click()
+    const res = await signOut
+    expect((await res.allHeaders())["clear-site-data"]).toBe('"cache"')
+    await page.waitForURL(/\/login/, { timeout: 30_000 })
+
+    await page.goBack()
+    await expect(page).toHaveURL(/\/login/, { timeout: 30_000 })
+  })
 })

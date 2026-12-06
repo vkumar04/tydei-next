@@ -2,6 +2,8 @@
 
 import { revalidatePath } from "next/cache"
 import { prisma } from "@/lib/db"
+import { unstable_rethrow } from "next/navigation"
+import { failAction, UserFacingError } from "@/lib/action-result"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { serialize } from "@/lib/serialize"
@@ -22,8 +24,8 @@ import {
 import type { POStatus, Prisma } from "@/lib/generated/prisma/client"
 import {
   contractsOwnedByVendor,
-  contractOwnershipWhereVendor,
   contractsPrimaryOwnedByVendor,
+  primaryContractOwnershipWhereVendor,
   optionalContractVisibleWhere,
   purchaseOrderLinesVisibleWhere,
   purchaseOrderPrimaryVisibleWhere,
@@ -340,7 +342,12 @@ export async function getVendorFacilities(_vendorId?: string): Promise<VendorFac
 
   const seen = new Set<string>()
   const results: VendorFacilityRow[] = []
-  for (const c of contracts) {
+  const primaryFirst = [
+    ...contracts.filter((c) => c.vendorId === vendor.id),
+    ...contracts.filter((c) => c.vendorId !== vendor.id),
+  ]
+  for (const c of primaryFirst) {
+    const isPrimary = c.vendorId === vendor.id
     const members: { id: string; name: string }[] = []
     if (c.facilityId && c.facility) {
       members.push({ id: c.facilityId, name: c.facility.name })
@@ -354,8 +361,8 @@ export async function getVendorFacilities(_vendorId?: string): Promise<VendorFac
       results.push({
         id: m.id,
         name: m.name,
-        contractId: c.id,
-        contractName: c.name,
+        contractId: isPrimary ? c.id : null,
+        contractName: isPrimary ? c.name : null,
       })
     }
   }
@@ -446,9 +453,22 @@ export async function getVendorFacilityProducts(input: {
 }
 
 export async function createVendorPurchaseOrder(rawInput: CreateVendorPOInput) {
-  const { vendor, divisionIds, user } = await requireVendorDivisionScope()
-  await requireCanMutate()
+  const scope = await requireVendorDivisionScope()
+  try {
+    await requireCanMutate()
+    return await createVendorPurchaseOrderForScope(scope, rawInput)
+  } catch (err) {
+    unstable_rethrow(err)
+    return failAction("[createVendorPurchaseOrder]", err, "Failed to create the purchase order", {
+      vendorId: scope.vendor.id,
+    })
+  }
+}
 
+async function createVendorPurchaseOrderForScope(
+  { vendor, divisionIds, user }: Awaited<ReturnType<typeof requireVendorDivisionScope>>,
+  rawInput: CreateVendorPOInput,
+) {
   const input = createVendorPOSchema.parse(rawInput)
 
   const hasRelationship =
@@ -464,21 +484,21 @@ export async function createVendorPurchaseOrder(rawInput: CreateVendorPOInput) {
       where: { vendorId: vendor.id, facilityId: input.facilityId },
     })) > 0
   if (!hasRelationship) {
-    throw new Error(
+    throw new UserFacingError(
       "No relationship with this facility — purchase orders are only allowed at facilities you already serve.",
     )
   }
 
   if (input.contractId) {
     const contract = await prisma.contract.findFirst({
-      where: contractOwnershipWhereVendor(input.contractId, vendor.id, divisionIds),
+      where: primaryContractOwnershipWhereVendor(input.contractId, vendor.id, divisionIds),
       select: {
         facilityId: true,
         contractFacilities: { select: { facilityId: true } },
       },
     })
     if (!contract) {
-      throw new Error("Contract not found or not owned by this vendor.")
+      throw new UserFacingError("Contract not found or not owned by this vendor.")
     }
     const facilityOnContract =
       contract.facilityId === input.facilityId ||
@@ -486,7 +506,7 @@ export async function createVendorPurchaseOrder(rawInput: CreateVendorPOInput) {
         (cf) => cf.facilityId === input.facilityId,
       )
     if (!facilityOnContract) {
-      throw new Error("Contract belongs to a different facility.")
+      throw new UserFacingError("Contract belongs to a different facility.")
     }
   }
 

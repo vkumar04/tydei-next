@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import {
   keepPreviousData,
   useMutation,
@@ -19,6 +20,7 @@ import {
   bulkDismissAlerts,
   bulkUpdateAlerts,
   markAllAlertsRead,
+  markAlertsUnread,
 } from "@/lib/actions/alerts"
 import type { AlertFilters } from "@/lib/validators/alerts"
 import type { BulkAlertAction } from "@/lib/alerts/bulk-actions"
@@ -39,6 +41,7 @@ export function useAlert(id: string) {
     queryKey: queryKeys.alerts.detail(id),
     queryFn: () => getAlert(id),
     enabled: !!id,
+    retry: false,
   })
 }
 
@@ -102,7 +105,7 @@ export function useBulkUpdateAlerts() {
       const skippedNote = data.skipped > 0 ? ` (${data.skipped} skipped)` : ""
       toast.success(`${data.updated} alert(s) ${verb}${skippedNote}`)
     },
-    onError: (e) => toast.error(e.message || "Failed to update alerts"),
+    onError: (e) => toast.error(clientErrorMessage(e, "Failed to update alerts")),
   })
 }
 
@@ -112,5 +115,14 @@ export function useMarkAllAlertsRead() {
     success: (d) =>
       d.updated > 0 ? `${d.updated} alert(s) marked read` : "No unread alerts",
     error: "Failed to mark all read",
+  })
+}
+
+export function useMarkAlertsUnread() {
+  return useAlertMutation(markAlertsUnread, {
+    invalidate: INVALIDATE,
+    success: (d) =>
+      d.updated > 0 ? `${d.updated} alert(s) marked unread` : "No read alerts selected",
+    error: "Failed to mark unread",
   })
 }

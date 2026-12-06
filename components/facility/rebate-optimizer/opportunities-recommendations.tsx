@@ -5,6 +5,10 @@ import { ArrowRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { formatCurrency } from "@/lib/formatting"
 import type { RebateOpportunity } from "@/lib/actions/rebate-optimizer"
+import {
+  formatThresholdGap,
+  thresholdNoteSentence,
+} from "@/lib/contracts/threshold-metric-display"
 
 export interface OpportunitiesRecommendationsProps {
   opportunities: RebateOpportunity[]
@@ -41,23 +45,37 @@ export function OpportunitiesRecommendations({
             <h4 className="font-medium truncate">
               {opp.vendorName} — {opp.contractName}
             </h4>
-            <p className="text-sm text-muted-foreground mt-1">
-              Increase spend by{" "}
-              <span className="font-medium text-foreground tabular-nums">
-                {formatCurrency(opp.spendGap)}
-              </span>{" "}
-              to reach Tier {opp.nextTier} and earn an additional{" "}
-              <span className="font-medium text-foreground tabular-nums">
-                {formatCurrency(opp.projectedAdditionalRebate)}
-              </span>{" "}
-              in rebates.
-            </p>
-            <p className="text-xs text-muted-foreground mt-2">
-              Progress:{" "}
-              <span className="font-medium text-foreground tabular-nums">
-                {opp.percentToNextTier.toFixed(0)}%
-              </span>
-            </p>
+            {opp.thresholdNote ? (
+              <p className="text-sm text-muted-foreground mt-1">
+                Tier {opp.nextTier} adds{" "}
+                <span className="font-medium text-foreground tabular-nums">
+                  {formatCurrency(opp.projectedAdditionalRebate)}
+                </span>{" "}
+                in rebates. {thresholdNoteSentence(opp.thresholdNote)}
+              </p>
+            ) : (
+              <p className="text-sm text-muted-foreground mt-1">
+                {opp.thresholdUnit === "dollars"
+                  ? "Increase spend by"
+                  : `Raise ${opp.thresholdMetricName} by`}{" "}
+                <span className="font-medium text-foreground tabular-nums">
+                  {formatThresholdGap(opp.thresholdUnit, opp.spendGap)}
+                </span>{" "}
+                to reach Tier {opp.nextTier} and earn an additional{" "}
+                <span className="font-medium text-foreground tabular-nums">
+                  {formatCurrency(opp.projectedAdditionalRebate)}
+                </span>{" "}
+                in rebates.
+              </p>
+            )}
+            {!opp.thresholdNote && (
+              <p className="text-xs text-muted-foreground mt-2">
+                Progress:{" "}
+                <span className="font-medium text-foreground tabular-nums">
+                  {opp.percentToNextTier.toFixed(0)}%
+                </span>
+              </p>
+            )}
           </div>
           <Button
             variant="outline"

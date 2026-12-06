@@ -32,6 +32,16 @@ describe("renewals empty state (s1-renewals-list)", () => {
     ).toBe("The next contract to expire is Arthrex Sports Medicine (Arthrex) on Dec 31, 2027.")
   })
 
+  it("shows a UTC-midnight expiration on its own calendar day", () => {
+    expect(
+      renewalsEmptyDescription({
+        name: "Stryker Joint Replacement",
+        vendorName: "Stryker",
+        expirationDate: "2026-10-01T00:00:00.000Z",
+      }),
+    ).toBe("The next contract to expire is Stryker Joint Replacement (Stryker) on Oct 1, 2026.")
+  })
+
   it("says so when no contract in force has an end date", () => {
     expect(renewalsEmptyDescription(null)).toBe("No contract in force has an expiration date.")
   })

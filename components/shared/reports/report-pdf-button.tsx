@@ -1,11 +1,18 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { Download, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 
-export type ReportPdfType = "usage" | "service" | "capital" | "tie_in" | "grouped"
+export type ReportPdfType =
+  | "usage"
+  | "service"
+  | "capital"
+  | "tie_in"
+  | "grouped"
+  | "pricing_only"
 
 interface ReportPdfButtonProps {
   scope: "facility" | "vendor"
@@ -64,7 +71,7 @@ export function ReportPdfButton({
       URL.revokeObjectURL(url)
       toast.success("PDF downloaded")
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to export PDF")
+      toast.error(clientErrorMessage(err, "Failed to export PDF"))
     } finally {
       setLoading(false)
     }
@@ -96,8 +103,9 @@ export function ReportPdfButton({
 export function tabToPdfReportType(tab: string): ReportPdfType | null {
   switch (tab) {
     case "usage":
-    case "pricing":
       return "usage"
+    case "pricing":
+      return "pricing_only"
     case "service":
       return "service"
     case "capital":

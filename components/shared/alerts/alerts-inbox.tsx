@@ -38,6 +38,7 @@ export interface AlertsInboxProps {
   onBulkResolve: (ids: string[]) => void
   onBulkDismiss: (ids: string[]) => void
   onBulkMarkRead?: (ids: string[]) => void
+  onBulkMarkUnread?: (ids: string[]) => void
   isBulkPending?: boolean
   onNavigate?: (id: string) => void
   detailHrefFor?: (alert: AlertRowItem) => string | undefined
@@ -68,6 +69,7 @@ export function AlertsInbox({
   onBulkResolve,
   onBulkDismiss,
   onBulkMarkRead,
+  onBulkMarkUnread,
   isBulkPending,
   onNavigate,
   detailHrefFor,
@@ -231,7 +233,7 @@ export function AlertsInbox({
                   </Button>
                 </>
               ) : null}
-              {onBulkMarkRead ? (
+              {canMutate && onBulkMarkRead ? (
                 <Button
                   size="sm"
                   variant="outline"
@@ -239,6 +241,16 @@ export function AlertsInbox({
                   onClick={() => runBulk(onBulkMarkRead)}
                 >
                   Mark read
+                </Button>
+              ) : null}
+              {canMutate && onBulkMarkUnread ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={isBulkPending}
+                  onClick={() => runBulk(onBulkMarkUnread)}
+                >
+                  Mark unread
                 </Button>
               ) : null}
               <Button size="sm" variant="ghost" onClick={clearSelection}>

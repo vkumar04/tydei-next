@@ -1,12 +1,16 @@
 "use server"
 
+import { unstable_rethrow } from "next/navigation"
+import { z } from "zod"
 import { prisma } from "@/lib/db"
+import { failAction, type ActionFailure } from "@/lib/action-result"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { optionalPrimaryContractVisibleWhere } from "@/lib/actions/contracts-vendor-auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import type { AlertFilters } from "@/lib/validators/alerts"
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { serialize } from "@/lib/serialize"
+import { logAudit } from "@/lib/audit"
 import { vendorAlertDivisionWhere, vendorAlertScope } from "@/lib/alerts/vendor-alert-scope"
 import { aggregateAlertCounts } from "@/lib/alerts/alert-counts"
 
@@ -113,4 +117,37 @@ export async function markAllVendorAlertsRead(): Promise<{ updated: number }> {
     data: { status: "read", readAt: new Date() },
   })
   return { updated: result.count }
+}
+
+const vendorAlertIdsSchema = z.array(z.string().min(1).max(64)).max(500)
+
+export async function markVendorAlertsUnread(
+  ids: string[],
+): Promise<{ updated: number } | ActionFailure> {
+  try {
+    const { vendor, user, divisionIds } = await requireVendorDivisionScope()
+    await requireCanMutate()
+    const alertIds = vendorAlertIdsSchema.parse(ids)
+    if (alertIds.length === 0) return { updated: 0 }
+    const result = await prisma.alert.updateMany({
+      where: {
+        id: { in: alertIds },
+        vendorId: vendor.id,
+        AND: [...vendorAlertScope(vendor.id, divisionIds), { status: "read" }],
+      },
+      data: { status: "new_alert", readAt: null },
+    })
+    await logAudit({
+      userId: user.id,
+      action: "alerts.vendor_mark_unread",
+      entityType: "alert",
+      metadata: { vendorId: vendor.id, requested: alertIds.length, updated: result.count },
+    })
+    return { updated: result.count }
+  } catch (err) {
+    unstable_rethrow(err)
+    return failAction("[markVendorAlertsUnread]", err, "Could not mark the alerts unread.", {
+      count: Array.isArray(ids) ? ids.length : 0,
+    })
+  }
 }

@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { isContractInForce } from "@/lib/contracts/lifecycle-status"
 import { placeholderKeys } from "@/lib/utils/keyed-list"
 import { useMemo, useState } from "react"
@@ -31,7 +32,10 @@ import { useMountTime } from "@/hooks/use-mount-time"
 import type { getContract } from "@/lib/actions/contracts/get-contract"
 import { getContractPeriods } from "@/lib/actions/contract-periods"
 import { formatCurrency, formatCalendarDate } from "@/lib/formatting"
-import { calculateTierProgress } from "@/lib/contracts/tier-progress"
+import {
+  calculateTierProgress,
+  tierProgressEngineTiers,
+} from "@/lib/contracts/tier-progress"
 import { projectedRunRateRebate } from "@/lib/contracts/projected-rebate"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
 import type { TierLike, RebateMethodName } from "@/lib/rebates/calculate"
@@ -181,9 +185,7 @@ export function ContractDetailClient({
       URL.revokeObjectURL(url)
     } catch (err) {
       toast.error(
-        err instanceof Error && err.message
-          ? `Contract export failed: ${err.message}`
-          : "Contract export failed",
+        clientErrorMessage(err, "Contract export failed"),
       )
     } finally {
       setExportingPdf(false)
@@ -212,7 +214,7 @@ export function ContractDetailClient({
       setDocDialogOpen(false)
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to upload document",
+        clientErrorMessage(err, "Failed to upload document"),
       )
     }
   }
@@ -233,13 +235,7 @@ export function ContractDetailClient({
 
     const firstTermWithTiers = contract.terms?.find((t) => t.tiers.length > 0)
     const tiersForEngine: TierLike[] | null = firstTermWithTiers
-      ? firstTermWithTiers.tiers.map((t) => ({
-          tierNumber: t.tierNumber,
-          tierName: t.tierName ?? null,
-          spendMin: Number(t.spendMin),
-          spendMax: t.spendMax != null ? Number(t.spendMax) : null,
-          rebateValue: Number(t.rebateValue),
-        }))
+      ? tierProgressEngineTiers(firstTermWithTiers.tiers)
       : null
     const tierMethod: RebateMethodName =
       (firstTermWithTiers?.rebateMethod as RebateMethodName | undefined) ??
@@ -357,6 +353,7 @@ export function ContractDetailClient({
             variant="ghost"
             size="icon"
             className="mt-0.5"
+            aria-label="Back to contracts"
             onClick={() => router.push("/dashboard/contracts")}
           >
             <ArrowLeft className="size-4" />
@@ -711,6 +708,7 @@ export function ContractDetailClient({
             hasCarveOutTerm={
               contract.terms?.some((t) => t.termType === "carve_out") ?? false
             }
+            hasTiers={contract.terms?.some((t) => t.tiers.length > 0) ?? false}
           />
           {(() => {
             const tierTerm = contract.terms?.find((t) =>

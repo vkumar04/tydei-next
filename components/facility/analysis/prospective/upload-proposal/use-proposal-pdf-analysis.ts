@@ -1,4 +1,9 @@
+import { clientErrorMessage } from "@/lib/action-result"
 import { useCallback, useEffect, useState } from "react"
+import {
+  normalizeAIRebateValueChecked,
+  subOnePercentRebateMessage,
+} from "@/lib/contracts/rebate-value-normalize"
 import { toast } from "sonner"
 import { findPartialExtractionMessage } from "@/lib/ai/partial-extraction-warning"
 import type {
@@ -186,6 +191,19 @@ export function useProposalPdfAnalysis({
               rebateValue: tier.rebateValue ?? 0,
             })),
           )
+        const subOnePercentNotes = (extracted.terms ?? [])
+          .filter((t) => isSpendDollarTerm(t.termType))
+          .flatMap((t) =>
+            (t.tiers ?? []).flatMap((tier) => {
+              const checked = normalizeAIRebateValueChecked("percent_of_spend", tier.rebateValue)
+              return checked.subOnePercent === null
+                ? []
+                : [subOnePercentRebateMessage(t.termName, tier.tierNumber, checked.subOnePercent)]
+            }),
+          )
+        if (subOnePercentNotes.length > 0) {
+          toast.warning(subOnePercentNotes.join(" "), { duration: 20_000 })
+        }
         setDetectedVendorName(extracted.vendorName?.trim() || null)
         setExtractedSpendTiers(extractedTiers)
         const totalTierCount = (extracted.terms ?? []).reduce(
@@ -224,7 +242,7 @@ export function useProposalPdfAnalysis({
         } catch (err) {
           if (resetGenRef.current !== gen) return
           toast.error(
-            err instanceof Error ? err.message : "12-month lookback failed",
+            clientErrorMessage(err, "12-month lookback failed"),
           )
         } finally {
           setLookbackLoading(false)
@@ -300,7 +318,7 @@ export function useProposalPdfAnalysis({
         }
       } catch (err) {
         if (resetGenRef.current !== gen) return
-        const msg = err instanceof Error ? err.message : "Analysis failed"
+        const msg = clientErrorMessage(err, "Analysis failed")
         toast.error(msg)
         onPhaseChange("error")
       }
@@ -361,7 +379,7 @@ export function useProposalPdfAnalysis({
       .catch((err) => {
         if (resetGenRef.current !== gen) return
         toast.error(
-          err instanceof Error ? err.message : "12-month lookback failed",
+          clientErrorMessage(err, "12-month lookback failed"),
         )
       })
       .finally(() => {

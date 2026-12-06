@@ -28,6 +28,8 @@ import {
 } from "@/lib/contracts/min-annual-shortfall"
 import { computeCapitalRetirementNeeded } from "@/lib/contracts/capital-retirement-needed"
 import { queryKeys } from "@/lib/query-keys"
+import Link from "next/link"
+import { amortizationCardFigures } from "@/lib/contracts/capital-schedule-types"
 
 interface ContractAmortizationCardProps {
   contractId: string
@@ -62,12 +64,8 @@ export function ContractAmortizationCard({
 
   if (!data || !data.hasSchedule || data.schedule.length === 0) {
     if (data && data.capitalCost > 0) {
-      const balanceDue = Math.max(
-        data.capitalCost -
-          data.rebateAppliedToCapital -
-          data.paymentsAppliedToCapital,
-        0,
-      )
+      const noScheduleFigures = amortizationCardFigures(data)
+      const balanceDue = noScheduleFigures.balanceDue
       return (
         <Card>
           <CardHeader>
@@ -82,8 +80,12 @@ export function ContractAmortizationCard({
               />
               <SummaryTile
                 label="Paid To Date"
-                tooltip="Logged payments + credits, plus any collected rebate applied to capital."
-                value={formatCurrency(data.paidToDate)}
+                tooltip={
+                  data.linkedCapitalContract
+                    ? "Logged payments + credits. This tie-in's rebates count against the linked capital contract."
+                    : "Logged payments + credits, plus any collected rebate applied to capital."
+                }
+                value={formatCurrency(noScheduleFigures.paidToDate)}
               />
               <SummaryTile
                 label="Balance Due"
@@ -100,6 +102,18 @@ export function ContractAmortizationCard({
               No financing schedule on this contract — add capital line items
               (cost, interest rate, term) to amortize it over time.
             </p>
+            {data.linkedCapitalContract && (
+              <p className="text-xs text-muted-foreground">
+                Rebates apply to{" "}
+                <Link
+                  href={`${scope === "vendor" ? "/vendor" : "/dashboard"}/contracts/${data.linkedCapitalContract.id}`}
+                  className="text-blue-600 hover:underline dark:text-blue-400"
+                >
+                  {data.linkedCapitalContract.name}
+                </Link>
+                .
+              </p>
+            )}
           </CardContent>
         </Card>
       )
@@ -118,6 +132,10 @@ export function ContractAmortizationCard({
       </Card>
     )
   }
+
+  const figures = amortizationCardFigures(data)
+  const linked = data.linkedCapitalContract
+  const showProjection = showEndOfTermProjection && !linked
 
   return (
     <Card>
@@ -217,34 +235,62 @@ export function ContractAmortizationCard({
           )
         })()}
 
-        <div className={`grid gap-4 ${showEndOfTermProjection ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+        <div className={`grid gap-4 ${showProjection ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
           <SummaryTile
             label="Remaining Balance"
-            tooltip="Financed principal minus everything applied to the balance — collected rebate plus logged payments/credits."
-            value={formatCurrency(data.remainingBalance)}
+            tooltip={
+              linked
+                ? "Financed principal minus logged payments/credits. This contract's rebates pay down the linked capital contract, so they are not deducted here."
+                : "Financed principal minus everything applied to the balance — collected rebate plus logged payments/credits."
+            }
+            value={formatCurrency(figures.remainingBalance)}
           />
           <SummaryTile
             label="Paid To Date"
-            tooltip="Total applied to the capital balance: collected rebate applied to capital plus logged payments/credits. On a pure capital contract this is your logged payments."
-            value={formatCurrency(data.paidToDate)}
+            tooltip={
+              linked
+                ? "Logged payments/credits on this contract. Its rebates are applied to the linked capital contract."
+                : "Total applied to the capital balance: collected rebate applied to capital plus logged payments/credits. On a pure capital contract this is your logged payments."
+            }
+            value={formatCurrency(figures.paidToDate)}
           />
-          {showEndOfTermProjection ? (
+          {showProjection ? (
             <SummaryTile
               label="Projected End-of-Term Balance"
               tooltip="Projected capital balance at the contract's scheduled end date given the trailing rebate-paydown velocity. $0 means the paydown is on track to retire the balance before the term ends."
-              value={formatCurrency(data.projectedEndOfTermBalance ?? data.remainingBalance)}
+              value={formatCurrency(figures.projectedEndOfTermBalance ?? figures.remainingBalance)}
             />
           ) : null}
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-md border bg-card p-3">
-            <p className="text-xs text-muted-foreground">
-              Rebates Applied (lifetime)
-            </p>
-            <p className="mt-1 text-xl font-semibold tabular-nums text-blue-600 dark:text-blue-400">
-              {formatCurrency(data.rebateAppliedToCapital)}
-            </p>
+          <div className="rounded-md border bg-card p-3" data-testid="amortization-rebates-applied">
+            {linked ? (
+              <>
+                <p className="text-xs text-muted-foreground">Rebates apply to</p>
+                <p className="mt-1 text-sm font-semibold">
+                  <Link
+                    href={`${scope === "vendor" ? "/vendor" : "/dashboard"}/contracts/${linked.id}`}
+                    className="text-blue-600 hover:underline dark:text-blue-400"
+                  >
+                    {linked.name}
+                  </Link>
+                </p>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  This tie-in is linked to that capital contract, so its
+                  rebates are counted against that contract&apos;s balance.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-xs text-muted-foreground">
+                  Rebates Applied (lifetime)
+                </p>
+                <p className="mt-1 text-xl font-semibold tabular-nums text-blue-600 dark:text-blue-400">
+                  {formatCurrency(figures.rebateAppliedToCapital ?? 0)}
+                </p>
+              </>
+            )}
           </div>
           <div className="rounded-md border bg-card p-3">
             <p className="text-xs text-muted-foreground">
@@ -257,14 +303,7 @@ export function ContractAmortizationCard({
           <div className="rounded-md border bg-card p-3">
             <p className="text-xs text-muted-foreground">Balance Due</p>
             <p className="mt-1 text-xl font-semibold tabular-nums">
-              {formatCurrency(
-                Math.max(
-                  data.capitalCost -
-                    data.rebateAppliedToCapital -
-                    data.paymentsAppliedToCapital,
-                  0,
-                ),
-              )}
+              {formatCurrency(figures.balanceDue)}
             </p>
           </div>
           <div className="rounded-md border bg-card p-3">
@@ -276,7 +315,7 @@ export function ContractAmortizationCard({
         </div>
 
         {data.contractType === "tie_in" || data.contractType === "capital" ? (
-          <TieInMinPurchaseBlock data={data} />
+          <TieInMinPurchaseBlock data={data} rebatesApplied={figures.rebateAppliedToCapital ?? 0} />
         ) : null}
 
         {scope === "facility" && (
@@ -301,7 +340,7 @@ export function ContractAmortizationCard({
                 <th className="py-2 pr-3 text-right font-medium">
                   Amortization Due
                 </th>
-                {data.contractType === "tie_in" && (
+                {data.contractType === "tie_in" && !linked && (
                   <th className="py-2 pr-3 text-right font-medium">
                     Rebate Applied
                   </th>
@@ -338,7 +377,7 @@ export function ContractAmortizationCard({
                     <td className="py-2 pr-3 text-right tabular-nums">
                       {formatCurrency(row.amortizationDue)}
                     </td>
-                    {data.contractType === "tie_in" && (
+                    {data.contractType === "tie_in" && !linked && (
                       <td
                         className={
                           "py-2 pr-3 text-right tabular-nums " +
@@ -368,8 +407,10 @@ export function ContractAmortizationCard({
 
 function TieInMinPurchaseBlock({
   data,
+  rebatesApplied,
 }: {
   data: ContractCapitalScheduleResult
+  rebatesApplied: number
 }) {
   const shortfall = computeMinAnnualShortfall(
     data.rolling12Spend,
@@ -377,7 +418,7 @@ function TieInMinPurchaseBlock({
   )
   const retirement = computeCapitalRetirementNeeded({
     capitalAmount: data.capitalCost,
-    rebatesApplied: data.rebateAppliedToCapital,
+    rebatesApplied,
     monthsRemaining: data.monthsRemaining,
     rebatePercent: data.currentTierPercent,
   })

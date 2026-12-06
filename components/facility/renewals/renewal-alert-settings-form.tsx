@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
@@ -22,6 +23,7 @@ import {
   saveRenewalAlertSettings,
   type RenewalAlertSettings,
 } from "@/lib/actions/renewals/alert-settings"
+import { ReadOnlyGuard } from "@/components/shared/auth/can"
 
 type Channel = "email" | "in_app" | "slack"
 
@@ -73,20 +75,24 @@ export function RenewalAlertSettingsForm() {
   }
 
   const saveMutation = useMutation({
-    mutationFn: (input: {
+    mutationFn: async (input: {
       renewalReminderDaysBefore: number[]
       expirationAlertDays: number
       includeUnderperformingContracts: boolean
       includeOverperformingContracts: boolean
       notifyChannels: Channel[]
-    }) => saveRenewalAlertSettings(input),
+    }) => {
+      const result = await saveRenewalAlertSettings(input)
+      if (!result.ok) throw new Error(result.error)
+      return result.data
+    },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.renewalAlertSettings.base })
       toast.success("Alert settings saved")
     },
     onError: (err: unknown) => {
       const msg =
-        err instanceof Error ? err.message : "Failed to save alert settings"
+        clientErrorMessage(err, "Failed to save alert settings")
       toast.error(msg)
     },
   })
@@ -303,16 +309,18 @@ export function RenewalAlertSettingsForm() {
       </section>
 
       <div className="flex justify-end">
-        <Button type="submit" disabled={!canSubmit}>
-          {saveMutation.isPending ? (
-            <>
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Saving…
-            </>
-          ) : (
-            "Save Settings"
-          )}
-        </Button>
+        <ReadOnlyGuard title="Read-only access can't change alert settings">
+          <Button type="submit" disabled={!canSubmit}>
+            {saveMutation.isPending ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Saving…
+              </>
+            ) : (
+              "Save Settings"
+            )}
+          </Button>
+        </ReadOnlyGuard>
       </div>
     </form>
   )

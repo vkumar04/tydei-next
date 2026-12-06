@@ -22,6 +22,7 @@ import {
 import type { PendingInvitation, TeamMember } from "@/lib/actions/settings"
 import { useCan } from "@/components/shared/auth/access-context"
 import { formatDate } from "@/lib/formatting"
+import { ACCESS_TIER_LABELS } from "@/lib/auth/permissions"
 
 const TEAM_ROLES = [
   { value: "member", label: "Member" },
@@ -43,7 +44,7 @@ export interface MembersTabProps {
   onSetInviteOpen: (open: boolean) => void
   onRemoveMember: (id: string) => void
   onRoleChange: (id: string, role: string) => void
-  onInviteMember: (email: string, role: string) => Promise<boolean>
+  onInviteMember: (email: string, role: string, accessTier?: string) => Promise<boolean>
   onResendInvitation: (id: string) => void
   onCancelInvitation: (id: string) => void
   pendingInvitationId: string | null
@@ -100,6 +101,10 @@ export function MembersTab({
               <User className="h-4 w-4 text-green-500" />
               <span className="text-sm"><strong>Member:</strong> Standard access</span>
             </div>
+            <div className="flex items-center gap-2">
+              <User className="h-4 w-4 text-muted-foreground" />
+              <span className="text-sm"><strong>Access</strong> is separate from role: a User (read-only) can view but not change anything</span>
+            </div>
           </div>
 
           {teamIsLoading ? (
@@ -136,6 +141,7 @@ export function MembersTab({
                   <TableRow>
                     <TableHead>Email</TableHead>
                     <TableHead>Role</TableHead>
+                    <TableHead>Access</TableHead>
                     <TableHead>Sent</TableHead>
                     <TableHead>Expires</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
@@ -146,6 +152,7 @@ export function MembersTab({
                     <TableRow key={inv.id}>
                       <TableCell className="font-medium">{inv.email}</TableCell>
                       <TableCell>{ROLE_LABELS[inv.role] ?? inv.role}</TableCell>
+                      <TableCell>{ACCESS_TIER_LABELS[inv.accessTier]}</TableCell>
                       <TableCell>{formatDate(inv.createdAt)}</TableCell>
                       <TableCell>
                         {inv.expired ? (
@@ -210,6 +217,7 @@ export function MembersTab({
         onInvite={onInviteMember}
         roles={TEAM_ROLES}
         defaultRole="member"
+        accessTierChoice
       />
     </>
   )

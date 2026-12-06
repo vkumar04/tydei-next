@@ -12,6 +12,11 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { signUp as authSignUp } from "@/lib/auth"
 import { signUpSchema, type SignUpInput } from "@/lib/validators"
+import {
+  SIGN_UP_INVITATION_HEADER,
+  acceptInvitationPath,
+  invitationIdFromSearch,
+} from "@/lib/auth/sign-up-invitation"
 
 export function SignUpForm() {
   const router = useRouter()
@@ -26,12 +31,19 @@ export function SignUpForm() {
   })
 
   function onSubmit(data: SignUpInput) {
+    const invitationId = invitationIdFromSearch(window.location.search)
+    if (!invitationId) {
+      toast.error("Open the invitation link from your email to create your account.")
+      return
+    }
     startTransition(async () => {
       try {
         const result = await authSignUp.email({
           name: data.name,
           email: data.email,
           password: data.password,
+          callbackURL: acceptInvitationPath(invitationId),
+          fetchOptions: { headers: { [SIGN_UP_INVITATION_HEADER]: invitationId } },
         })
         if (result.error) {
           const { message, status } = result.error

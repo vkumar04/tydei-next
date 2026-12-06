@@ -11,6 +11,7 @@ import { insensitiveEquals } from "@/lib/db/insensitive-equals"
 import { clearTenantGrants } from "@/lib/auth/tenant-grants"
 import { deliverAuthEmail } from "@/lib/emails/auth-delivery"
 import { ORGANIZATION_INVITATION_EXPIRES_IN_SECONDS } from "@/lib/auth/invitation-expiry"
+import { assertUserCreateApproved, isSignUpRequest } from "@/lib/auth/sign-up-gate"
 
 const stripeClient = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY)
@@ -178,6 +179,7 @@ export async function finalizeAcceptedMembership(args: {
   userId: string
   organizationId: string
   resetAccessTier: boolean
+  invitationId?: string | null
 }): Promise<void> {
   const portal = await organizationPortal(args.organizationId)
   await prisma.$transaction(async (tx) => {
@@ -186,9 +188,15 @@ export async function finalizeAcceptedMembership(args: {
       await tx.user.update({ where: { id: args.userId }, data: { role: portal } })
     }
     if (args.resetAccessTier) {
+      const invitation = args.invitationId
+        ? await tx.invitation.findFirst({
+            where: { id: args.invitationId, organizationId: args.organizationId },
+            select: { accessTier: true },
+          })
+        : null
       await tx.member.updateMany({
         where: { userId: args.userId, organizationId: args.organizationId },
-        data: { accessTier: "user" },
+        data: { accessTier: invitation?.accessTier ?? "user" },
       })
     }
   })
@@ -220,6 +228,7 @@ export async function _hookAfterRemoveMember(userId: string): Promise<void> {
 export async function _hookAfterAcceptInvitation(args: {
   userId: string
   organizationId: string
+  invitationId?: string | null
 }): Promise<void> {
   try {
     await finalizeAcceptedMembership({ ...args, resetAccessTier: true })
@@ -337,8 +346,9 @@ export const auth = betterAuth({
     customRules: {
       "/sign-in/email": { window: 60, max: 10 },
       "/sign-up/email": { window: 60, max: 5 },
-      "/forget-password": { window: 60, max: 5 },
+      "/request-password-reset": { window: 60, max: 5 },
       "/reset-password": { window: 60, max: 10 },
+      "/get-session": { window: 60, max: 600 },
     },
   },
   emailAndPassword: {
@@ -366,6 +376,10 @@ export const auth = betterAuth({
   databaseHooks: {
     user: {
       create: {
+        before: async (user) => {
+          assertUserCreateApproved(user.email)
+          return { data: user }
+        },
         after: async (user) => {
           try {
             await _hookAfterUserCreate(user)
@@ -419,8 +433,8 @@ export const auth = betterAuth({
   },
   emailVerification: {
     sendOnSignIn: true,
-    sendVerificationEmail: async ({ user, url }) => {
-      await deliverAuthEmail(
+    sendVerificationEmail: async ({ user, url }, request) => {
+      const delivery = deliverAuthEmail(
         resend,
         "[auth-server.sendVerificationEmail]",
         async () => {
@@ -433,6 +447,8 @@ export const auth = betterAuth({
         },
         { userId: user.id },
       )
+      if (isSignUpRequest(request)) return
+      await delivery
     },
   },
   plugins: [
@@ -484,10 +500,11 @@ export const auth = betterAuth({
         beforeCancelInvitation: async ({ cancelledBy, organization: org }) => {
           await _hookAssertActorCan({ userId: cancelledBy.id, organizationId: org.id, permission: "members.manage" })
         },
-        afterAcceptInvitation: async ({ member, user, organization: org }) => {
+        afterAcceptInvitation: async ({ invitation, member, user, organization: org }) => {
           await _hookAfterAcceptInvitation({
             userId: member.userId ?? user.id,
             organizationId: org.id,
+            invitationId: invitation.id,
           })
         },
         beforeUpdateOrganization: async ({ user, member }) => {

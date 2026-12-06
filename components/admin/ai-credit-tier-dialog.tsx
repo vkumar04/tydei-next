@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Loader2 } from "lucide-react"
@@ -87,7 +88,7 @@ function AICreditTierForm({
       onDone()
     },
     onError: (err) =>
-      toast.error(err instanceof Error ? err.message : "Could not update the AI credit tier"),
+      toast.error(clientErrorMessage(err, "Could not update the AI credit tier")),
   })
   const { notice, tierId, canSave } = aiCreditTierFormState({
     isLoading,
@@ -100,7 +101,7 @@ function AICreditTierForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>AI credits: {target.name}</DialogTitle>
+        <DialogTitle>AI usage tier: {target.name}</DialogTitle>
         <DialogDescription>
           Saving sets the monthly allowance to the tier&apos;s limit. Credits already used this
           period are kept.

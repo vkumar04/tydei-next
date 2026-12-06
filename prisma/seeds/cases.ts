@@ -96,13 +96,19 @@ function seedFromCaseNo(caseNumber: string): number {
   return Math.abs(h)
 }
 
-export async function seedCases(
-  prisma: PrismaClient,
-  deps: { facilities: Facilities }
-) {
-  const { facilities: f } = deps
-  let count = 0
+type SeedSupply = {
+  materialName: string
+  vendorItemNo: string
+  usedCost: number
+  quantity: number
+  isOnContract: boolean
+}
 
+export function caseSupplySpend(supplies: readonly SeedSupply[]): number {
+  return Math.round(supplies.reduce((s, x) => s + x.usedCost * x.quantity, 0) * 100) / 100
+}
+
+export function buildSeedCases(f: Facilities) {
   const casesData: Array<{
     caseNumber: string
     facilityId: string
@@ -111,15 +117,14 @@ export async function seedCases(
     timeInOr: string
     timeOutOr: string
     primaryCptCode: string
-    totalSpend: number
     totalReimbursement: number
     procedures: Array<{ cptCode: string; procedureDescription: string }>
-    supplies: Array<{ materialName: string; vendorItemNo: string; usedCost: number; quantity: number; isOnContract: boolean }>
+    supplies: SeedSupply[]
   }> = [
     {
       caseNumber: "CS-2025-001", facilityId: f.lighthouseSurgical.id, surgeonName: "Dr. Robert Kim",
       dateOfSurgery: surgDate(1, 8), timeInOr: "07:30", timeOutOr: "09:45", primaryCptCode: "27447",
-      totalSpend: 8550, totalReimbursement: 14200,
+      totalReimbursement: 14200,
       procedures: [
         { cptCode: "27447", procedureDescription: "Total knee arthroplasty, primary" },
       ],
@@ -133,7 +138,7 @@ export async function seedCases(
     {
       caseNumber: "CS-2025-002", facilityId: f.lighthouseSurgical.id, surgeonName: "Dr. Robert Kim",
       dateOfSurgery: surgDate(1, 15), timeInOr: "10:00", timeOutOr: "12:15", primaryCptCode: "27447",
-      totalSpend: 8550, totalReimbursement: 14200,
+      totalReimbursement: 14200,
       procedures: [
         { cptCode: "27447", procedureDescription: "Total knee arthroplasty, primary" },
       ],
@@ -146,7 +151,7 @@ export async function seedCases(
     {
       caseNumber: "CS-2025-003", facilityId: f.lighthouseSurgical.id, surgeonName: "Dr. Susan Patel",
       dateOfSurgery: surgDate(1, 10), timeInOr: "07:00", timeOutOr: "09:30", primaryCptCode: "27130",
-      totalSpend: 7400, totalReimbursement: 13800,
+      totalReimbursement: 13800,
       procedures: [
         { cptCode: "27130", procedureDescription: "Total hip arthroplasty, primary" },
       ],
@@ -159,7 +164,7 @@ export async function seedCases(
     {
       caseNumber: "CS-2025-004", facilityId: f.lighthouseSurgical.id, surgeonName: "Dr. Mark Tanaka",
       dateOfSurgery: surgDate(0, 5), timeInOr: "13:00", timeOutOr: "14:15", primaryCptCode: "29881",
-      totalSpend: 2180, totalReimbursement: 4800,
+      totalReimbursement: 4800,
       procedures: [
         { cptCode: "29881", procedureDescription: "Arthroscopy knee, meniscectomy" },
         { cptCode: "29877", procedureDescription: "Arthroscopy knee, debridement/shaving" },
@@ -173,7 +178,7 @@ export async function seedCases(
     {
       caseNumber: "CS-2025-005", facilityId: f.lighthouseSurgical.id, surgeonName: "Dr. Mark Tanaka",
       dateOfSurgery: surgDate(0, 12), timeInOr: "07:30", timeOutOr: "09:45", primaryCptCode: "29888",
-      totalSpend: 3250, totalReimbursement: 7200,
+      totalReimbursement: 7200,
       procedures: [
         { cptCode: "29888", procedureDescription: "ACL reconstruction, arthroscopically aided" },
       ],
@@ -187,7 +192,7 @@ export async function seedCases(
     {
       caseNumber: "CS-2025-006", facilityId: f.lighthouseCommunity.id, surgeonName: "Dr. James Rivera",
       dateOfSurgery: surgDate(1, 20), timeInOr: "07:00", timeOutOr: "11:30", primaryCptCode: "22612",
-      totalSpend: 18540, totalReimbursement: 28500,
+      totalReimbursement: 28500,
       procedures: [
         { cptCode: "22612", procedureDescription: "Lumbar arthrodesis, posterior approach" },
         { cptCode: "22614", procedureDescription: "Lumbar arthrodesis, each additional level" },
@@ -202,7 +207,7 @@ export async function seedCases(
     {
       caseNumber: "CS-2025-007", facilityId: f.lighthouseCommunity.id, surgeonName: "Dr. James Rivera",
       dateOfSurgery: surgDate(0, 18), timeInOr: "08:00", timeOutOr: "10:00", primaryCptCode: "22856",
-      totalSpend: 7200, totalReimbursement: 15000,
+      totalReimbursement: 15000,
       procedures: [
         { cptCode: "22856", procedureDescription: "Total disc arthroplasty, cervical, single" },
       ],
@@ -213,7 +218,7 @@ export async function seedCases(
     {
       caseNumber: "CS-2025-008", facilityId: f.summitGeneral.id, surgeonName: "Dr. Angela Frost",
       dateOfSurgery: surgDate(1, 3), timeInOr: "09:00", timeOutOr: "10:45", primaryCptCode: "27245",
-      totalSpend: 5500, totalReimbursement: 9800,
+      totalReimbursement: 9800,
       procedures: [
         { cptCode: "27245", procedureDescription: "Treatment intertrochanteric fracture, intramedullary implant" },
       ],
@@ -226,7 +231,7 @@ export async function seedCases(
     {
       caseNumber: "CS-2025-009", facilityId: f.lighthouseCommunity.id, surgeonName: "Dr. Priya Sharma",
       dateOfSurgery: surgDate(2, 12), timeInOr: "06:30", timeOutOr: "12:00", primaryCptCode: "61510",
-      totalSpend: 6310, totalReimbursement: 22000,
+      totalReimbursement: 22000,
       procedures: [
         { cptCode: "61510", procedureDescription: "Craniectomy for excision of brain tumor, supratentorial" },
       ],
@@ -239,7 +244,7 @@ export async function seedCases(
     {
       caseNumber: "CS-2025-010", facilityId: f.rockyMountain.id, surgeonName: "Dr. Tyler Brooks",
       dateOfSurgery: surgDate(1, 22), timeInOr: "11:00", timeOutOr: "12:30", primaryCptCode: "29827",
-      totalSpend: 3380, totalReimbursement: 6500,
+      totalReimbursement: 6500,
       procedures: [
         { cptCode: "29827", procedureDescription: "Arthroscopy shoulder, rotator cuff repair" },
       ],
@@ -251,7 +256,7 @@ export async function seedCases(
     {
       caseNumber: "CS-2025-011", facilityId: f.summitGeneral.id, surgeonName: "Dr. Nathan Cole",
       dateOfSurgery: surgDate(1, 28), timeInOr: "07:00", timeOutOr: "10:30", primaryCptCode: "22558",
-      totalSpend: 11040, totalReimbursement: 24000,
+      totalReimbursement: 24000,
       procedures: [
         { cptCode: "22558", procedureDescription: "Lumbar arthrodesis, anterior approach" },
         { cptCode: "22585", procedureDescription: "Additional anterior interbody fusion" },
@@ -264,7 +269,7 @@ export async function seedCases(
     {
       caseNumber: "CS-2025-012", facilityId: f.heritageRegional.id, surgeonName: "Dr. Laura Mendez",
       dateOfSurgery: surgDate(0, 20), timeInOr: "07:30", timeOutOr: "09:30", primaryCptCode: "27447",
-      totalSpend: 5900, totalReimbursement: 14200,
+      totalReimbursement: 14200,
       procedures: [
         { cptCode: "27447", procedureDescription: "Total knee arthroplasty, primary" },
       ],
@@ -275,24 +280,38 @@ export async function seedCases(
     },
   ]
 
-  const allCases: Array<typeof casesData[number]> = []
+  const allCases: Array<typeof casesData[number] & { totalSpend: number }> = []
   for (const base of casesData) {
-    allCases.push(base)
+    allCases.push({ ...base, totalSpend: caseSupplySpend(base.supplies) })
     const seed = seedFromCaseNo(base.caseNumber)
     const rng = mulberry32(seed)
     for (let i = 1; i <= 7; i++) {
       const monthShift = i * 2
       const spendJitter = 0.85 + rng() * 0.3
       const reimbJitter = 0.9 + rng() * 0.2
+      const supplies = base.supplies.map((s) => ({
+        ...s,
+        usedCost: Math.round(s.usedCost * spendJitter * 100) / 100,
+      }))
       allCases.push({
         ...base,
         caseNumber: `${base.caseNumber}-V${i}`,
         dateOfSurgery: surgDate(monthShift, Math.max(1, Math.floor(rng() * 28))),
-        totalSpend: Math.round(base.totalSpend * spendJitter),
+        supplies,
+        totalSpend: caseSupplySpend(supplies),
         totalReimbursement: Math.round(base.totalReimbursement * reimbJitter),
       })
     }
   }
+  return allCases
+}
+
+export async function seedCases(
+  prisma: PrismaClient,
+  deps: { facilities: Facilities }
+) {
+  let count = 0
+  const allCases = buildSeedCases(deps.facilities)
 
   for (const c of allCases) {
     const family = cptFamily(c.primaryCptCode)

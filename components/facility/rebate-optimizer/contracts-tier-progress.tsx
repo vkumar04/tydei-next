@@ -14,6 +14,11 @@ import {
   tierDipNote,
   opportunityTierRateLabel,
 } from "@/lib/rebate-optimizer/what-if"
+import {
+  formatThresholdGap,
+  formatThresholdMetric,
+  thresholdNoteSentence,
+} from "@/lib/contracts/threshold-metric-display"
 
 export interface ContractsTierProgressProps {
   contracts: RebateOpportunity[]
@@ -37,6 +42,9 @@ export function ContractsTierProgress({
       {keyedBy(contracts, (c) => c.contractId).map(({ key, item: contract }) => {
         const progressToNext = contract.percentToNextTier
         const stepKind = opportunityStepKind(contract)
+        const atTopTier = stepKind === "at_top_tier"
+        const note = contract.thresholdNote
+        const gapText = formatThresholdGap(contract.thresholdUnit, contract.spendGap)
         const urgency =
           contract.percentToNextTier >= 70
             ? "quick"
@@ -54,7 +62,9 @@ export function ContractsTierProgress({
                 <div className="flex items-center gap-2">
                   <h4 className="font-semibold">{contract.contractName}</h4>
                   <Badge variant="outline">
-                    Tier {contract.currentTier} &rarr; {contract.nextTier}
+                    {atTopTier
+                      ? `Tier ${contract.currentTier} · top tier`
+                      : `Tier ${contract.currentTier} → ${contract.nextTier}`}
                   </Badge>
                 </div>
                 <p className="text-sm text-muted-foreground">
@@ -77,30 +87,59 @@ export function ContractsTierProgress({
             <div className="space-y-3">
               <div className="flex items-center justify-between text-sm">
                 <span>
-                  Current spend:{" "}
+                  Current {contract.thresholdMetricName}:{" "}
                   <span className="font-medium tabular-nums">
-                    {formatCurrency(contract.currentSpend)}
+                    {formatThresholdMetric(
+                      contract.thresholdUnit,
+                      contract.currentMetricValue,
+                    )}
                   </span>
                 </span>
-                <span className="text-muted-foreground tabular-nums">
-                  Next tier: {formatCurrency(contract.nextTierThreshold)} (
-                  {opportunityTierRateLabel(
-                    contract.nextRebatePercent,
-                    contract.nextTierFixedAmount,
-                  )}
-                  )
-                </span>
+                {atTopTier ? (
+                  <span className="text-muted-foreground">Top tier reached</span>
+                ) : (
+                  <span className="text-muted-foreground tabular-nums">
+                    Next tier:{" "}
+                    {note
+                      ? `Tier ${contract.nextTier}`
+                      : formatThresholdMetric(
+                          contract.thresholdUnit,
+                          contract.nextTierThreshold,
+                        )}{" "}
+                    (
+                    {opportunityTierRateLabel(
+                      contract.nextRebatePercent,
+                      contract.nextTierFixedAmount,
+                    )}
+                    )
+                  </span>
+                )}
               </div>
 
-              <Progress
-                value={Math.min(progressToNext, 100)}
-                className="h-3"
-              />
+              {!note && (
+                <Progress
+                  value={atTopTier ? 100 : Math.min(progressToNext, 100)}
+                  className="h-3"
+                />
+              )}
 
-              {stepKind === "no_payable_step" && (
+              {atTopTier && (
+                <p className="text-sm text-muted-foreground">
+                  Top tier reached · no higher tier on this term.
+                </p>
+              )}
+              {!atTopTier && note && (
+                <div className="mt-4 p-3 rounded-lg border bg-muted/40">
+                  <p className="text-sm text-muted-foreground">
+                    {thresholdNoteSentence(note)}
+                  </p>
+                </div>
+              )}
+
+              {!note && stepKind === "no_payable_step" && (
                 <div className="mt-4 p-3 rounded-lg border bg-muted/40">
                   <p className="text-sm font-medium">
-                    {formatCurrency(contract.spendGap)} more to reach Tier{" "}
+                    {gapText} more to reach Tier{" "}
                     {contract.nextTier} · no additional rebate projected
                   </p>
                   <p className="text-sm text-muted-foreground mt-1">
@@ -108,13 +147,13 @@ export function ContractsTierProgress({
                   </p>
                 </div>
               )}
-              {stepKind === "payable_step" && (
+              {!note && stepKind === "payable_step" && (
                 <div className="mt-4 p-3 rounded-lg border bg-muted/40">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2 min-w-0">
                       <Sparkles className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
                       <span className="text-sm font-medium truncate">
-                        {formatCurrency(contract.spendGap)} more to unlock{" "}
+                        {gapText} more to unlock{" "}
                         {opportunityTierRateLabel(
                           contract.nextRebatePercent,
                           contract.nextTierFixedAmount,

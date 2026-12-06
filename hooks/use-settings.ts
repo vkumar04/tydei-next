@@ -132,7 +132,7 @@ export function useTeamMembers(orgId: string) {
 
 export function useInviteTeamMember(orgId: string) {
   return useToastMutation(
-    (input: { email: string; role: string }) =>
+    (input: { email: string; role: string; accessTier?: string }) =>
       inviteTeamMember({ organizationId: orgId, ...input }),
     {
       invalidate: [queryKeys.settings.team(orgId)],

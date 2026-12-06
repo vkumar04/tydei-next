@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -18,6 +19,8 @@ import {
 import { CounterProposeDialog } from "@/components/contracts/counter-propose-dialog"
 import { queryKeys } from "@/lib/query-keys"
 import { proposalChangeRows, proposedTermRows } from "@/lib/contracts/proposal-display"
+import { ReadOnlyGuard } from "@/components/shared/auth/can"
+import type { ProposalDecisionResult } from "@/lib/contracts/proposal-decision-result"
 
 type ProposalRow = Awaited<
   ReturnType<typeof getPendingProposalsForContract>
@@ -46,38 +49,45 @@ export function ContractChangeProposalsCard({
       queryKey: queryKeys.contracts.proposals(contractId),
     })
 
+  const settle = (result: ProposalDecisionResult) => {
+    if (!result.ok) {
+      invalidate()
+      throw new Error(result.error)
+    }
+  }
+
   const approve = useMutation({
-    mutationFn: (id: string) => approveContractChangeProposal(id),
+    mutationFn: async (id: string) => settle(await approveContractChangeProposal(id)),
     onSuccess: () => {
       toast.success("Proposal approved")
       invalidate()
     },
     onError: (err: unknown) => {
-      toast.error(err instanceof Error ? err.message : "Approval failed")
+      toast.error(clientErrorMessage(err, "Approval failed"))
     },
   })
 
   const reject = useMutation({
-    mutationFn: ({ id, notes }: NotesMutationInput) =>
-      rejectContractChangeProposal(id, notes),
+    mutationFn: async ({ id, notes }: NotesMutationInput) =>
+      settle(await rejectContractChangeProposal(id, notes)),
     onSuccess: () => {
       toast.success("Proposal rejected")
       invalidate()
     },
     onError: (err: unknown) => {
-      toast.error(err instanceof Error ? err.message : "Rejection failed")
+      toast.error(clientErrorMessage(err, "Rejection failed"))
     },
   })
 
   const revise = useMutation({
-    mutationFn: ({ id, notes }: NotesMutationInput) =>
-      requestProposalRevision(id, notes),
+    mutationFn: async ({ id, notes }: NotesMutationInput) =>
+      settle(await requestProposalRevision(id, notes)),
     onSuccess: () => {
       toast.success("Revision requested")
       invalidate()
     },
     onError: (err: unknown) => {
-      toast.error(err instanceof Error ? err.message : "Request failed")
+      toast.error(clientErrorMessage(err, "Request failed"))
     },
   })
 
@@ -154,50 +164,52 @@ export function ContractChangeProposalsCard({
               {changeRows.length === 0 && termRows.length === 0 ? (
                 <p className="text-xs text-muted-foreground">No field changes were included.</p>
               ) : null}
-              <Textarea
-                placeholder="Notes (required for reject / revision)"
-                value={currentNote}
-                onChange={(e) =>
-                  setNotes({ ...notes, [p.id]: e.target.value })
-                }
-                rows={2}
-              />
-              <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  onClick={() => approve.mutate(p.id)}
-                  disabled={approve.isPending}
-                >
-                  Approve
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    revise.mutate({ id: p.id, notes: currentNote })
+              <ReadOnlyGuard title="Read-only access can't review change proposals">
+                <Textarea
+                  placeholder="Notes (required for reject / revision)"
+                  value={currentNote}
+                  onChange={(e) =>
+                    setNotes({ ...notes, [p.id]: e.target.value })
                   }
-                  disabled={revise.isPending || currentNote.trim().length === 0}
-                >
-                  Request revision
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    reject.mutate({ id: p.id, notes: currentNote })
-                  }
-                  disabled={reject.isPending || currentNote.trim().length === 0}
-                >
-                  Reject
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setCounterProposalId(p.id)}
-                >
-                  Counter-Propose
-                </Button>
-              </div>
+                  rows={2}
+                />
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() => approve.mutate(p.id)}
+                    disabled={approve.isPending}
+                  >
+                    Approve
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      revise.mutate({ id: p.id, notes: currentNote })
+                    }
+                    disabled={revise.isPending || currentNote.trim().length === 0}
+                  >
+                    Request revision
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      reject.mutate({ id: p.id, notes: currentNote })
+                    }
+                    disabled={reject.isPending || currentNote.trim().length === 0}
+                  >
+                    Reject
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setCounterProposalId(p.id)}
+                  >
+                    Counter-Propose
+                  </Button>
+                </div>
+              </ReadOnlyGuard>
             </div>
           )
         })}

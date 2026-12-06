@@ -1,5 +1,6 @@
 "use client"
 
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState, useTransition } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -94,7 +95,7 @@ export function CategoryMergeClient({
         router.refresh()
       } catch (err) {
         toast.error(
-          err instanceof Error ? err.message : "Failed to merge categories",
+          clientErrorMessage(err, "Failed to merge categories"),
         )
       }
     })

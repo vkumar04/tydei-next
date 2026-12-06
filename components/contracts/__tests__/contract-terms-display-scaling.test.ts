@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { calculateTierProgress } from "@/lib/contracts/tier-progress"
+import {
+  calculateTierProgress,
+  tierProgressEngineTiers,
+} from "@/lib/contracts/tier-progress"
 import {
   scaleRebateValueForEngine,
   type TierLike,
@@ -28,8 +31,18 @@ const raw = (): TierLike[] =>
   PROD_LADDER.map((t) => ({ ...t })) as unknown as TierLike[]
 
 describe("the card scales tiers before handing them to the engine", () => {
-  it("routes rebateValue through scaleRebateValueForEngine", () => {
-    expect(SRC).toContain("scaleRebateValueForEngine(t.rebateValue, t.rebateType)")
+  it("routes tiers through tierProgressEngineTiers, which scales per rebate type", () => {
+    expect(SRC).toContain("tierProgressEngineTiers(term.tiers)")
+    expect(SRC).not.toContain("scaleRebateValueForEngine(t.rebateValue, t.rebateType)")
+    const [t1] = tierProgressEngineTiers([
+      { tierNumber: 1, spendMin: 0, rebateType: "percent_of_spend", rebateValue: 0.1 },
+    ])
+    expect(t1!.rebateValue).toBeCloseTo(10, 10)
+    const [f1] = tierProgressEngineTiers([
+      { tierNumber: 1, spendMin: 0, rebateType: "fixed_rebate", rebateValue: 30000 },
+    ])
+    expect(f1!.rebateValue).toBe(0)
+    expect(f1!.fixedRebateAmount).toBe(30000)
   })
 
   it("no longer passes the raw fraction", () => {

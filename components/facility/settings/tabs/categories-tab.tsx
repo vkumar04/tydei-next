@@ -1,5 +1,8 @@
 "use client"
 
+// read-only-guard-skip: rendered only in the organization settings tabs, shown only with settings.view (super tier)
+
+import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import { Plus, Pencil, Trash2, Tag, FolderTree } from "lucide-react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
@@ -55,7 +58,7 @@ export function CategoriesTab() {
       toast.success(data.existed ? `"${data.name}" already exists` : "Category created")
       closeDialog()
     },
-    onError: (err) => toast.error(err.message),
+    onError: (err) => toast.error(clientErrorMessage(err, "Could not save the category")),
   })
 
   const updateMut = useMutation({
@@ -65,7 +68,7 @@ export function CategoriesTab() {
       return res.data
     },
     onSuccess: () => { invalidate(); toast.success("Category updated"); closeDialog() },
-    onError: (err) => toast.error(err.message),
+    onError: (err) => toast.error(clientErrorMessage(err, "Could not update the category")),
   })
 
   const deleteMut = useMutation({
@@ -75,7 +78,7 @@ export function CategoriesTab() {
       return res.data
     },
     onSuccess: () => { invalidate(); setPendingDelete(null); toast.success("Category deleted") },
-    onError: (err) => toast.error(err.message),
+    onError: (err) => toast.error(clientErrorMessage(err, "Could not delete the category")),
   })
 
   function closeDialog() {

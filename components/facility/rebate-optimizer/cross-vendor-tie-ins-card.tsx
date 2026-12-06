@@ -5,9 +5,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
 import { Skeleton } from "@/components/ui/skeleton"
-import { formatCurrency, formatDate } from "@/lib/formatting"
+import { formatCalendarDate, formatCurrency } from "@/lib/formatting"
 import { rebateOptimizerQueries } from "@/hooks/rebate-optimizer-queries"
 import { toneValueClass } from "@/lib/ui/tone-colors"
+import { bundleMinimumMetPctLabel } from "@/lib/contracts/bundle-labels"
 
 export function CrossVendorTieInsCard({ facilityId }: { facilityId: string }) {
   const { data, isLoading } = useQuery(
@@ -46,8 +47,8 @@ export function CrossVendorTieInsCard({ facilityId }: { facilityId: string }) {
               <div>
                 <h4 className="font-semibold">{tieIn.name}</h4>
                 <p className="text-xs text-muted-foreground">
-                  Matched spend {formatDate(tieIn.effectiveDate)} –{" "}
-                  {formatDate(tieIn.expirationDate)}. Rebates are projected from
+                  Matched spend {formatCalendarDate(tieIn.effectiveDate)} –{" "}
+                  {formatCalendarDate(tieIn.expirationDate)}. Rebates are projected from
                   spend so far, not earned.
                 </p>
                 <p className="text-xs text-muted-foreground">
@@ -98,7 +99,7 @@ export function CrossVendorTieInsCard({ facilityId }: { facilityId: string }) {
                     <span className="font-mono text-muted-foreground">
                       {formatCurrency(m.currentSpend)} /{" "}
                       {formatCurrency(m.minimumSpend)} (
-                      {m.metPct.toFixed(0)}%)
+                      {bundleMinimumMetPctLabel(m.metPct, m.compliant)})
                     </span>
                   </div>
                   <Progress

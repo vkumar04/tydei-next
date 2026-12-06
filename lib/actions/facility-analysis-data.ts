@@ -140,12 +140,16 @@ export async function getFacilityAnalysisData(
   const categoryAgg = new Map<string, { spend: number; qty: number }>()
   const vendorAgg = new Map<string, { name: string; spend: number }>()
   const availableAgg = new Map<string, number>()
+  const displayNames = new Map<string, string>()
 
   for (const r of cogRows) {
     const spend = Number(r.extendedPrice ?? 0)
     const bucket =
       (r.category ? canonicalizeCategoryName(r.category) : "") ||
       UNCATEGORIZED_CATEGORY
+    if (bucket !== UNCATEGORIZED_CATEGORY && !displayNames.has(bucket)) {
+      displayNames.set(bucket, (r.category ?? "").trim())
+    }
 
     availableAgg.set(bucket, (availableAgg.get(bucket) ?? 0) + spend)
     unfilteredWindowSpend += spend
@@ -221,7 +225,7 @@ export async function getFacilityAnalysisData(
 
   const categories: AnalysisCategoryRow[] = [...categoryAgg.entries()]
     .map(([category, c]) => ({
-      category,
+      category: displayNames.get(category) ?? category,
       spendShare: c.spend / totalCategorizedSpend,
       asp: c.qty > 0 ? c.spend / c.qty : 0,
       volumeShare: c.qty / totalQty,
@@ -237,7 +241,7 @@ export async function getFacilityAnalysisData(
 
   const availableCategories = [...availableAgg.entries()]
     .sort((a, b) => b[1] - a[1])
-    .map(([category]) => category)
+    .map(([category]) => displayNames.get(category) ?? category)
 
   return serialize({
     currentVendorSpend: totalSpend,
