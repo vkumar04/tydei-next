@@ -286,7 +286,7 @@ export async function seedContracts(
   await addTerm(prisma, contracts.depuyTrauma.id, {
     termName: "Compliance Rebate", termType: "compliance_rebate", baselineType: "spend_based",
     evaluationPeriod: "quarterly", paymentTiming: "annual",
-    effectiveStart: oneYearAgo, effectiveEnd: twoYearsFromNow, spendBaseline: 300000,
+    effectiveStart: oneYearAgo, effectiveEnd: twoYearsFromNow,
   }, [
     { tierNumber: 1, spendMin: 0, spendMax: 80, rebateType: "fixed_rebate", rebateValue: 3_000 },
     { tierNumber: 2, spendMin: 80, spendMax: 95, rebateType: "fixed_rebate", rebateValue: 5_500 },

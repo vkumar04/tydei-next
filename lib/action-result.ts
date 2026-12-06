@@ -99,6 +99,8 @@ function expectedTypeNoun(expected: string): string {
   return /^[aeiou]/i.test(expected) ? `an ${expected}` : `a ${expected}`
 }
 
+const ZOD_DEFAULT_TYPE_MESSAGE = /expected \S+, received \S+$/
+
 function isMissingValueIssue(issue: ZodIssue): boolean {
   if ("input" in issue) return issue.input === undefined || issue.input === null
   return /received (undefined|null)$/.test(issue.message)
@@ -121,6 +123,7 @@ function zodIssueRule(issue: ZodIssue): string | null {
     return `must be one of ${issue.values.map((v) => String(v)).join(", ")}`
   }
   if (issue.code === "invalid_type") {
+    if (!("input" in issue) && !ZOD_DEFAULT_TYPE_MESSAGE.test(issue.message)) return null
     return isMissingValueIssue(issue)
       ? "is required"
       : `must be ${expectedTypeNoun(issue.expected)}`

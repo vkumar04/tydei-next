@@ -108,6 +108,14 @@ describe("zodIssueMessage", () => {
     expect(zodIssueMessage(r.error)).toBe("Amount is required")
   })
 
+  it("passes a custom wrong-type message through instead of a generic rule", () => {
+    const r = z
+      .object({ amount: z.number({ error: "Saisissez un montant" }) })
+      .safeParse({ amount: "x" })
+    if (r.success) throw new Error("expected a validation failure")
+    expect(zodIssueMessage(r.error)).toBe("Amount: Saisissez un montant")
+  })
+
   it("is what the vendor submission route returns", () => {
     const src = readFileSync(
       join(process.cwd(), "app/api/import-pending-contract/route.ts"),
