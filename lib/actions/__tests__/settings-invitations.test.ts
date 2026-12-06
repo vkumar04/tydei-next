@@ -14,6 +14,7 @@ const {
   authGetSessionMock,
   authCreateInvitationMock,
   authCancelInvitationMock,
+  logAuditMock,
 } = vi.hoisted(() => ({
   memberFindFirstMock: vi.fn(),
   invitationFindFirstMock: vi.fn(),
@@ -25,7 +26,10 @@ const {
   authGetSessionMock: vi.fn(),
   authCreateInvitationMock: vi.fn(),
   authCancelInvitationMock: vi.fn(),
+  logAuditMock: vi.fn(async () => undefined),
 }))
+
+vi.mock("@/lib/audit", () => ({ logAudit: logAuditMock }))
 
 vi.mock("@/lib/db", () => {
   const client = {
@@ -198,6 +202,18 @@ describe("resendTeamInvitation", () => {
     expect(authCreateInvitationMock.mock.invocationCallOrder[0]).toBeLessThan(
       authCancelInvitationMock.mock.invocationCallOrder[0]!,
     )
+    expect(logAuditMock).toHaveBeenCalledWith({
+      userId: "u-1",
+      action: "invitation.cancelled",
+      entityType: "invitation",
+      entityId: "inv-old",
+      metadata: {
+        organizationId: "org-1",
+        role: "member",
+        accessTier: "user",
+        reason: "expired_resent",
+      },
+    })
   })
 
   it("leaves the expired invitation alone when the new one cannot be created", async () => {
@@ -233,6 +249,9 @@ describe("resendTeamInvitation", () => {
       new APIError("BAD_REQUEST", { message: "Invitation not found" }),
     )
     await expect(resendTeamInvitation("inv-old")).resolves.toEqual({ ok: true, data: null })
+    expect(logAuditMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "invitation.cancelled" }),
+    )
     expect(console.error).toHaveBeenCalledWith(
       "[resendTeamInvitation] new invitation sent; the expired one was not cancelled",
       expect.objectContaining({ invitationId: "inv-old" }),
@@ -269,6 +288,33 @@ describe("cancelTeamInvitation", () => {
     )
   })
 
+  it("audits the cancellation with the invitation's organization and no email", async () => {
+    callerIn("org-1")
+    invitationFindFirstMock.mockResolvedValue({
+      id: "inv-1",
+      email: "a@example.com",
+      role: "admin",
+      accessTier: "super",
+      organizationId: "org-1",
+    })
+    authCancelInvitationMock.mockResolvedValue({})
+    await expect(cancelTeamInvitation("inv-1")).resolves.toEqual({ ok: true, data: null })
+    expect(logAuditMock).toHaveBeenCalledTimes(1)
+    expect(logAuditMock).toHaveBeenCalledWith({
+      userId: "u-1",
+      action: "invitation.cancelled",
+      entityType: "invitation",
+      entityId: "inv-1",
+      metadata: {
+        organizationId: "org-1",
+        role: "admin",
+        accessTier: "super",
+        reason: "cancelled",
+      },
+    })
+    expect(JSON.stringify(logAuditMock.mock.calls)).not.toContain("a@example.com")
+  })
+
   it("never cancels another organization's invitation", async () => {
     callerIn("org-1")
     invitationFindFirstMock.mockResolvedValue(null)
@@ -277,6 +323,7 @@ describe("cancelTeamInvitation", () => {
       error: "Invitation not found",
     })
     expect(authCancelInvitationMock).not.toHaveBeenCalled()
+    expect(logAuditMock).not.toHaveBeenCalled()
   })
 
   it("returns a better-auth refusal as a typed error", async () => {
@@ -294,6 +341,7 @@ describe("cancelTeamInvitation", () => {
       ok: false,
       error: "You are not allowed to cancel this invitation",
     })
+    expect(logAuditMock).not.toHaveBeenCalled()
   })
 })
 

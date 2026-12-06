@@ -84,6 +84,8 @@ import {
   getPayorContractDetail,
   createPayorContract,
   deletePayorContract,
+  adminDeletePayorContractRate,
+  type AdminPayorContractRateRow,
   type AdminPayorContractRow,
 } from "@/lib/actions/admin/payor-contracts"
 import type { SafeResult } from "@/lib/actions/safe-result"
@@ -192,6 +194,7 @@ export function PayorContractTable() {
   const [deleting, setDeleting] = useState<AdminPayorContractRow | null>(null)
   const [editing, setEditing] = useState<AdminPayorContractRow | null>(null)
   const [importing, setImporting] = useState<AdminPayorContractRow | null>(null)
+  const [removingRate, setRemovingRate] = useState<AdminPayorContractRateRow | null>(null)
 
   const [newContract, setNewContract] = useState({
     payorName: "",
@@ -288,6 +291,21 @@ export function PayorContractTable() {
     },
     onError: (err: Error) => {
       toast.error(`Could not delete payor contract: ${clientErrorMessage(err, "unexpected error")}`)
+    },
+  })
+
+  const removeRateMut = useMutation({
+    mutationFn: async (input: { contractId: string; rateKey: string }) =>
+      unwrapResult(await adminDeletePayorContractRate(input.contractId, input.rateKey)),
+    onSuccess: (result) => {
+      invalidatePayorContracts()
+      setRemovingRate(null)
+      toast.success(
+        `Removed ${result.removed === 1 ? "the CPT rate" : `${result.removed} CPT rates`}; ${result.total} rate${result.total === 1 ? "" : "s"} remain.`,
+      )
+    },
+    onError: (err: Error) => {
+      toast.error(`Could not remove the CPT rate: ${clientErrorMessage(err, "unexpected error")}`)
     },
   })
 
@@ -827,7 +845,7 @@ export function PayorContractTable() {
             <Tabs defaultValue="cpt-rates" className="w-full">
               <TabsList>
                 <TabsTrigger value="cpt-rates">
-                  CPT Rates ({selectedContract.cptRateCount})
+                  CPT Rates ({detail ? cptRates.length : selectedContract.cptRateCount})
                 </TabsTrigger>
                 <TabsTrigger value="groupers">
                   Groupers ({selectedContract.grouperRateCount})
@@ -844,13 +862,16 @@ export function PayorContractTable() {
                         <TableHead>Description</TableHead>
                         <TableHead className="text-right">Rate</TableHead>
                         <TableHead>Effective</TableHead>
+                        <TableHead className="w-12">
+                          <span className="sr-only">Actions</span>
+                        </TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {detailLoading && (
                         <TableRow>
                           <TableCell
-                            colSpan={4}
+                            colSpan={5}
                             className="text-center py-6 text-muted-foreground"
                           >
                             Loading rates...
@@ -860,14 +881,14 @@ export function PayorContractTable() {
                       {!detailLoading && cptRates.length === 0 && (
                         <TableRow>
                           <TableCell
-                            colSpan={4}
+                            colSpan={5}
                             className="text-center py-6 text-muted-foreground"
                           >
                             No CPT rates configured yet.
                           </TableCell>
                         </TableRow>
                       )}
-                      {keyedBy(cptRates, (r) => `${r.cptCode}|${r.effectiveDate ?? ""}`).map(({ key, item: rate }) => (
+                      {keyedBy(cptRates, (r) => r.rateKey).map(({ key, item: rate }) => (
                         <TableRow key={key}>
                           <TableCell className="font-mono font-medium">
                             {rate.cptCode}
@@ -880,6 +901,17 @@ export function PayorContractTable() {
                             {rate.effectiveDate
                               ? formatCalendarDate(rate.effectiveDate)
                               : "—"}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`Remove CPT rate ${rate.cptCode}${rate.effectiveDate ? ` effective ${formatCalendarDate(rate.effectiveDate)}` : ""}`}
+                              disabled={removeRateMut.isPending}
+                              onClick={() => setRemovingRate(rate)}
+                            >
+                              <Trash2 className="h-4 w-4 text-destructive" />
+                            </Button>
                           </TableCell>
                         </TableRow>
                       ))}
@@ -1011,6 +1043,28 @@ export function PayorContractTable() {
         onOpenChange={(open) => {
           if (!open) setImporting(null)
         }}
+      />
+
+      <ConfirmDialog
+        open={!!removingRate}
+        onOpenChange={(open) => {
+          if (!open) setRemovingRate(null)
+        }}
+        title="Remove CPT rate"
+        description={
+          removingRate
+            ? `Remove the ${formatRate(removingRate.rate)} rate for CPT ${removingRate.cptCode}${removingRate.effectiveDate ? ` effective ${formatCalendarDate(removingRate.effectiveDate)}` : " (no effective date)"} from ${selectedContract?.payorName ?? "this contract"}? Cases priced from this rate will be repriced from the contract's other rates.`
+            : ""
+        }
+        onConfirm={async () => {
+          if (removingRate && selectedContract) {
+            await removeRateMut
+              .mutateAsync({ contractId: selectedContract.id, rateKey: removingRate.rateKey })
+              .catch(() => undefined)
+          }
+        }}
+        isLoading={removeRateMut.isPending}
+        variant="destructive"
       />
 
       <ConfirmDialog
