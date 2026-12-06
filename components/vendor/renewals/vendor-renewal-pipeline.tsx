@@ -48,6 +48,10 @@ import { useSubmitRenewalProposal } from "@/hooks/use-renewals"
 import { useCanMutate } from "@/components/shared/auth/access-context"
 import type { ExpiringContract } from "@/lib/actions/renewals"
 import { VendorRenewalNotesTimeline } from "./vendor-renewal-notes-timeline"
+import {
+  VendorRenewalStageMarker,
+  VendorRenewalStageMenu,
+} from "./vendor-renewal-stage-menu"
 import { getVendorRenewalRiskBatch } from "@/lib/actions/analytics/vendor-renewal-risk-batch"
 import { VENDOR_RENEWAL_RISK_BATCH_MAX } from "@/lib/validators/renewal-risk"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
@@ -219,7 +223,10 @@ export function VendorRenewalPipeline({
                       <TableCell>
                         <div className="flex items-center gap-2">
                           <FileText className="h-4 w-4 text-muted-foreground" />
-                          <span>{renewal.name}</span>
+                          <div className="flex flex-col">
+                            <span>{renewal.name}</span>
+                            <VendorRenewalStageMarker contract={renewal} />
+                          </div>
                         </div>
                       </TableCell>
                       <TableCell>
@@ -293,6 +300,7 @@ export function VendorRenewalPipeline({
                           >
                             <Eye className="h-4 w-4" />
                           </Button>
+                          <VendorRenewalStageMenu contract={renewal} />
                         </div>
                       </TableCell>
                     </TableRow>

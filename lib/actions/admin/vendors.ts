@@ -289,6 +289,7 @@ export async function adminDeleteVendor(
         }
 
         await tx.vendorAlias.deleteMany({ where: { vendorId: id } })
+        await tx.vendorRenewalStageOverride.deleteMany({ where: { vendorId: id } })
         await tx.vendor.delete({ where: { id } })
 
         let invitationsRemoved = 0

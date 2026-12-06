@@ -12,6 +12,28 @@ export type VendorRenewalStage =
 
 export type VendorRenewalStageFilter = VendorRenewalStage | "all"
 
+export type VendorRenewalManualStage = Exclude<VendorRenewalStage, "expired">
+
+export const VENDOR_RENEWAL_MANUAL_STAGES = [
+  "due_180",
+  "due_90",
+  "beyond_180",
+] as const satisfies readonly VendorRenewalManualStage[]
+
+export interface VendorRenewalStageOverrideView {
+  stage: VendorRenewalManualStage
+  vendorId: string
+  setForExpiration: string
+}
+
+export interface VendorRenewalStageInput {
+  daysUntilExpiry: number
+  status: string
+  vendorId?: string
+  expirationDate?: string | Date
+  renewalStageOverride?: VendorRenewalStageOverrideView | null
+}
+
 export const VENDOR_RENEWAL_STAGES: readonly {
   value: VendorRenewalStage
   label: string
@@ -41,8 +63,32 @@ export function vendorRenewalStage(c: {
   return "beyond_180"
 }
 
+export function calendarDateKey(value: string | Date): string | null {
+  const d = typeof value === "string" ? new Date(value) : value
+  if (Number.isNaN(d.getTime())) return null
+  return d.toISOString().slice(0, 10)
+}
+
+export function activeVendorRenewalStageOverride(
+  c: VendorRenewalStageInput,
+): VendorRenewalManualStage | null {
+  const override = c.renewalStageOverride
+  if (!override || c.vendorId === undefined || c.expirationDate === undefined) return null
+  if (vendorRenewalStage(c) === "expired") return null
+  if (override.vendorId !== c.vendorId) return null
+  const current = calendarDateKey(c.expirationDate)
+  if (current === null || current !== calendarDateKey(override.setForExpiration)) return null
+  return override.stage
+}
+
+export function effectiveVendorRenewalStage(
+  c: VendorRenewalStageInput,
+): VendorRenewalStage {
+  return activeVendorRenewalStageOverride(c) ?? vendorRenewalStage(c)
+}
+
 export function countVendorRenewalStages(
-  contracts: readonly { daysUntilExpiry: number; status: string }[],
+  contracts: readonly VendorRenewalStageInput[],
 ): Record<VendorRenewalStageFilter, number> {
   const counts: Record<VendorRenewalStageFilter, number> = {
     all: contracts.length,
@@ -51,7 +97,7 @@ export function countVendorRenewalStages(
     due_180: 0,
     beyond_180: 0,
   }
-  for (const c of contracts) counts[vendorRenewalStage(c)] += 1
+  for (const c of contracts) counts[effectiveVendorRenewalStage(c)] += 1
   return counts
 }
 

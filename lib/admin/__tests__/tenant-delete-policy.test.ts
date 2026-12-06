@@ -119,7 +119,7 @@ describe("cleanup relations", () => {
       "featureFlags",
       "rebateInsightCaches",
     ])
-    expect(cleanup(VENDOR_RELATION_POLICY)).toEqual(["aliases"])
+    expect(cleanup(VENDOR_RELATION_POLICY)).toEqual(["aliases", "renewalStageOverrides"])
   })
 
   it("keeps the silent-cascade relations from the audit as blockers", () => {

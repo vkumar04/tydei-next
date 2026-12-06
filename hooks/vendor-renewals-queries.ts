@@ -30,7 +30,9 @@ export const renewalsQueries = {
       queryKey: queryKeys.renewals.expiring(entityId, windowDays),
       queryFn: () =>
         getExpiringContracts({
-          ...(type === "facility" ? { facilityId: entityId } : { vendorId: entityId }),
+          ...(type === "facility"
+            ? { facilityId: entityId }
+            : { vendorId: entityId, includeRenewalStageOverrides: true }),
           windowDays,
         }),
     }),
