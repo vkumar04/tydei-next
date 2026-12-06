@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   bundleMinimumMetPctLabel,
   bundleModeLabel,
-  crossVendorTieInsElsewhereNote,
+  showNoBundlesEmptyState,
 } from "@/lib/contracts/bundle-labels"
 
 describe("bundle labels", () => {
@@ -23,12 +23,11 @@ describe("bundle labels", () => {
   })
 })
 
-describe("crossVendorTieInsElsewhereNote", () => {
-  it("tells the bundles page where cross-vendor tie-ins live", () => {
-    expect(crossVendorTieInsElsewhereNote(0)).toBeNull()
-    expect(crossVendorTieInsElsewhereNote(1)).toBe(
-      "1 active cross-vendor tie-in is set up separately and not listed here. See them on the Rebate Optimizer.",
-    )
-    expect(crossVendorTieInsElsewhereNote(2)).toContain("2 active cross-vendor tie-ins are")
+describe("showNoBundlesEmptyState", () => {
+  it("shows the empty state only when there are no bundles and no cross-vendor tie-ins", () => {
+    expect(showNoBundlesEmptyState(0, 0)).toBe(true)
+    expect(showNoBundlesEmptyState(0, 1)).toBe(false)
+    expect(showNoBundlesEmptyState(2, 0)).toBe(false)
+    expect(showNoBundlesEmptyState(3, 1)).toBe(false)
   })
 })

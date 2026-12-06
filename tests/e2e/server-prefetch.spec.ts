@@ -20,6 +20,7 @@ const facilityPages: Array<[string, number]> = [
   ["/dashboard/case-costing", 0],
   ["/dashboard/cog-data", 0],
   ["/dashboard/contracts", 0],
+  ["/dashboard/contracts/bundles", 0],
   ["/dashboard/purchase-orders", 0],
   ["/dashboard/settings", 1],
   ["/dashboard/rebate-optimizer", 1],
