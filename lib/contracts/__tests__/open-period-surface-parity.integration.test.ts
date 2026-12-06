@@ -15,17 +15,21 @@ const d = skip ? describe.skip : describe
 const MARKER = `op-parity-${Date.now()}`
 const created: string[] = []
 let facilityId: string
-let vendorId: string
+const vendorIds: string[] = []
 
+const today = new Date()
+const periodStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 6, 1))
+const periodEnd = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 18, 0))
+const inPeriod = (days: number) =>
+  new Date(periodStart.getTime() + days * 86_400_000).toISOString().slice(0, 10)
 const D = (iso: string) => new Date(`${iso}T00:00:00Z`)
-const year = new Date().getUTCFullYear()
-const inYear = (mmdd: string) => `${year}-${mmdd}`
 
 type Fixture = {
   name: string
   carvedSkus: string[]
   withCarveTerm: boolean
   cog: Array<{ date: string; sku: string; amount: number }>
+  unmatched?: Array<{ date: string; amount: number }>
   expected: { projected: number; spendTerm: number; tier: number; share: number }
 }
 
@@ -34,7 +38,7 @@ const fixtures: Fixture[] = [
     name: "carve-out: every SKU carved",
     carvedSkus: ["SKU-A"],
     withCarveTerm: true,
-    cog: [{ date: inYear("02-10"), sku: "SKU-A", amount: 80_000 }],
+    cog: [{ date: inPeriod(10), sku: "SKU-A", amount: 80_000 }],
     expected: { projected: 8_000, spendTerm: 0, tier: 1, share: 0 },
   },
   {
@@ -42,8 +46,8 @@ const fixtures: Fixture[] = [
     carvedSkus: ["SKU-A"],
     withCarveTerm: true,
     cog: [
-      { date: inYear("02-10"), sku: "SKU-A", amount: 60_000 },
-      { date: inYear("03-10"), sku: "SKU-C", amount: 100_000 },
+      { date: inPeriod(10), sku: "SKU-A", amount: 60_000 },
+      { date: inPeriod(40), sku: "SKU-C", amount: 100_000 },
     ],
     expected: { projected: 15_000 + 6_000, spendTerm: 15_000, tier: 2, share: 0.625 },
   },
@@ -52,16 +56,39 @@ const fixtures: Fixture[] = [
     carvedSkus: [],
     withCarveTerm: false,
     cog: [
-      { date: inYear("02-10"), sku: "SKU-C", amount: 40_000 },
-      { date: inYear("05-10"), sku: "SKU-C", amount: 60_000 },
+      { date: inPeriod(10), sku: "SKU-C", amount: 40_000 },
+      { date: inPeriod(100), sku: "SKU-C", amount: 60_000 },
     ],
     expected: { projected: 10_000, spendTerm: 10_000, tier: 1, share: 1 },
   },
+  {
+    name: "unmatched rows of the contract's vendor count toward tier and payout",
+    carvedSkus: [],
+    withCarveTerm: false,
+    cog: [{ date: inPeriod(70), sku: "SKU-C", amount: 100_000 }],
+    unmatched: [{ date: inPeriod(20), amount: 60_000 }],
+    expected: { projected: 24_000, spendTerm: 24_000, tier: 2, share: 1 },
+  },
 ]
 
-async function createFixture(f: Fixture): Promise<string> {
-  const effectiveStart = D(`${year - 1}-01-01`)
-  const effectiveEnd = D(`${year + 1}-12-31`)
+async function createFixture(f: Fixture, index: number): Promise<string> {
+  const effectiveStart = periodStart
+  const effectiveEnd = periodEnd
+  const vendorId = (await prisma.vendor.create({ data: { name: `${MARKER}-vendor-${index}` } })).id
+  vendorIds.push(vendorId)
+  const other = await prisma.contract.create({
+    data: {
+      name: `${MARKER} other contract ${index}`,
+      vendorId,
+      facilityId,
+      contractType: "pricing_only",
+      status: "active",
+      effectiveDate: periodStart,
+      expirationDate: periodEnd,
+    },
+  })
+  created.push(other.id)
+  const otherContractId = other.id
   const contract = await prisma.contract.create({
     data: {
       name: `${MARKER} ${f.name}`,
@@ -133,19 +160,33 @@ async function createFixture(f: Fixture): Promise<string> {
         extendedPrice: c.amount,
         transactionDate: D(c.date),
       })),
-      {
+      ...(f.unmatched ?? []).map((u, i) => ({
         facilityId,
         vendorId,
         contractId: null,
         matchStatus: "off_contract_item" as const,
-        inventoryNumber: `${MARKER}-${contract.id}-off`,
+        inventoryNumber: `${MARKER}-${contract.id}-unmatched-${i}`,
         inventoryDescription: MARKER,
-        vendorItemNo: "SKU-OFF",
+        vendorItemNo: "SKU-U",
+        category: "Sports Medicine",
+        quantity: 1,
+        unitCost: u.amount,
+        extendedPrice: u.amount,
+        transactionDate: D(u.date),
+      })),
+      {
+        facilityId,
+        vendorId,
+        contractId: otherContractId,
+        matchStatus: "on_contract" as const,
+        inventoryNumber: `${MARKER}-${contract.id}-other`,
+        inventoryDescription: MARKER,
+        vendorItemNo: "SKU-OTHER",
         category: "Sports Medicine",
         quantity: 1,
         unitCost: 900_000,
         extendedPrice: 900_000,
-        transactionDate: D(inYear("04-10")),
+        transactionDate: D(inPeriod(50)),
       },
     ],
   })
@@ -158,7 +199,6 @@ d("open-period projection surfaces agree (real DB)", () => {
       (await prisma.facility.findFirst({ where: { name: "Lighthouse Surgical Center" } })) ??
       (await prisma.facility.findFirstOrThrow())
     facilityId = fac.id
-    vendorId = (await prisma.vendor.findFirstOrThrow()).id
   })
 
   afterAll(async () => {
@@ -170,12 +210,13 @@ d("open-period projection surfaces agree (real DB)", () => {
       await prisma.contractTerm.deleteMany({ where: { contractId: id } }).catch(() => {})
       await prisma.contract.delete({ where: { id } }).catch(() => {})
     }
+    await prisma.vendor.deleteMany({ where: { id: { in: vendorIds } } }).catch(() => {})
     await prisma.$disconnect()
   })
 
-  for (const f of fixtures) {
+  for (const [index, f] of fixtures.entries()) {
     it(`${f.name}: timeline, optimizer, forecast, tier progress and the AI tools agree`, async () => {
-      const contractId = await createFixture(f)
+      const contractId = await createFixture(f, index)
       const contract = await prisma.contract.findUniqueOrThrow({
         where: { id: contractId },
         include: {
@@ -217,7 +258,10 @@ d("open-period projection surfaces agree (real DB)", () => {
         })
         expect(window.qualifying).toBeCloseTo(state.qualifyingSpend, 2)
         expect(window.paying).toBeCloseTo(carveOutExclusion ? state.payingSpend : state.qualifyingSpend, 2)
-        expect(window.quantity).toBe(carveOutExclusion ? f.cog.filter((c) => !f.carvedSkus.includes(c.sku)).length : f.cog.length)
+        expect(window.quantity).toBe(
+          (carveOutExclusion ? f.cog.filter((c) => !f.carvedSkus.includes(c.sku)).length : f.cog.length) +
+            (f.unmatched?.length ?? 0),
+        )
         expect(window.latestSpendDate).toBe(state.latestSpendDate)
       }
 
