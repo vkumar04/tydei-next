@@ -151,6 +151,14 @@ export interface RebateUtilizationSummary {
   missedRebate: number
   utilizationPct: number
   spendToReachCeiling: number
+  nonDollarThresholdCount: number
+}
+
+export function nonDollarThresholdNote(count: number): string | null {
+  if (count <= 0) return null
+  return count === 1
+    ? "1 term with a market-share, compliance or unit threshold is not included."
+    : `${count} terms with market-share, compliance or unit thresholds are not included.`
 }
 
 export function summarizeRebateUtilization(
@@ -164,13 +172,18 @@ export function summarizeRebateUtilization(
   let actualRebate = 0
   let maxPossibleRebate = 0
   let spendToReachCeiling = 0
+  let nonDollarThresholdCount = 0
   for (const o of opportunities) {
     actualRebate += o.currentRebate
     const ceiling = o.whatIf
       ? whatIfTopTierPayableAtSpend(o.whatIf, o.currentSpend)
       : o.currentRebate
     maxPossibleRebate += Math.max(o.currentRebate, ceiling)
-    spendToReachCeiling += Math.max(0, o.topTierThreshold - o.currentSpend)
+    if (o.whatIf) {
+      spendToReachCeiling += Math.max(0, o.topTierThreshold - o.currentSpend)
+    } else {
+      nonDollarThresholdCount += 1
+    }
   }
   return {
     actualRebate,
@@ -178,6 +191,7 @@ export function summarizeRebateUtilization(
     missedRebate: Math.max(0, maxPossibleRebate - actualRebate),
     utilizationPct: maxPossibleRebate > 0 ? (actualRebate / maxPossibleRebate) * 100 : 0,
     spendToReachCeiling,
+    nonDollarThresholdCount,
   }
 }
 
