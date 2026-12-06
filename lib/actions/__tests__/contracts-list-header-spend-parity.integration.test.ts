@@ -15,7 +15,9 @@ import { prisma } from "@/lib/db"
 import { getContracts } from "@/lib/actions/contracts/list"
 import { getContract } from "@/lib/actions/contracts/get-contract"
 
-let hasDb = process.env.RUN_INTEGRATION === "1" && Boolean(process.env.DATABASE_URL)
+const SEED_BATCH_MS = 10_000
+
+let hasDb =process.env.RUN_INTEGRATION === "1" && Boolean(process.env.DATABASE_URL)
 if (hasDb) {
   try {
     await prisma.$queryRaw`SELECT 1`
@@ -26,10 +28,15 @@ if (hasDb) {
 
 describe.skipIf(!hasDb)("contracts list spend equals the contract header spend (seeded data)", () => {
   it("matches for every contract at every seeded facility", async () => {
+    const oldest = await prisma.contract.findFirst({
+      orderBy: { createdAt: "asc" },
+      select: { createdAt: true },
+    })
+    const seedBatchEnd = new Date((oldest?.createdAt.getTime() ?? 0) + SEED_BATCH_MS)
     const seeded = new Set(
       (
         await prisma.contract.findMany({
-          where: { createdAt: { lt: new Date(Date.now() - 60_000) } },
+          where: { createdAt: { lte: seedBatchEnd } },
           select: { id: true },
         })
       ).map((c) => c.id),
