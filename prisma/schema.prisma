@@ -595,6 +595,7 @@ model Vendor {
   medicareRateSets   MedicareRateSet[]
   medicareRateOverrides MedicareRateOverride[]
   contractDcfLinks   ContractDcfLink[]
+  renewalStageOverrides VendorRenewalStageOverride[]
 
   @@map("vendor")
 }
@@ -614,6 +615,27 @@ model ContractDcfLink {
   @@index([vendorId])
   @@index([contractId])
   @@map("contract_dcf_link")
+}
+
+enum VendorRenewalManualStage {
+  due_180
+  due_90
+  beyond_180
+}
+
+model VendorRenewalStageOverride {
+  id                String                   @id @default(cuid())
+  contractId        String                   @unique
+  vendorId          String
+  stage             VendorRenewalManualStage
+  setForExpiration  DateTime                 @db.Date
+  setAt             DateTime                 @default(now())
+  setByUserId       String
+  contract          Contract                 @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  vendor            Vendor                   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId])
+  @@map("vendor_renewal_stage_override")
 }
 
 model MedicareRateOverride {
@@ -924,6 +946,7 @@ model Contract {
   @@index([expirationDate])
   @@index([vendorDivisionId])
   dcfLinks ContractDcfLink[]
+  vendorRenewalStageOverride VendorRenewalStageOverride?
 
   @@map("contract")
 }

@@ -18,6 +18,7 @@ const harness = vi.hoisted(() => {
     "contractTerm",
     "contractTermProduct",
     "contractTier",
+    "vendorRenewalStageOverride",
   ]
 
   const result = (model: string, op: string, args: unknown): unknown => {
@@ -148,6 +149,20 @@ describe("updateContract — join-table rewrites run in one transaction", () => 
     expect(state.topLevelWrites).toEqual([])
     expect(sideEffects.logAudit).not.toHaveBeenCalled()
     expect(sideEffects.recomputeMatch).not.toHaveBeenCalled()
+  })
+
+  it("clears another vendor's renewal stage override in the same transaction when the vendor changes", async () => {
+    await updateContract("c-1", { vendorId: "v-1" })
+    expect(state.topLevelWrites).toEqual([])
+    const cleared = state.committed.find(
+      (w) => w.model === "vendorRenewalStageOverride" && w.op === "deleteMany",
+    )
+    expect(cleared?.args).toEqual({ where: { contractId: "c-1", vendorId: { not: "v-1" } } })
+  })
+
+  it("leaves renewal stage overrides alone when the vendor is not part of the update", async () => {
+    await updateContract("c-1", input)
+    expect(ops(state.committed)).not.toContain("vendorRenewalStageOverride.deleteMany")
   })
 
   it("clears isMultiFacility when the facility join is emptied", async () => {
