@@ -15,8 +15,7 @@ const d = skip ? describe.skip : describe
 const MARKER = `op-parity-${Date.now()}`
 const created: string[] = []
 let facilityId: string
-let vendorId: string
-let otherContractId: string
+const vendorIds: string[] = []
 
 const today = new Date()
 const periodStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 6, 1))
@@ -72,9 +71,24 @@ const fixtures: Fixture[] = [
   },
 ]
 
-async function createFixture(f: Fixture): Promise<string> {
+async function createFixture(f: Fixture, index: number): Promise<string> {
   const effectiveStart = periodStart
   const effectiveEnd = periodEnd
+  const vendorId = (await prisma.vendor.create({ data: { name: `${MARKER}-vendor-${index}` } })).id
+  vendorIds.push(vendorId)
+  const other = await prisma.contract.create({
+    data: {
+      name: `${MARKER} other contract ${index}`,
+      vendorId,
+      facilityId,
+      contractType: "pricing_only",
+      status: "active",
+      effectiveDate: periodStart,
+      expirationDate: periodEnd,
+    },
+  })
+  created.push(other.id)
+  const otherContractId = other.id
   const contract = await prisma.contract.create({
     data: {
       name: `${MARKER} ${f.name}`,
@@ -185,20 +199,6 @@ d("open-period projection surfaces agree (real DB)", () => {
       (await prisma.facility.findFirst({ where: { name: "Lighthouse Surgical Center" } })) ??
       (await prisma.facility.findFirstOrThrow())
     facilityId = fac.id
-    vendorId = (await prisma.vendor.create({ data: { name: MARKER } })).id
-    const other = await prisma.contract.create({
-      data: {
-        name: `${MARKER} other contract`,
-        vendorId,
-        facilityId,
-        contractType: "pricing_only",
-        status: "active",
-        effectiveDate: periodStart,
-        expirationDate: periodEnd,
-      },
-    })
-    otherContractId = other.id
-    created.push(other.id)
   })
 
   afterAll(async () => {
@@ -210,13 +210,13 @@ d("open-period projection surfaces agree (real DB)", () => {
       await prisma.contractTerm.deleteMany({ where: { contractId: id } }).catch(() => {})
       await prisma.contract.delete({ where: { id } }).catch(() => {})
     }
-    if (vendorId) await prisma.vendor.delete({ where: { id: vendorId } }).catch(() => {})
+    await prisma.vendor.deleteMany({ where: { id: { in: vendorIds } } }).catch(() => {})
     await prisma.$disconnect()
   })
 
-  for (const f of fixtures) {
+  for (const [index, f] of fixtures.entries()) {
     it(`${f.name}: timeline, optimizer, forecast, tier progress and the AI tools agree`, async () => {
-      const contractId = await createFixture(f)
+      const contractId = await createFixture(f, index)
       const contract = await prisma.contract.findUniqueOrThrow({
         where: { id: contractId },
         include: {
