@@ -183,4 +183,12 @@ naming rules: root `AGENTS.md` → Parallel agents). It sets `RESEND_API_KEY=re_
 dummy `DATABASE_URL`, and holds no secrets. The runner's clock is UTC, so
 date-sensitive tests must pin their clock (`vi.setSystemTime`). The checkout is
 full-depth, without persisted credentials, so the scanners that list tracked
-files and the base comparison work. e2e and visual suites do not run in CI.
+files and the base comparison work.
+
+A separate `Integration tests` job runs on the same triggers: a
+`postgres:18.7-alpine` service container with the database `tydei_ci_test`
+on `127.0.0.1` (the `test` part lets the seed guard pass without
+`ALLOW_SEED`), `prisma migrate deploy`, `bun run db:seed`, then
+`bun run test:integration`. The testcontainers files use the runner's Docker;
+the job pre-pulls their Postgres and Ryuk images. It holds no secrets either
+(`RESEND_API_KEY=re_dummy`). e2e and visual suites do not run in CI.
