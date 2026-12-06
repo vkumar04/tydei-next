@@ -4,6 +4,7 @@ import { canonicalizePayorName } from "./payor-name"
 import { payorDayKey } from "./payor-contract-term"
 import {
   mergePayorCptRates,
+  payorCptRateKey,
   type IncomingPayorCptRate,
 } from "./payor-cpt-rates-merge"
 import { insensitiveEquals } from "@/lib/db/insensitive-equals"
@@ -105,6 +106,50 @@ export async function importPayorCptRatesAtomically(
       replaced: merged.replaced,
       total: merged.rates.length,
     }
+  })
+}
+
+export interface PayorRateRemovalResult {
+  facilityId: string
+  removed: Record<string, unknown>[]
+  total: number
+}
+
+export async function removePayorCptRateAtomically(
+  scope: { id: string; facilityId?: string },
+  rateKey: string,
+): Promise<PayorRateRemovalResult> {
+  return prisma.$transaction(async (tx) => {
+    await lockPayorContractRow(tx, scope)
+    const contract = await tx.payorContract.findFirst({
+      where: {
+        id: scope.id,
+        ...(scope.facilityId !== undefined && { facilityId: scope.facilityId }),
+      },
+      select: { id: true, facilityId: true, cptRates: true },
+    })
+    if (!contract) throw new Error("Payor contract not found")
+    const stored: unknown[] = Array.isArray(contract.cptRates) ? contract.cptRates : []
+    const kept: unknown[] = []
+    const removed: Record<string, unknown>[] = []
+    for (const row of stored) {
+      if (row && typeof row === "object" && !Array.isArray(row)) {
+        const r = row as Record<string, unknown>
+        if (payorCptRateKey(r) === rateKey) {
+          removed.push(r)
+          continue
+        }
+      }
+      kept.push(row)
+    }
+    if (removed.length === 0) {
+      throw new Error("That CPT rate is no longer on this contract. Reload the rates and try again.")
+    }
+    await tx.payorContract.update({
+      where: { id: contract.id, facilityId: contract.facilityId },
+      data: { cptRates: kept as Prisma.InputJsonValue },
+    })
+    return { facilityId: contract.facilityId, removed, total: kept.length }
   })
 }
 

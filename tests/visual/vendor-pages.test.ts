@@ -50,9 +50,15 @@ test("vendor dashboard has stat cards", async ({ page }) => {
     "Sales (Trailing 12 Mo)",
     "Rebates Earned (cash + capital)",
   ])
-  await expect(page.getByTestId("rebate-capital-breakdown")).toContainText("Capital paydown", {
-    timeout: 15_000,
-  })
+  await page.waitForURL(/\/vendor\/dashboard(?:[?#]|$)/, { timeout: 15_000 })
+  const heroStats = portalContent(page)
+    .locator("section")
+    .filter({ has: page.getByText("Rebates Earned (cash + capital)", { exact: true }) })
+    .first()
+  await expect(heroStats.getByTestId("rebate-capital-breakdown").first()).toContainText(
+    "Capital paydown",
+    { timeout: 15_000 },
+  )
   await expectTabs(page, ["Overview", "Performance", "Contracts"])
 })
 

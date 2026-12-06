@@ -628,7 +628,10 @@ export async function resendTeamInvitation(
       session.user.id,
     )
     if (expired && (sent.ok || sent.code === "EMAIL_NOT_SENT")) {
-      const cancelled = await cancelInvitationViaAuth(invitation.id).catch((err: unknown) => {
+      const cancelled = await cancelInvitationViaAuth(invitation, {
+        actorUserId: session.user.id,
+        reason: "expired_resent",
+      }).catch((err: unknown) => {
         unstable_rethrow(err)
         console.error("[resendTeamInvitation] cancelling the expired invitation threw", err, {
           invitationId: invitation.id,
@@ -659,7 +662,10 @@ export async function cancelTeamInvitation(
     const session = await requireAuth()
     await requireCan("members.manage")
     const invitation = await callerPendingInvitation(session.user.id, id)
-    return await cancelInvitationViaAuth(invitation.id)
+    return await cancelInvitationViaAuth(invitation, {
+      actorUserId: session.user.id,
+      reason: "cancelled",
+    })
   } catch (err) {
     unstable_rethrow(err)
     return failAction("[cancelTeamInvitation]", err, "Could not cancel the invitation. Try again.", {
@@ -668,14 +674,37 @@ export async function cancelTeamInvitation(
   }
 }
 
-async function cancelInvitationViaAuth(invitationId: string): Promise<SafeResult<null>> {
+async function cancelInvitationViaAuth(
+  invitation: {
+    id: string
+    organizationId: string
+    role: string | null
+    accessTier: AccessTier | null
+  },
+  audit: { actorUserId: string; reason: "cancelled" | "expired_resent" },
+): Promise<SafeResult<null>> {
   try {
-    await auth.api.cancelInvitation({ body: { invitationId }, headers: await headers() })
-    return { ok: true, data: null }
+    await auth.api.cancelInvitation({
+      body: { invitationId: invitation.id },
+      headers: await headers(),
+    })
   } catch (err) {
     if (err instanceof APIError && err.message) return { ok: false, error: err.message }
     throw err
   }
+  await logAudit({
+    userId: audit.actorUserId,
+    action: "invitation.cancelled",
+    entityType: "invitation",
+    entityId: invitation.id,
+    metadata: {
+      organizationId: invitation.organizationId,
+      role: baseRoleSegment(invitation.role ?? "member"),
+      accessTier: invitation.accessTier ?? "user",
+      reason: audit.reason,
+    },
+  })
+  return { ok: true, data: null }
 }
 
 export async function removeTeamMember(memberId: string): Promise<void> {

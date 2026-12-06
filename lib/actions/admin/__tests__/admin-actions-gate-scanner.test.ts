@@ -135,7 +135,7 @@ describe("admin action scanner", () => {
     expect(lateGate).toEqual([])
   })
 
-  it("no admin payor-contract action writes cptRates except through importPayorCptRatesAtomically", async () => {
+  it("no admin payor-contract action writes cptRates except through the payor-contract-writes helpers", async () => {
     const file = (await adminFiles()).find((f) => f.rel === "payor-contracts.ts")
     expect(file).toBeDefined()
     if (!file) return
@@ -193,6 +193,8 @@ describe("admin action scanner", () => {
     const importFn = fns.find((f) => f.name === "importCPTRates")
     const previewFn = fns.find((f) => f.name === "previewCPTRateFile")
     expect(importFn && calledNames(importFn.body).has("importPayorCptRatesAtomically")).toBe(true)
+    const removeFn = fns.find((f) => f.name === "adminDeletePayorContractRate")
+    expect(removeFn && calledNames(removeFn.body).has("removePayorCptRateAtomically")).toBe(true)
     expect(previewFn).toBeDefined()
     if (!previewFn) return
     const previewCalls = calledNames(previewFn.body)
