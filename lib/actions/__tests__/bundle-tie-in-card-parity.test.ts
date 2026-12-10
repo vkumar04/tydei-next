@@ -174,7 +174,7 @@ function makeDb() {
                 ownedBy(c, fac) &&
                 (where.id ? where.id.in.includes(c.id) : vendorIds.has(c.vendorId)),
             )
-            .map((c) => ({ id: c.id }))
+            .map((c) => ({ id: c.id, vendorId: c.vendorId, additionalVendorIds: [] }))
         },
       ),
     },
@@ -312,6 +312,26 @@ describe("contract Tie-In Bundle card vs bundle page", () => {
     const members = card.bundle!.status.members
     expect(members.map((m) => m.label)).toEqual(["Stryker", "Arthrex"])
     expect(members.map((m) => m.currentSpend)).toEqual([800 + 5000 + 700, 300])
+  })
+
+  it("counts a vendor without a contract on all its purchases at the caller's facility only", async () => {
+    vendors.push({ id: "v-zim", name: "Zimmer" })
+    bundles[0]!.complianceMode = "cross_vendor"
+    bundles[0]!.members = [{ ...bundles[2]!.members[0]!, id: "m7", vendorId: "v-zim" }]
+    const zimmer = { vendorId: "v-zim", contractId: null, matchStatus: "off_contract" }
+    cog.push(
+      { ...zimmer, facilityId: "fac-1", transactionDate: d("2026-02-01"), extendedPrice: 600 },
+      { ...zimmer, facilityId: "fac-1", transactionDate: d("2025-02-01"), extendedPrice: 50 },
+      { ...zimmer, facilityId: "fac-2", transactionDate: d("2026-02-01"), extendedPrice: 4000 },
+    )
+    const card = await getContractTieInBundle("c-flex")
+    vendors.pop()
+    expect(card.bundle!.status.members[0]).toMatchObject({
+      label: "Zimmer",
+      currentSpend: 600,
+      countsAllPurchases: true,
+      compliant: true,
+    })
   })
 
   it("hides a bundle whose primary contract belongs to another facility", async () => {

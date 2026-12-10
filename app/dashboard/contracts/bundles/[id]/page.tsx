@@ -227,6 +227,11 @@ export default async function BundleDetailPage({
                       ) : (
                         m.label
                       )}
+                      {m.countsAllPurchases ? (
+                        <div className="text-xs font-normal text-muted-foreground">
+                          No contract: all purchases at your facility count
+                        </div>
+                      ) : null}
                     </td>
                     <td className="py-2 pr-3 text-muted-foreground">
                       {m.vendorName ?? "—"}

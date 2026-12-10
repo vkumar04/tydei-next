@@ -75,8 +75,9 @@ export const renewalBriefPerformanceSchema = z.object({
     ),
   captureRate: z
     .number()
+    .nullable()
     .describe(
-      "Earned rebate / max-possible rebate, 0-1 fraction",
+      "Earned rebate / max-possible rebate, 0-1 fraction; null when the maximum is unknown",
     ),
   missedTiers: z.array(renewalBriefMissedTierSchema),
 })
@@ -118,8 +119,6 @@ export const renewalBriefInputContractSchema = z.object({
   expirationDate: z.string().describe("ISO-8601 date"),
   totalValue: z.number(),
   annualValue: z.number(),
-  performancePeriod: z.string(),
-  rebatePayPeriod: z.string(),
   autoRenewal: z.boolean(),
 })
 
@@ -138,6 +137,9 @@ export const renewalBriefInputTermSchema = z.object({
   termType: z.string(),
   baselineType: z.string(),
   rebateMethod: z.string(),
+  evaluationPeriod: z.string().describe("How often tiers are evaluated"),
+  paymentTiming: z.string().describe("How often rebates are paid"),
+  categories: z.array(z.string()).describe("Categories the term covers; empty means all products"),
   effectiveStart: z.string(),
   effectiveEnd: z.string(),
   spendBaseline: z.number().nullable().optional(),
@@ -168,6 +170,15 @@ export const renewalBriefInputPeriodSchema = z.object({
     .describe("Integer tier achieved, or null"),
 })
 
+export const renewalBriefInputTierPeriodSchema = z.object({
+  termId: z.string(),
+  periodStart: z.string(),
+  periodEnd: z.string(),
+  inProgress: z.boolean(),
+  qualifyingSpend: z.number(),
+  tierAchieved: z.number().describe("Integer tier achieved; 0 is below the first tier"),
+})
+
 export const renewalBriefInputAmendmentSchema = z.object({
   id: z.string(),
   proposalType: z.string(),
@@ -183,10 +194,15 @@ export const renewalBriefInputSchema = z
     terms: z.array(renewalBriefInputTermSchema),
     rebateHistory: z.array(renewalBriefInputRebateSchema),
     periodHistory: z.array(renewalBriefInputPeriodSchema),
+    tierPeriods: z.array(renewalBriefInputTierPeriodSchema),
+    contractSpendToDate: z
+      .number()
+      .nullable()
+      .describe("Contract spend to date, given only when tierPeriods is empty"),
     amendmentHistory: z.array(renewalBriefInputAmendmentSchema),
   })
   .describe(
-    "Input payload fed to the Renewal Brief Claude prompt: contract metadata, all terms/tiers, rebate history, period rollups, and amendment history.",
+    "Input payload fed to the Renewal Brief Claude prompt: contract metadata, all terms/tiers, rebate history, period rollups, spend and tier per evaluation period, and amendment history.",
   )
 
 export type RenewalBriefInput = z.infer<typeof renewalBriefInputSchema>

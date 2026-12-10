@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto"
 import { generateText, Output } from "ai"
 import { requireFacility } from "@/lib/actions/auth"
+import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { requireCanMutate } from "@/lib/actions/auth-permissions"
 import { rateLimit } from "@/lib/rate-limit"
 import { prisma } from "@/lib/db"
@@ -24,16 +25,19 @@ const CACHE_TTL_MS = 15 * 60 * 1000
 const MAX_OUTPUT_TOKENS = 8000
 const LAST_N_DAYS = 90
 
+const toCents = (n: number) => Math.round(n * 100) / 100
+
 const SYSTEM_PROMPT = `You are a rebate-optimization advisor for medical facility contract managers.
 You will receive:
 - opportunities: ranked list of contract tier gaps with projected rebate uplift (currentSpend, nextTierThreshold, additionalRebate, daysRemaining)
 - alerts: rule-based tier-threshold alerts (at/approaching/missed/achieved)
-- recentSpend: last 90 days of per-vendor COG spend, aggregated by vendorId
+- recentSpend: last 90 days of per-vendor COG spend, aggregated by vendorId, across every category and whether or not the purchase is on a contract
 
 Your job: produce 3-6 actionable recommendations ranked by ROI x confidence.
 Rules:
 - Every recommendation MUST cite at least one contractId from the input opportunities list.
 - Your output is commentary beside figures the page already computes. Do not compute, estimate or round any dollar amount, percentage, probability or rate. You may repeat a dollar figure only exactly as it appears in the input; otherwise describe the move in words. Sentences that introduce any other figure are removed before the user sees them. Set impactDollars to null.
+- currentSpend is the spend this opportunity's rebate term counts in the open period. rebateCategories lists the categories that term covers (empty means all products). recentSpend covers a different window and every category, so it is normally larger. Never compare recentSpend with a tier threshold, never say a threshold is already exceeded because of it, and never present the difference as missing, unattributed or mismatched spend. You may suggest checking uncategorized purchases, without implying a rebate would follow.
 - If uncertain, say so and drop confidence to "low".
 - Prefer recommendations that combine portfolio signals (e.g., redirect spend from an over-performing contract to an under-performing one).
 - Keep the title under 80 characters. The summary is 1-2 sentences. The rationale is 3-6 sentences.
@@ -59,14 +63,15 @@ export async function getRebateOptimizerInsights(
 
   const engineResult = await getRebateOpportunitiesEngine()
 
-  const sinceMs = Date.now() - LAST_N_DAYS * 24 * 60 * 60 * 1000
+  const now = new Date()
+  const sinceMs = now.getTime() - LAST_N_DAYS * 24 * 60 * 60 * 1000
   const since = new Date(Math.floor(sinceMs / 86_400_000) * 86_400_000)
   const spendRows = await prisma.cOGRecord.groupBy({
     by: ["vendorId"],
     where: {
       facilityId,
       vendorId: { not: null },
-      transactionDate: { gte: since },
+      transactionDate: { gte: since, lte: now },
     },
     _sum: { extendedPrice: true },
   })
@@ -89,6 +94,21 @@ export async function getRebateOptimizerInsights(
       last90DaysSpend: Number(r._sum.extendedPrice ?? 0),
     }))
 
+  const opportunityTerms =
+    engineResult.opportunities.length > 0
+      ? await prisma.contractTerm.findMany({
+          where: {
+            id: { in: engineResult.opportunities.map((o) => o.termId) },
+            contract: contractsOwnedByFacility(facilityId),
+          },
+          select: { id: true, appliesTo: true, categories: true },
+        })
+      : []
+  const rebateCategoriesFor = (termId: string): string[] => {
+    const term = opportunityTerms.find((t) => t.id === termId)
+    return term?.appliesTo === "specific_category" ? [...term.categories].sort() : []
+  }
+
   const input: RebateInsightsInput = {
     facilityId,
     opportunities: engineResult.opportunities.map((o) => ({
@@ -96,12 +116,13 @@ export async function getRebateOptimizerInsights(
       contractName: o.contractName,
       vendorId: o.vendorId ?? null,
       vendorName: o.vendorName,
-      currentSpend: o.currentSpend,
+      currentSpend: toCents(o.currentSpend),
       currentTierNumber: o.currentTierNumber ?? null,
       nextTierNumber: o.nextTierNumber,
-      nextTierThreshold: o.nextTierThreshold,
-      additionalRebate: o.additionalRebate,
+      nextTierThreshold: toCents(o.nextTierThreshold),
+      additionalRebate: toCents(o.additionalRebate),
       daysRemaining: o.daysRemaining ?? null,
+      rebateCategories: rebateCategoriesFor(o.termId),
     })),
     alerts: engineResult.rankedAlerts.map((a) => ({
       id: `${a.kind}:${a.contractId}`,
@@ -195,7 +216,6 @@ Produce the JSON response exactly matching the schema. Include observations only
     })
   }
 
-  const now = new Date()
   // read-only-guard-skip: response cache for a read; no tenant data changes
   await prisma.rebateInsightCache.create({
     data: {
