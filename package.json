@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "bun scripts/clear-stale-dev-cache.ts && next dev --turbopack",
     "build": "prisma generate && next build && bash scripts/standalone-postbuild.sh",
-    "build:analyze": "ANALYZE=true bun run build",
+    "build:analyze": "prisma generate && next build --analyze",
     "start": "HOSTNAME=0.0.0.0 bun .next/standalone/server.js",
     "lint": "oxlint .",
     "lint:fix": "oxlint . --fix",
@@ -62,7 +62,7 @@
     "lucide-react": "^1.84.0",
     "motion": "^14.14.0",
     "mupdf": "^1.28.6",
-    "next": "^16.4.6",
+    "next": "^16.5.1",
     "next-themes": "^0.4.6",
     "pdf-lib": "^1.17.1",
     "pdf-parse": "^2.4.5",
@@ -84,7 +84,6 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@next/bundle-analyzer": "^16.4.6",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@testcontainers/postgresql": "^12.2.2",
