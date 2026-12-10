@@ -172,13 +172,13 @@ describe("renewalBriefInputSchema", () => {
         expirationDate: "2026-01-01T00:00:00.000Z",
         totalValue: 1_000_000,
         annualValue: 500_000,
-        performancePeriod: "monthly",
-        rebatePayPeriod: "quarterly",
         autoRenewal: false,
       },
       terms: [],
       rebateHistory: [],
       periodHistory: [],
+      contractSpendToDate: null,
+      tierPeriods: [],
       amendmentHistory: [],
     })
     expect(parsed.success).toBe(true)
@@ -196,8 +196,6 @@ describe("renewalBriefInputSchema", () => {
         expirationDate: "2026-07-01T00:00:00.000Z",
         totalValue: 3_800_000,
         annualValue: 1_900_000,
-        performancePeriod: "quarterly",
-        rebatePayPeriod: "quarterly",
         autoRenewal: true,
       },
       terms: [
@@ -207,6 +205,9 @@ describe("renewalBriefInputSchema", () => {
           termType: "spend_rebate",
           baselineType: "spend_based",
           rebateMethod: "cumulative",
+          evaluationPeriod: "annual",
+          paymentTiming: "quarterly",
+          categories: [],
           effectiveStart: "2024-07-01T00:00:00.000Z",
           effectiveEnd: "2026-07-01T00:00:00.000Z",
           spendBaseline: 0,
@@ -241,6 +242,17 @@ describe("renewalBriefInputSchema", () => {
           rebateEarned: 22_000,
           rebateCollected: 22_000,
           tierAchieved: 2,
+        },
+      ],
+      contractSpendToDate: null,
+      tierPeriods: [
+        {
+          termId: "t-1",
+          periodStart: "2024-07-01T00:00:00.000Z",
+          periodEnd: "2025-06-30T00:00:00.000Z",
+          inProgress: false,
+          qualifyingSpend: 440_000,
+          tierAchieved: 1,
         },
       ],
       amendmentHistory: [

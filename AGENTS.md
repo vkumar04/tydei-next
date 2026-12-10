@@ -968,7 +968,12 @@ never the test.
   tie-in card both call `computeBundleStatus` (`lib/contracts/bundle-compute.ts`)
   and render `evaluateBundle` (`lib/contracts/bundle-evaluate.ts`). Member
   spend is matched and contract-wide inside the bundle window
-  (`bundleMemberSpendWhere`). A member meets its minimum within half a cent
+  (`bundleMemberSpendWhere`). A vendor-only member whose vendor has no
+  engine-eligible facility contract overlapping the window
+  (`loadUncontractedVendorIds`) counts all of that vendor's purchases in the
+  window at the caller's facility only (never another participating
+  facility's unmatched spend), flagged `countsAllPurchases` and labelled "No contract: all
+  purchases at your facility count". A member meets its minimum within half a cent
   (`meetsBundleMinimum`, `BUNDLE_SPEND_EPSILON`,
   `lib/contracts/tie-in-compliance.ts`), in every payout mode and in the
   display; a proportional member with no minimum is not met.
@@ -1471,6 +1476,15 @@ finds in the text; it never generates
 values, so it is not a replacement for a Claude extraction. Measure any new
 Jev use with `scripts/eval-column-mapping.ts` or
 `scripts/eval-contract-extraction.ts` (`CHECK=1`) before switching a surface.
+
+AI text reads the same spend the app shows. The renewal brief gets each
+evaluation period's qualifying spend and tier from the accrual timeline
+(`tierPeriods`) and the term's own `evaluationPeriod` / `paymentTiming`, never
+the contract row's legacy `performancePeriod` / `rebatePayPeriod`. The
+optimizer commentary's `recentSpend` stops at today and is not comparable
+with a tier threshold: it covers every category, while `rebateCategories`
+says what that opportunity's term counts. A contract with no spend-tier
+periods gives the brief `contractSpendToDate` and a null `captureRate`.
 
 ## Operations
 

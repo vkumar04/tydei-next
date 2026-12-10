@@ -13,6 +13,7 @@ vi.mock("@/lib/actions/rebate-optimizer-engine", () => ({
     opportunities: [
       {
         contractId: "ctr-1",
+        termId: "term-joint",
         contractName: "Stryker Joint",
         vendorId: "v-1",
         vendorName: "Stryker",
@@ -64,6 +65,12 @@ let flagRows: FlagRow[] = []
 
 vi.mock("@/lib/db", () => ({
   prisma: {
+    contractTerm: {
+      findMany: vi.fn(async () => [
+        { id: "term-other", appliesTo: "all_products", categories: [] },
+        { id: "term-joint", appliesTo: "specific_category", categories: ["Ortho-Joints"] },
+      ]),
+    },
     cOGRecord: {
       groupBy: vi.fn(async () => [
         { vendorId: "v-1", _sum: { extendedPrice: 540_000 } },
@@ -182,6 +189,28 @@ describe("rebate-optimizer-insights server action", () => {
     expect(result.insights).toHaveLength(1)
     expect(result.insights[0].id).toBe("redirect-stryker-1")
     expect(cacheRows).toHaveLength(1)
+  })
+
+  it("bounds recent spend at today and tells the model which categories the rebate covers", async () => {
+    aiResponse = validResponsePayload()
+    const { getRebateOptimizerInsights } = await import(
+      "@/lib/actions/rebate-optimizer-insights"
+    )
+    const { prisma } = await import("@/lib/db")
+    const ai = await import("ai")
+    const before = Date.now()
+    await getRebateOptimizerInsights("fac-1", { forceFresh: true })
+    const where = vi.mocked(prisma.cOGRecord.groupBy).mock.lastCall![0].where as {
+      transactionDate: { gte: Date; lte: Date }
+    }
+    expect(where.transactionDate.lte.getTime()).toBeGreaterThanOrEqual(before)
+    expect(where.transactionDate.lte.getTime()).toBeLessThanOrEqual(Date.now())
+    const { prompt } = vi.mocked(ai.generateText).mock.lastCall![0] as { prompt: string }
+    const input = JSON.parse(prompt.slice(prompt.indexOf("{"), prompt.lastIndexOf("}") + 1))
+    expect(input.opportunities[0].rebateCategories).toEqual(["Ortho-Joints"])
+    expect(vi.mocked(prisma.contractTerm.findMany).mock.lastCall![0]!.where).toMatchObject({
+      id: { in: ["term-joint"] },
+    })
   })
 
   it("returns the cached response on second call (no AI hit)", async () => {

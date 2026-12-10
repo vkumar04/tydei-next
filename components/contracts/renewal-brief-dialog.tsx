@@ -38,6 +38,10 @@ interface RenewalBriefDialogProps {
   onOpenChange: (open: boolean) => void
 }
 
+export function captureRateLabel(rate: number | null): string {
+  return rate === null ? "—" : `${Math.round(rate * 100)}%`
+}
+
 export function RenewalBriefDialog({
   contractId,
   contractName,
@@ -162,7 +166,7 @@ function BriefBody({ brief }: { brief: RenewalBrief }) {
           />
           <Stat
             label="Capture rate"
-            value={`${Math.round(brief.performanceSummary.captureRate * 100)}%`}
+            value={captureRateLabel(brief.performanceSummary.captureRate)}
           />
         </div>
 
@@ -174,7 +178,7 @@ function BriefBody({ brief }: { brief: RenewalBrief }) {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Quarter</TableHead>
+                  <TableHead>Period</TableHead>
                   <TableHead>Tier</TableHead>
                   <TableHead className="text-right">Shortfall</TableHead>
                   <TableHead className="text-right">Lost rebate</TableHead>
@@ -331,13 +335,13 @@ export function briefToMarkdown(
     `- **Projected full-term spend:** ${formatCurrency(perf.projectedFullSpend)}`,
   )
   lines.push(
-    `- **Capture rate:** ${Math.round(perf.captureRate * 100)}%`,
+    `- **Capture rate:** ${captureRateLabel(perf.captureRate)}`,
   )
   lines.push("")
 
   if (perf.missedTiers.length > 0) {
     lines.push("### Missed Tiers", "")
-    lines.push("| Quarter | Tier | Shortfall | Lost Rebate |")
+    lines.push("| Period | Tier | Shortfall | Lost Rebate |")
     lines.push("| --- | --- | --- | --- |")
     for (const m of perf.missedTiers) {
       lines.push(

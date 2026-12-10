@@ -63,6 +63,18 @@ export function formatExportPercent(n: number): string {
   return n.toFixed(1)
 }
 
+const PDF_DOLLARS = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })
+
+export function formatPdfDollars(n: number): string {
+  return Number.isFinite(n) ? PDF_DOLLARS.format(n) : ""
+}
+
+export const plusSign = (value: number) => (value > 0 ? "+" : "")
+
+export function formatPdfPercent(n: number): string {
+  return Number.isFinite(n) ? `${n.toFixed(1)}%` : ""
+}
+
 export function toContractPerformanceCSV(
   row: ContractPerformanceRow,
 ): Record<string, string> {

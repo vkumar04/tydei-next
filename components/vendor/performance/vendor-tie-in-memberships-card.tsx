@@ -93,6 +93,11 @@ export function VendorTieInMembershipsCard() {
                       : "[&>div]:bg-red-500"
                 }
               />
+              <p className="mt-2 text-xs text-muted-foreground">
+                {bundle.countsAllPurchases
+                  ? "You have no contract with this facility for these dates, so all its purchases from you count."
+                  : "Counts contract-tagged purchases only."}
+              </p>
             </div>
 
             <p className="text-xs text-muted-foreground">

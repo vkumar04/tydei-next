@@ -45,6 +45,7 @@ import type { AccrualContract, OverlayRebateRow, PerTermResult } from "./types"
 import type {
   ClosedPeriodTermSpend,
   OpenPeriodTermProjection,
+  TermTierPeriod,
 } from "@/lib/contracts/open-period-payable"
 import { escapedStartsWith } from "@/lib/db/insensitive-equals"
 
@@ -120,6 +121,7 @@ async function buildAccrualTimelineRows(
       isVolumeRebate,
       openPeriods: [] as OpenPeriodTermProjection[],
       lastClosedPeriods: [] as ClosedPeriodTermSpend[],
+      tierPeriods: [] as TermTierPeriod[],
     })
   }
 
@@ -136,6 +138,7 @@ async function buildAccrualTimelineRows(
       isVolumeRebate,
       openPeriods: [] as OpenPeriodTermProjection[],
       lastClosedPeriods: [] as ClosedPeriodTermSpend[],
+      tierPeriods: [] as TermTierPeriod[],
     })
   }
 
@@ -213,6 +216,7 @@ async function buildAccrualTimelineRows(
       ...overlayOnly,
       openPeriods: [] as OpenPeriodTermProjection[],
       lastClosedPeriods: [] as ClosedPeriodTermSpend[],
+      tierPeriods: [] as TermTierPeriod[],
     }
   }
 
@@ -348,5 +352,25 @@ async function buildAccrualTimelineRows(
       : [],
   )
 
-  return { ...assembled, openPeriods, lastClosedPeriods }
+  const tierPeriods: TermTierPeriod[] = perTermResults.flatMap((r) => {
+    if (!hasSpendDollarTierLadder(termsWithTiers[r.termIndex])) return []
+    const open = r.openPeriod
+    return [
+      ...(r.closedTierPeriods ?? []),
+      ...(open
+        ? [
+            {
+              termId: open.termId,
+              periodStart: open.periodStart,
+              periodEnd: open.periodEnd,
+              tierSpend: open.tierSpend,
+              tierAchieved: open.tierAchieved,
+              open: true,
+            },
+          ]
+        : []),
+    ]
+  })
+
+  return { ...assembled, openPeriods, lastClosedPeriods, tierPeriods }
 }

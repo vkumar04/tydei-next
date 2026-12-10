@@ -10,6 +10,7 @@ import type { MarketShareDisplayData } from "./market-share-display"
 import type {
   ClosedPeriodTermSpend,
   OpenPeriodTermProjection,
+  TermTierPeriod,
 } from "@/lib/contracts/open-period-payable"
 
 export type AccrualContract = Prisma.ContractGetPayload<{
@@ -34,6 +35,7 @@ export type PerTermResult = {
   projectedByMonth?: Map<string, number>
   openPeriod?: OpenPeriodTermProjection
   lastClosedPeriod?: ClosedPeriodTermSpend
+  closedTierPeriods?: TermTierPeriod[]
 }
 
 export type InProgressVolumeByTermMonth = Map<

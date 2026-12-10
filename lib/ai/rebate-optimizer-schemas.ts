@@ -76,6 +76,10 @@ export const rebateInsightsInputSchema = z
         nextTierThreshold: z.number(),
         additionalRebate: z.number(),
         daysRemaining: z.number().nullable().optional(),
+        rebateCategories: z
+          .array(z.string())
+          .optional()
+          .describe("Categories the opportunity's rebate term covers; empty means all products"),
       }),
     ),
     alerts: z.array(

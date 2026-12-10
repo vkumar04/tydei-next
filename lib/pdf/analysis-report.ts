@@ -1,3 +1,4 @@
+import { plusSign } from "@/lib/reports/export-formatters"
 import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
 import { formatCompactCurrency } from "@/lib/formatting"
@@ -219,7 +220,7 @@ export function generateAnalysisReportPDF(
     [
       ["Negotiated annual savings", usdCompact(impact.annualSupplySavings)],
       ["Impact to EBITDA", usdCompact(impact.impactToEbitda)],
-      ["Impact to margin", `+${impact.impactToMarginPoints.toFixed(2)} pts`],
+      ["Impact to margin", `${plusSign(impact.impactToMarginPoints)}${impact.impactToMarginPoints.toFixed(2)} pts`],
       ["Impact to distributable cash flow", usdCompact(impact.impactToDistributableCashFlow)],
       ["$ impact per case", fmtCurrency(impact.impactPerCase)],
     ],
