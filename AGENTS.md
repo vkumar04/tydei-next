@@ -96,8 +96,9 @@ clears `.next/dev` so Turbopack can't serve a stale action id
 appears after a clean `.next`, a client bundle is importing a removed
 server-action export — grep for the name.
 
-Next's `next dev` agent-rules block is disabled (`agentRules: false` in
-`next.config.ts`); this file is hand-maintained. Version-specific Next
+Next's agent-rules and upgrade-reminder blocks are disabled (`agentRules: false`
+and `experimental.agentUpgrade: false` in `next.config.ts`); this file is
+hand-maintained. Version-specific Next
 guidance lives in `node_modules/next/dist/docs/` — read it before writing
 framework code.
 
@@ -1564,11 +1565,3 @@ machine, so each one keeps its own copy of everything stateful.
 - **PRs use `.github/pull_request_template.md`**: spec, risk tags, a risk
   manifest naming each vendor-facing field as identifying or financial,
   verification evidence, post-deploy steps and the invariants checklist.
-
-<!-- BEGIN:nextjs-agent-upgrade -->
-
-## Next.js upgrade reminders
-
-Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
-
-<!-- END:nextjs-agent-upgrade -->

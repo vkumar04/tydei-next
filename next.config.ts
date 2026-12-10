@@ -25,6 +25,7 @@ const config: NextConfig = {
   deploymentId: process.env.RAILWAY_DEPLOYMENT_ID,
   reactCompiler: true,
   experimental: {
+    agentUpgrade: false,
     turbopackRustReactCompiler: true,
     turbopackFileSystemCacheForBuild: false,
     proxyClientMaxBodySize: "10mb",
