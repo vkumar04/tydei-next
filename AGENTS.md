@@ -4,7 +4,7 @@ Healthcare contract-management SaaS. Multi-tenant, holds PHI and financial
 data. Three portals: facility (`/dashboard`), vendor (`/vendor`), admin
 (`/admin`).
 
-Stack: Next.js 16.4 (App Router, Turbopack, Cache Components, React Compiler),
+Stack: Next.js 16.5 (App Router, Turbopack, Cache Components, React Compiler),
 React 19.3, TanStack Query 5, Prisma 7 with `@prisma/adapter-pg`, Postgres 18,
 Better Auth, Bun, Railway. Runtime versions are pinned in `mise.toml`.
 
@@ -1564,3 +1564,11 @@ machine, so each one keeps its own copy of everything stateful.
 - **PRs use `.github/pull_request_template.md`**: spec, risk tags, a risk
   manifest naming each vendor-facing field as identifying or financial,
   verification evidence, post-deploy steps and the invariants checklist.
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->
