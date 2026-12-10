@@ -4,7 +4,7 @@ Healthcare contract-management SaaS. Multi-tenant, holds PHI and financial
 data. Three portals: facility (`/dashboard`), vendor (`/vendor`), admin
 (`/admin`).
 
-Stack: Next.js 16.4 (App Router, Turbopack, Cache Components, React Compiler),
+Stack: Next.js 16.5 (App Router, Turbopack, Cache Components, React Compiler),
 React 19.3, TanStack Query 5, Prisma 7 with `@prisma/adapter-pg`, Postgres 18,
 Better Auth, Bun, Railway. Runtime versions are pinned in `mise.toml`.
 
@@ -96,8 +96,9 @@ clears `.next/dev` so Turbopack can't serve a stale action id
 appears after a clean `.next`, a client bundle is importing a removed
 server-action export — grep for the name.
 
-Next's `next dev` agent-rules block is disabled (`agentRules: false` in
-`next.config.ts`); this file is hand-maintained. Version-specific Next
+Next's agent-rules and upgrade-reminder blocks are disabled (`agentRules: false`
+and `experimental.agentUpgrade: false` in `next.config.ts`); this file is
+hand-maintained. Version-specific Next
 guidance lives in `node_modules/next/dist/docs/` — read it before writing
 framework code.
 

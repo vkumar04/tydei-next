@@ -1,5 +1,4 @@
 import type { NextConfig } from "next"
-import bundleAnalyzer from "@next/bundle-analyzer"
 
 const config: NextConfig = {
   output: "standalone",
@@ -26,9 +25,9 @@ const config: NextConfig = {
   deploymentId: process.env.RAILWAY_DEPLOYMENT_ID,
   reactCompiler: true,
   experimental: {
+    agentUpgrade: false,
     turbopackRustReactCompiler: true,
     turbopackFileSystemCacheForBuild: false,
-    turbopackGc: true,
     proxyClientMaxBodySize: "10mb",
     serverActions: {
       bodySizeLimit: "10mb",
@@ -97,8 +96,4 @@ const config: NextConfig = {
   },
 }
 
-const withBundleAnalyzer = bundleAnalyzer({
-  enabled: process.env.ANALYZE === "true",
-})
-
-export default withBundleAnalyzer(config)
+export default config
