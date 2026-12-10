@@ -1,3 +1,4 @@
+import { plusSign } from "@/lib/reports/export-formatters"
 import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
 import { formatCompactCurrency, formatPercent } from "@/lib/formatting"
@@ -47,8 +48,6 @@ export interface OpportunityReportPayload {
     rebatePercent: number
   }[]
 }
-
-export const plusSign = (value: number) => (value > 0 ? "+" : "")
 
 export function generateOpportunityReportPDF(
   payload: OpportunityReportPayload,

@@ -1483,7 +1483,8 @@ evaluation period's qualifying spend and tier from the accrual timeline
 the contract row's legacy `performancePeriod` / `rebatePayPeriod`. The
 optimizer commentary's `recentSpend` stops at today and is not comparable
 with a tier threshold: it covers every category, while `rebateCategories`
-says what the rebate counts.
+says what that opportunity's term counts. A contract with no spend-tier
+periods gives the brief `contractSpendToDate` and a null `captureRate`.
 
 ## Operations
 

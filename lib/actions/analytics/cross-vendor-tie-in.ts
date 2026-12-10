@@ -102,6 +102,7 @@ export interface VendorTieInMembershipRow {
   facilityBonusRate: number
   facilityBonusRequirement: "all_compliant" | "none"
   membersTotal: number
+  countsAllPurchases: boolean
   self: VendorTieInSelfPosition
 }
 
@@ -143,6 +144,7 @@ async function _getVendorCrossVendorTieInMembershipsImpl(): Promise<
   if (memberships.length === 0) return []
 
   const spendByTieIn = new Map<string, number>()
+  const countsAllByTieIn = new Set<string>()
   await Promise.all(
     memberships.map(async (m) => {
       const t = m.crossVendorTieIn
@@ -174,6 +176,7 @@ async function _getVendorCrossVendorTieInMembershipsImpl(): Promise<
       const agg = where
         ? await prisma.cOGRecord.aggregate({ where, _sum: { extendedPrice: true } })
         : null
+      if (uncontractedVendorIds.has(vendor.id)) countsAllByTieIn.add(t.id)
       spendByTieIn.set(t.id, Number(agg?._sum.extendedPrice ?? 0))
     }),
   )
@@ -193,6 +196,7 @@ async function _getVendorCrossVendorTieInMembershipsImpl(): Promise<
           ? "all_compliant"
           : "none") as "all_compliant" | "none",
         membersTotal: t._count.members,
+        countsAllPurchases: countsAllByTieIn.has(t.id),
         self: vendorTieInSelfPosition({
           vendorId: vendor.id,
           vendorName: vendor.name,

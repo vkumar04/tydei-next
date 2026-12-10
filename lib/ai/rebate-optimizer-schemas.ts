@@ -79,7 +79,7 @@ export const rebateInsightsInputSchema = z
         rebateCategories: z
           .array(z.string())
           .optional()
-          .describe("Categories the rebate terms cover; empty means all products"),
+          .describe("Categories the opportunity's rebate term covers; empty means all products"),
       }),
     ),
     alerts: z.array(

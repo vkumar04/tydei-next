@@ -176,6 +176,24 @@ describe("generateRenewalBrief — error paths (W1.U-D)", () => {
     expect(cacheRows).toHaveLength(0)
   })
 
+  it("logs and names the failure when the contract's spend cannot be loaded", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {})
+    const timeline = await import("@/lib/contracts/accrual-timeline/build-timeline")
+    const cause = new Error("statement timeout")
+    vi.mocked(timeline.buildAccrualTimelineForContract).mockRejectedValueOnce(cause)
+    const { generateRenewalBrief } = await import(
+      "@/lib/actions/contracts/renewal-brief"
+    )
+    await expect(generateRenewalBrief("ctr-rich")).rejects.toThrow(
+      "Renewal brief generation failed (contract spend could not be loaded).",
+    )
+    expect(log).toHaveBeenCalledWith("[generateRenewalBrief]", cause, {
+      facilityId: "fac-1",
+      contractId: "ctr-rich",
+    })
+    log.mockRestore()
+  })
+
   it("surfaces a descriptive, field-citing error when the AI returns a payload that fails schema validation", async () => {
     aiBehaviour = {
       kind: "respond",

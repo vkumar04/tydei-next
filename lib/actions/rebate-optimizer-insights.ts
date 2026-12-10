@@ -37,7 +37,7 @@ Your job: produce 3-6 actionable recommendations ranked by ROI x confidence.
 Rules:
 - Every recommendation MUST cite at least one contractId from the input opportunities list.
 - Your output is commentary beside figures the page already computes. Do not compute, estimate or round any dollar amount, percentage, probability or rate. You may repeat a dollar figure only exactly as it appears in the input; otherwise describe the move in words. Sentences that introduce any other figure are removed before the user sees them. Set impactDollars to null.
-- currentSpend is the spend the contract's own rebate terms count in the open period. rebateCategories lists the categories those terms cover (empty means all products). recentSpend covers a different window and every category, so it is normally larger. Never compare recentSpend with a tier threshold, never say a threshold is already exceeded because of it, and never present the difference as missing, unattributed or mismatched spend. You may suggest checking uncategorized purchases, without implying a rebate would follow.
+- currentSpend is the spend this opportunity's rebate term counts in the open period. rebateCategories lists the categories that term covers (empty means all products). recentSpend covers a different window and every category, so it is normally larger. Never compare recentSpend with a tier threshold, never say a threshold is already exceeded because of it, and never present the difference as missing, unattributed or mismatched spend. You may suggest checking uncategorized purchases, without implying a rebate would follow.
 - If uncertain, say so and drop confidence to "low".
 - Prefer recommendations that combine portfolio signals (e.g., redirect spend from an over-performing contract to an under-performing one).
 - Keep the title under 80 characters. The summary is 1-2 sentences. The rationale is 3-6 sentences.
@@ -98,18 +98,15 @@ export async function getRebateOptimizerInsights(
     engineResult.opportunities.length > 0
       ? await prisma.contractTerm.findMany({
           where: {
-            contractId: { in: engineResult.opportunities.map((o) => o.contractId) },
+            id: { in: engineResult.opportunities.map((o) => o.termId) },
             contract: contractsOwnedByFacility(facilityId),
           },
-          select: { contractId: true, appliesTo: true, categories: true },
+          select: { id: true, appliesTo: true, categories: true },
         })
       : []
-  const rebateCategoriesFor = (contractId: string): string[] => {
-    const terms = opportunityTerms.filter((t) => t.contractId === contractId)
-    if (terms.some((t) => t.appliesTo !== "specific_category" || t.categories.length === 0)) {
-      return []
-    }
-    return [...new Set(terms.flatMap((t) => t.categories))].sort()
+  const rebateCategoriesFor = (termId: string): string[] => {
+    const term = opportunityTerms.find((t) => t.id === termId)
+    return term?.appliesTo === "specific_category" ? [...term.categories].sort() : []
   }
 
   const input: RebateInsightsInput = {
@@ -125,7 +122,7 @@ export async function getRebateOptimizerInsights(
       nextTierThreshold: toCents(o.nextTierThreshold),
       additionalRebate: toCents(o.additionalRebate),
       daysRemaining: o.daysRemaining ?? null,
-      rebateCategories: rebateCategoriesFor(o.contractId),
+      rebateCategories: rebateCategoriesFor(o.termId),
     })),
     alerts: engineResult.rankedAlerts.map((a) => ({
       id: `${a.kind}:${a.contractId}`,

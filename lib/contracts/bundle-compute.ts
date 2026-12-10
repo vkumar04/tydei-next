@@ -27,6 +27,10 @@ const facilityLinkSelect = {
   contractFacilities: { select: { facilityId: true } },
 } as const
 
+function startOfDayUTC(d: Date): Date {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
+}
+
 export interface VendorMemberContracts {
   contractIds: string[]
   uncontractedVendorIds: ReadonlySet<string>
@@ -54,7 +58,7 @@ export async function loadUncontractedVendorIds(
         contractsOwnedByFacility(input.facilityId),
         contractsCoveringVendorsWhere(vendorIds),
         engineEligibleContractWhere(),
-        ...(input.windowStart ? [{ expirationDate: { gte: input.windowStart } }] : []),
+        ...(input.windowStart ? [{ expirationDate: { gte: startOfDayUTC(input.windowStart) } }] : []),
         ...(input.windowEnd ? [{ effectiveDate: { lte: endOfDayUTC(input.windowEnd) } }] : []),
       ],
     },

@@ -77,6 +77,7 @@ describe("getVendorCrossVendorTieInMemberships — caller's own position only", 
         facilityBonusRate: 1.5,
         facilityBonusRequirement: "all_compliant",
         membersTotal: 3,
+        countsAllPurchases: false,
         self: {
           vendorId: "vendor-stryker",
           vendorName: "Stryker",
@@ -98,6 +99,18 @@ describe("getVendorCrossVendorTieInMemberships — caller's own position only", 
     expect(rows[0]).not.toHaveProperty("coMembers")
     expect(rows[0]).not.toHaveProperty("membersCompliant")
     expect(rows[0]).not.toHaveProperty("bundleCompliant")
+  })
+
+  it("counts every purchase from a caller with no contract at the facility, at that facility and inside the window only", async () => {
+    contractFindManyMock.mockResolvedValue([])
+    const rows = await getVendorCrossVendorTieInMemberships()
+    expect(rows[0]).toMatchObject({ countsAllPurchases: true, self: { currentSpend: 80_000 } })
+    const { where } = cogAggregateMock.mock.calls[0]?.[0] as {
+      where: { transactionDate: { gte: Date; lte: Date } }
+    }
+    expect(Object.keys(where).sort()).toEqual(["facilityId", "transactionDate", "vendorId"])
+    expect(where).toMatchObject({ vendorId: "vendor-stryker", facilityId: "fac-1" })
+    expect(where.transactionDate.gte).toEqual(new Date("2026-01-01T00:00:00Z"))
   })
 
   it("loads only the caller's member rows and never other members' vendors", async () => {

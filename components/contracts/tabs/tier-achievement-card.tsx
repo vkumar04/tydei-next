@@ -26,12 +26,14 @@ export function TierAchievementCard({
   evaluationPeriod,
   carveOutNotice = false,
   fetcher = getAccrualTimeline,
+  contractTaggedOnly = false,
 }: {
   contractId: string
   termId: string | null
   evaluationPeriod?: string | null
   carveOutNotice?: boolean
   fetcher?: (contractId: string) => ReturnType<typeof getAccrualTimeline>
+  contractTaggedOnly?: boolean
 }) {
   const { data, isError } = useQuery({
     queryKey: queryKeys.contracts.accrualTimeline(contractId),
@@ -47,7 +49,10 @@ export function TierAchievementCard({
         <CardTitle>Tier Achievement</CardTitle>
         {termId && cadence ? (
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Tiers are evaluated {cadence}, on the purchases this term counts.
+            Tiers are evaluated {cadence}, on{" "}
+            {contractTaggedOnly
+              ? "contract-tagged purchases this term counts."
+              : "the purchases this term counts."}
           </p>
         ) : null}
       </CardHeader>

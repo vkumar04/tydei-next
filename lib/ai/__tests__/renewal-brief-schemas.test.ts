@@ -177,6 +177,7 @@ describe("renewalBriefInputSchema", () => {
       terms: [],
       rebateHistory: [],
       periodHistory: [],
+      contractSpendToDate: null,
       tierPeriods: [],
       amendmentHistory: [],
     })
@@ -243,6 +244,7 @@ describe("renewalBriefInputSchema", () => {
           tierAchieved: 2,
         },
       ],
+      contractSpendToDate: null,
       tierPeriods: [
         {
           termId: "t-1",

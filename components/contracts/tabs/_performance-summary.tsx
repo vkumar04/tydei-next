@@ -132,6 +132,7 @@ export function PerformanceSummary({
         evaluationPeriod={evaluationPeriod}
         carveOutNotice={carveOutNotice}
         fetcher={timelineFetcher}
+        contractTaggedOnly={timelineFetcher !== undefined}
       />
     </div>
   )

@@ -13,6 +13,7 @@ vi.mock("@/lib/actions/rebate-optimizer-engine", () => ({
     opportunities: [
       {
         contractId: "ctr-1",
+        termId: "term-joint",
         contractName: "Stryker Joint",
         vendorId: "v-1",
         vendorName: "Stryker",
@@ -66,7 +67,8 @@ vi.mock("@/lib/db", () => ({
   prisma: {
     contractTerm: {
       findMany: vi.fn(async () => [
-        { contractId: "ctr-1", appliesTo: "specific_category", categories: ["Ortho-Joints"] },
+        { id: "term-other", appliesTo: "all_products", categories: [] },
+        { id: "term-joint", appliesTo: "specific_category", categories: ["Ortho-Joints"] },
       ]),
     },
     cOGRecord: {
@@ -204,7 +206,11 @@ describe("rebate-optimizer-insights server action", () => {
     expect(where.transactionDate.lte.getTime()).toBeGreaterThanOrEqual(before)
     expect(where.transactionDate.lte.getTime()).toBeLessThanOrEqual(Date.now())
     const { prompt } = vi.mocked(ai.generateText).mock.lastCall![0] as { prompt: string }
-    expect(prompt).toContain("Ortho-Joints")
+    const input = JSON.parse(prompt.slice(prompt.indexOf("{"), prompt.lastIndexOf("}") + 1))
+    expect(input.opportunities[0].rebateCategories).toEqual(["Ortho-Joints"])
+    expect(vi.mocked(prisma.contractTerm.findMany).mock.lastCall![0]!.where).toMatchObject({
+      id: { in: ["term-joint"] },
+    })
   })
 
   it("returns the cached response on second call (no AI hit)", async () => {

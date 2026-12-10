@@ -75,8 +75,9 @@ export const renewalBriefPerformanceSchema = z.object({
     ),
   captureRate: z
     .number()
+    .nullable()
     .describe(
-      "Earned rebate / max-possible rebate, 0-1 fraction",
+      "Earned rebate / max-possible rebate, 0-1 fraction; null when the maximum is unknown",
     ),
   missedTiers: z.array(renewalBriefMissedTierSchema),
 })
@@ -194,6 +195,10 @@ export const renewalBriefInputSchema = z
     rebateHistory: z.array(renewalBriefInputRebateSchema),
     periodHistory: z.array(renewalBriefInputPeriodSchema),
     tierPeriods: z.array(renewalBriefInputTierPeriodSchema),
+    contractSpendToDate: z
+      .number()
+      .nullable()
+      .describe("Contract spend to date, given only when tierPeriods is empty"),
     amendmentHistory: z.array(renewalBriefInputAmendmentSchema),
   })
   .describe(

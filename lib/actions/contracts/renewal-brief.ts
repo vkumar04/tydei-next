@@ -10,6 +10,7 @@ import { serialize } from "@/lib/serialize"
 import { claudeModel } from "@/lib/ai/config"
 import { recordClaudeUsage } from "@/lib/ai/record-usage"
 import { buildAccrualTimelineForContract } from "@/lib/contracts/accrual-timeline/build-timeline"
+import { loadContractsAccrualSpend } from "@/lib/contracts/contract-accrual-spend"
 import { formatRebateMethodLabel } from "@/lib/contracts/rebate-method-label"
 import {
   renewalBriefSchema,
@@ -33,7 +34,8 @@ Your job: produce a 1-page negotiation primer with:
 
 Rules:
 - Every number you emit must be derivable from the input — do not invent numbers. If uncertain, leave quantifiedImpact / estimatedCost null.
-- tierPeriods is the only source for spend. Never derive spend from a rebate amount. tierAchieved 0 means spend stayed below the first tier, so no rebate was due: that is a missed tier, not a missing record.
+- tierPeriods is the only source for spend when it has rows. Never derive spend from a rebate amount. tierAchieved 0 means spend stayed below the first tier, so no rebate was due: that is a missed tier, not a missing record.
+- When tierPeriods is empty the contract has no spend tiers (for example volume, carve-out or market-share terms). Then totalSpend is contractSpendToDate, projectedFullSpend extends it to the expiration at its average monthly pace, captureRate is null, missedTiers is empty, and you never describe spend as reaching or missing a tier.
 - A period with inProgress true has not been settled: never count it as a missed tier.
 - performanceSummary.totalSpend is the sum of qualifyingSpend over the periods of the term with the largest spend (terms can cover the same purchases, so never add terms together). projectedFullSpend is that total extended to the contract's expiration at the average of the settled periods.
 - Evaluation and payment frequency are each term's evaluationPeriod and paymentTiming.
@@ -100,7 +102,7 @@ export async function generateRenewalBrief(
         ),
         totalSpend: 0,
         projectedFullSpend: 0,
-        captureRate: 0,
+        captureRate: null,
         missedTiers: [],
       },
       primaryAsks: [],
@@ -108,9 +110,7 @@ export async function generateRenewalBrief(
     })
   }
 
-  const timeline = await buildAccrualTimelineForContract(contract, session.facility.id, {
-    spendBasis: "accrual",
-  })
+  const { tierPeriods, contractSpendToDate } = await loadBriefSpend(contract, session.facility.id)
 
   const input: RenewalBriefInput = {
     contract: {
@@ -167,7 +167,8 @@ export async function generateRenewalBrief(
       rebateCollected: Number(p.rebateCollected ?? 0),
       tierAchieved: p.tierAchieved ?? null,
     })),
-    tierPeriods: timeline.tierPeriods.map((p) => ({
+    contractSpendToDate,
+    tierPeriods: tierPeriods.map((p) => ({
       termId: p.termId,
       periodStart: p.periodStart,
       periodEnd: p.periodEnd,
@@ -281,6 +282,26 @@ Produce the JSON response exactly matching the schema. Use rebateHistory and tie
   })
 
   return serialize(response)
+}
+
+async function loadBriefSpend(
+  contract: Parameters<typeof buildAccrualTimelineForContract>[0],
+  facilityId: string,
+) {
+  try {
+    const { tierPeriods } = await buildAccrualTimelineForContract(contract, facilityId, {
+      spendBasis: "accrual",
+    })
+    if (tierPeriods.length > 0) return { tierPeriods, contractSpendToDate: null }
+    const spend = await loadContractsAccrualSpend([contract], facilityId, {
+      from: contract.effectiveDate,
+      to: new Date(),
+    })
+    return { tierPeriods, contractSpendToDate: spend.get(contract.id) ?? 0 }
+  } catch (err) {
+    console.error("[generateRenewalBrief]", err, { facilityId, contractId: contract.id })
+    throw new Error("Renewal brief generation failed (contract spend could not be loaded).")
+  }
 }
 
 function hashInput(input: RenewalBriefInput): string {

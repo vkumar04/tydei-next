@@ -69,6 +69,8 @@ export function formatPdfDollars(n: number): string {
   return Number.isFinite(n) ? PDF_DOLLARS.format(n) : ""
 }
 
+export const plusSign = (value: number) => (value > 0 ? "+" : "")
+
 export function formatPdfPercent(n: number): string {
   return Number.isFinite(n) ? `${n.toFixed(1)}%` : ""
 }

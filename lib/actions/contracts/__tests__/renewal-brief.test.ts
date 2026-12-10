@@ -121,6 +121,10 @@ vi.mock("@/lib/contracts/accrual-timeline/build-timeline", () => ({
   })),
 }))
 
+vi.mock("@/lib/contracts/contract-accrual-spend", () => ({
+  loadContractsAccrualSpend: vi.fn(async () => new Map([["ctr-1", 267_023.09]])),
+}))
+
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: {
@@ -260,6 +264,23 @@ describe("generateRenewalBrief server action", () => {
       [398_839, 0, false],
       [510_691, 0, true],
     ])
+  })
+
+  it("gives a contract without spend tiers its spend to date instead of tier periods", async () => {
+    aiResponse = validBriefPayload()
+    const timeline = await import("@/lib/contracts/accrual-timeline/build-timeline")
+    vi.mocked(timeline.buildAccrualTimelineForContract).mockResolvedValueOnce({
+      tierPeriods: [],
+    } as never)
+    const { generateRenewalBrief } = await import(
+      "@/lib/actions/contracts/renewal-brief"
+    )
+    const ai = await import("ai")
+    await generateRenewalBrief("ctr-1")
+    const { prompt } = vi.mocked(ai.generateText).mock.lastCall![0] as { prompt: string }
+    const input = JSON.parse(prompt.slice(prompt.indexOf("{"), prompt.lastIndexOf("}") + 1))
+    expect(input.tierPeriods).toEqual([])
+    expect(input.contractSpendToDate).toBe(267_023.09)
   })
 
   it("returns the cached response on second call (no AI hit)", async () => {

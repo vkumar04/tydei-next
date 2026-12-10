@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { plusSign } from "@/lib/pdf/opportunity-report"
-import { formatPdfDollars, formatPdfPercent } from "@/lib/reports/export-formatters"
+import { formatPdfDollars, formatPdfPercent, plusSign } from "@/lib/reports/export-formatters"
 
 describe("vendor PDF number formats", () => {
   it("prints dollars and percents with their units", () => {

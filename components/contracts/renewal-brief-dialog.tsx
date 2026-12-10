@@ -38,6 +38,10 @@ interface RenewalBriefDialogProps {
   onOpenChange: (open: boolean) => void
 }
 
+export function captureRateLabel(rate: number | null): string {
+  return rate === null ? "—" : `${Math.round(rate * 100)}%`
+}
+
 export function RenewalBriefDialog({
   contractId,
   contractName,
@@ -162,7 +166,7 @@ function BriefBody({ brief }: { brief: RenewalBrief }) {
           />
           <Stat
             label="Capture rate"
-            value={`${Math.round(brief.performanceSummary.captureRate * 100)}%`}
+            value={captureRateLabel(brief.performanceSummary.captureRate)}
           />
         </div>
 
@@ -331,7 +335,7 @@ export function briefToMarkdown(
     `- **Projected full-term spend:** ${formatCurrency(perf.projectedFullSpend)}`,
   )
   lines.push(
-    `- **Capture rate:** ${Math.round(perf.captureRate * 100)}%`,
+    `- **Capture rate:** ${captureRateLabel(perf.captureRate)}`,
   )
   lines.push("")
 
