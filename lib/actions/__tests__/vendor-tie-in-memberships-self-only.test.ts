@@ -57,7 +57,9 @@ beforeEach(() => {
       },
     },
   ])
-  contractFindManyMock.mockResolvedValue([{ id: "c-stryker-1" }])
+  contractFindManyMock.mockResolvedValue([
+    { id: "c-stryker-1", vendorId: "vendor-stryker", additionalVendorIds: [] },
+  ])
   cogAggregateMock.mockResolvedValue({ _sum: { extendedPrice: 80_000 } })
 })
 

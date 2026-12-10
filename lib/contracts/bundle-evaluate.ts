@@ -22,6 +22,7 @@ export interface BundleMemberInput {
   weightPercent: number
   rebateContribution: number | null
   currentSpend: number
+  countsAllPurchases?: boolean
 }
 
 export interface BundleMemberStatus extends BundleMemberInput {

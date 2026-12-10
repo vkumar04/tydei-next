@@ -29,6 +29,15 @@ export interface ClosedPeriodTermSpend {
   share: number
 }
 
+export interface TermTierPeriod {
+  termId: string
+  periodStart: string
+  periodEnd: string
+  tierSpend: number
+  tierAchieved: number
+  open: boolean
+}
+
 export interface PayableAtSpend {
   earned: number
   payable: number

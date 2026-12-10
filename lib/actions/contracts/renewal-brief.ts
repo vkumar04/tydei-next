@@ -9,6 +9,7 @@ import { prisma } from "@/lib/db"
 import { serialize } from "@/lib/serialize"
 import { claudeModel } from "@/lib/ai/config"
 import { recordClaudeUsage } from "@/lib/ai/record-usage"
+import { buildAccrualTimelineForContract } from "@/lib/contracts/accrual-timeline/build-timeline"
 import { formatRebateMethodLabel } from "@/lib/contracts/rebate-method-label"
 import {
   renewalBriefSchema,
@@ -22,18 +23,22 @@ const CACHE_TTL_MS = 60 * 60 * 1000
 const MAX_OUTPUT_TOKENS = 12000
 
 const SYSTEM_PROMPT = `You are a contract-renewal advisor for medical facility procurement teams.
-You will receive a contract with its terms, tiers, full earned-rebate history, period rollups, and amendment history.
+You will receive a contract with its terms, tiers, full earned-rebate history, period rollups, the qualifying spend and tier of every evaluation period (tierPeriods), and amendment history.
 
 Your job: produce a 1-page negotiation primer with:
 (a) a 2-sentence executive summary,
-(b) a performance summary quantifying capture rate + any missed tiers by quarter,
+(b) a performance summary quantifying capture rate + any missed tiers by evaluation period,
 (c) 3-6 ranked primary asks each with rationale + quantified impact when derivable,
 (d) 2-4 concessions the facility could offer in return.
 
 Rules:
 - Every number you emit must be derivable from the input — do not invent numbers. If uncertain, leave quantifiedImpact / estimatedCost null.
-- Quarters in missedTiers should use a compact label like "2025-Q2".
-- captureRate is earned rebate / maximum-possible rebate, expressed as a 0-1 fraction.
+- tierPeriods is the only source for spend. Never derive spend from a rebate amount. tierAchieved 0 means spend stayed below the first tier, so no rebate was due: that is a missed tier, not a missing record.
+- A period with inProgress true has not been settled: never count it as a missed tier.
+- performanceSummary.totalSpend is the sum of qualifyingSpend over the periods of the term with the largest spend (terms can cover the same purchases, so never add terms together). projectedFullSpend is that total extended to the contract's expiration at the average of the settled periods.
+- Evaluation and payment frequency are each term's evaluationPeriod and paymentTiming.
+- Label a missed tier by its own period: "2025-Q2" for a quarter, "Jun 2023-May 2024" for a year.
+- captureRate is earned rebate / maximum-possible rebate (settled periods' qualifyingSpend at the top tier's rate), expressed as a 0-1 fraction.
 - tierValue units: tier rebateValue is stored as a fraction (e.g., 0.02 = 2%). Interpret accordingly.
 - Rank primary asks so rank 1 has the highest expected value.
 - Keep the executive summary to 2-3 sentences.
@@ -58,7 +63,10 @@ export async function generateRenewalBrief(
       vendor: { select: { id: true, name: true } },
       terms: {
         include: { tiers: { orderBy: { tierNumber: "asc" } } },
+        orderBy: { createdAt: "asc" },
       },
+      productCategory: { select: { name: true } },
+      contractFacilities: { select: { facilityId: true } },
       rebates: {
         orderBy: { payPeriodStart: "asc" },
       },
@@ -100,6 +108,10 @@ export async function generateRenewalBrief(
     })
   }
 
+  const timeline = await buildAccrualTimelineForContract(contract, session.facility.id, {
+    spendBasis: "accrual",
+  })
+
   const input: RenewalBriefInput = {
     contract: {
       id: contract.id,
@@ -111,8 +123,6 @@ export async function generateRenewalBrief(
       expirationDate: contract.expirationDate.toISOString(),
       totalValue: Number(contract.totalValue ?? 0),
       annualValue: Number(contract.annualValue ?? 0),
-      performancePeriod: String(contract.performancePeriod),
-      rebatePayPeriod: String(contract.rebatePayPeriod),
       autoRenewal: Boolean(contract.autoRenewal),
     },
     terms: contract.terms.map((t) => ({
@@ -121,6 +131,9 @@ export async function generateRenewalBrief(
       termType: String(t.termType),
       baselineType: String(t.baselineType),
       rebateMethod: formatRebateMethodLabel(t.rebateMethod),
+      evaluationPeriod: String(t.evaluationPeriod),
+      paymentTiming: String(t.paymentTiming),
+      categories: t.appliesTo === "specific_category" ? t.categories : [],
       effectiveStart: t.effectiveStart.toISOString(),
       effectiveEnd: t.effectiveEnd.toISOString(),
       spendBaseline:
@@ -153,6 +166,14 @@ export async function generateRenewalBrief(
       rebateEarned: Number(p.rebateEarned ?? 0),
       rebateCollected: Number(p.rebateCollected ?? 0),
       tierAchieved: p.tierAchieved ?? null,
+    })),
+    tierPeriods: timeline.tierPeriods.map((p) => ({
+      termId: p.termId,
+      periodStart: p.periodStart,
+      periodEnd: p.periodEnd,
+      inProgress: p.open,
+      qualifyingSpend: p.tierSpend,
+      tierAchieved: p.tierAchieved,
     })),
     amendmentHistory: contract.changeProposals.map((cp) => ({
       id: cp.id,
@@ -187,7 +208,7 @@ NOW: ${new Date().toISOString()}
 INPUT CONTEXT (JSON):
 ${JSON.stringify(input, null, 2)}
 
-Produce the JSON response exactly matching the schema. Use the rebateHistory + periodHistory to compute capture rate and missed tiers. Cite specific quarters where possible. Do not invent numbers.`
+Produce the JSON response exactly matching the schema. Use rebateHistory and tierPeriods to compute capture rate and missed tiers. Cite specific periods where possible. Do not invent numbers.`
 
   let response: RenewalBrief
   let rawOutput: unknown

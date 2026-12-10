@@ -48,6 +48,8 @@ export interface OpportunityReportPayload {
   }[]
 }
 
+export const plusSign = (value: number) => (value > 0 ? "+" : "")
+
 export function generateOpportunityReportPDF(
   payload: OpportunityReportPayload,
 ): Uint8Array {
@@ -140,9 +142,9 @@ export function generateOpportunityReportPDF(
       ["Win probability", pct(engine.winProbability)],
       [
         "Incremental revenue",
-        `+${formatCompactCurrency(engine.incrementalRevenue)} (${formatCompactCurrency(engine.currentRevenue)} → ${formatCompactCurrency(engine.targetRevenue)})`,
+        `${plusSign(engine.incrementalRevenue)}${formatCompactCurrency(engine.incrementalRevenue)} (${formatCompactCurrency(engine.currentRevenue)} to ${formatCompactCurrency(engine.targetRevenue)})`,
       ],
-      ["Net unit impact", `+${Math.round(engine.netUnitImpact)}`],
+      ["Net unit impact", `${plusSign(engine.netUnitImpact)}${Math.round(engine.netUnitImpact)}`],
       ["Territory recurring revenue", formatCompactCurrency(engine.territoryRecurringRevenue)],
       ["Capital / robotic revenue", formatCompactCurrency(engine.capitalRoboticRevenue)],
       ["Opportunity score", `${score.overall} / 100`],

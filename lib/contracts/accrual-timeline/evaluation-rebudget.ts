@@ -83,6 +83,20 @@ export function applyEvaluationRebudget(ctx: {
       if (openTailMonth && openTailRow && openTailRow.accruedAmount !== 0) {
         projectedByMonth.set(openTailMonth, openTailRow.accruedAmount)
       }
+      r.closedTierPeriods = (grid?.windows ?? []).flatMap((w) => {
+        const row = byMonth.get(monthKeyOf(w.periodStart))
+        if (!row) return []
+        return [
+          {
+            termId: term.id,
+            periodStart: w.periodStart.toISOString(),
+            periodEnd: w.periodEnd.toISOString(),
+            tierSpend: Math.max(0, spendForWindow(w) - (row.growthBaselineApplied ?? 0)),
+            tierAchieved: row.tierAchieved,
+            open: false,
+          },
+        ]
+      })
       const lastClosed = grid?.windows.at(-1)
       const lastClosedRow = lastClosed ? byMonth.get(monthKeyOf(lastClosed.periodStart)) : undefined
       if (lastClosed && lastClosedRow) {
@@ -149,6 +163,14 @@ export function applyEvaluationRebudget(ctx: {
           },
         )
       : []
+    r.closedTierPeriods = buckets.map((b) => ({
+      termId: term.id,
+      periodStart: b.periodStart.toISOString(),
+      periodEnd: b.periodEnd.toISOString(),
+      tierSpend: b.qualifyingSpend,
+      tierAchieved: b.tierAchieved,
+      open: false,
+    }))
     const lastBucket = buckets.at(-1)
     if (lastBucket) {
       r.lastClosedPeriod = {

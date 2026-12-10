@@ -133,6 +133,11 @@ export function ContractTieInCard({ contractId }: ContractTieInCardProps) {
                     ) : (
                       <span className="font-medium">{m.label}</span>
                     )}
+                    {m.countsAllPurchases ? (
+                      <div className="text-xs font-normal text-muted-foreground">
+                        No contract: all purchases at your facility count
+                      </div>
+                    ) : null}
                     {m.contractId && m.vendorName && (
                       <div className="text-xs text-muted-foreground">
                         {m.vendorName}

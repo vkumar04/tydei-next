@@ -75,6 +75,29 @@ function richContract() {
   }
 }
 
+vi.mock("@/lib/contracts/accrual-timeline/build-timeline", () => ({
+  buildAccrualTimelineForContract: vi.fn(async () => ({
+    tierPeriods: [
+      {
+        termId: "t-1",
+        periodStart: "2024-07-01T00:00:00.000Z",
+        periodEnd: "2025-06-30T00:00:00.000Z",
+        tierSpend: 398_839,
+        tierAchieved: 0,
+        open: false,
+      },
+      {
+        termId: "t-1",
+        periodStart: "2025-07-01T00:00:00.000Z",
+        periodEnd: "2026-06-30T00:00:00.000Z",
+        tierSpend: 510_691,
+        tierAchieved: 0,
+        open: true,
+      },
+    ],
+  })),
+}))
+
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: {

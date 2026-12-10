@@ -179,12 +179,9 @@ export function VendorContractDetailClient({
                 | "annual"
                 | null
             }
-            contractTiers={
-              tierTerm?.tiers.map((t) => ({
-                tierNumber: t.tierNumber,
-                spendMin: Number(t.spendMin),
-              })) ?? []
-            }
+            contractId={contract.id}
+            tierTermId={tierTerm?.id ?? null}
+            timelineFetcher={getVendorAccrualTimeline}
           />
         </>
       ),

@@ -730,12 +730,8 @@ export function ContractDetailClient({
                     | "annual"
                     | null
                 }
-                contractTiers={
-                  tierTerm?.tiers.map((t) => ({
-                    tierNumber: t.tierNumber,
-                    spendMin: Number(t.spendMin),
-                  })) ?? []
-                }
+                contractId={contractId}
+                tierTermId={tierTerm?.id ?? null}
               />
             )
           })()}

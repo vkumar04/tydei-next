@@ -17,6 +17,9 @@ vi.mock("@/lib/actions/rebate-optimizer-engine", () => ({
 
 vi.mock("@/lib/db", () => ({
   prisma: {
+    contractTerm: {
+      findMany: vi.fn(async () => []),
+    },
     cOGRecord: {
       groupBy: vi.fn(async () => []),
     },

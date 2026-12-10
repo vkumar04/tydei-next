@@ -174,7 +174,7 @@ function BriefBody({ brief }: { brief: RenewalBrief }) {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Quarter</TableHead>
+                  <TableHead>Period</TableHead>
                   <TableHead>Tier</TableHead>
                   <TableHead className="text-right">Shortfall</TableHead>
                   <TableHead className="text-right">Lost rebate</TableHead>
@@ -337,7 +337,7 @@ export function briefToMarkdown(
 
   if (perf.missedTiers.length > 0) {
     lines.push("### Missed Tiers", "")
-    lines.push("| Quarter | Tier | Shortfall | Lost Rebate |")
+    lines.push("| Period | Tier | Shortfall | Lost Rebate |")
     lines.push("| --- | --- | --- | --- |")
     for (const m of perf.missedTiers) {
       lines.push(

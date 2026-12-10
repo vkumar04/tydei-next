@@ -35,8 +35,8 @@ function sampleContract() {
     expirationDate: new Date("2026-07-01"),
     totalValue: 3_800_000,
     annualValue: 1_900_000,
-    performancePeriod: "quarterly",
-    rebatePayPeriod: "quarterly",
+    performancePeriod: "semi_annual",
+    rebatePayPeriod: "semi_annual",
     autoRenewal: true,
     terms: [
       {
@@ -45,6 +45,10 @@ function sampleContract() {
         termType: "spend_rebate",
         baselineType: "spend_based",
         rebateMethod: "cumulative",
+        evaluationPeriod: "annual",
+        paymentTiming: "quarterly",
+        appliesTo: "specific_category",
+        categories: ["Ortho-Joints"],
         effectiveStart: new Date("2024-07-01"),
         effectiveEnd: new Date("2026-07-01"),
         spendBaseline: 0,
@@ -93,6 +97,29 @@ function sampleContract() {
     changeProposals: [],
   }
 }
+
+vi.mock("@/lib/contracts/accrual-timeline/build-timeline", () => ({
+  buildAccrualTimelineForContract: vi.fn(async () => ({
+    tierPeriods: [
+      {
+        termId: "t-1",
+        periodStart: "2024-07-01T00:00:00.000Z",
+        periodEnd: "2025-06-30T00:00:00.000Z",
+        tierSpend: 398_839,
+        tierAchieved: 0,
+        open: false,
+      },
+      {
+        termId: "t-1",
+        periodStart: "2025-07-01T00:00:00.000Z",
+        periodEnd: "2026-06-30T00:00:00.000Z",
+        tierSpend: 510_691,
+        tierAchieved: 0,
+        open: true,
+      },
+    ],
+  })),
+}))
 
 vi.mock("@/lib/db", () => ({
   prisma: {
@@ -205,6 +232,34 @@ describe("generateRenewalBrief server action", () => {
     expect(result.contractId).toBe("ctr-1")
     expect(result.primaryAsks).toHaveLength(1)
     expect(cacheRows).toHaveLength(1)
+  })
+
+  it("sends each period's qualifying spend and the term's own frequencies, not the contract's", async () => {
+    aiResponse = validBriefPayload()
+    const { generateRenewalBrief } = await import(
+      "@/lib/actions/contracts/renewal-brief"
+    )
+    const ai = await import("ai")
+    await generateRenewalBrief("ctr-1")
+    const { prompt } = vi.mocked(ai.generateText).mock.lastCall![0] as { prompt: string }
+    const json = prompt.slice(prompt.indexOf("{"), prompt.lastIndexOf("}") + 1)
+    const input = JSON.parse(json)
+    expect(input.terms[0]).toMatchObject({
+      evaluationPeriod: "annual",
+      paymentTiming: "quarterly",
+      categories: ["Ortho-Joints"],
+    })
+    expect(prompt).not.toContain("semi_annual")
+    expect(
+      input.tierPeriods.map((p: { qualifyingSpend: number; tierAchieved: number; inProgress: boolean }) => [
+        p.qualifyingSpend,
+        p.tierAchieved,
+        p.inProgress,
+      ]),
+    ).toEqual([
+      [398_839, 0, false],
+      [510_691, 0, true],
+    ])
   })
 
   it("returns the cached response on second call (no AI hit)", async () => {

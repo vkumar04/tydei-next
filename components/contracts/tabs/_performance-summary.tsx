@@ -1,6 +1,7 @@
 "use client"
 
-import { resolveTierBy } from "@/lib/rebates/engine/shared/determine-tier"
+import { TierAchievementCard } from "@/components/contracts/tabs/tier-achievement-card"
+import type { getAccrualTimeline } from "@/lib/actions/contracts/accrual"
 import {
   Tooltip,
   TooltipContent,
@@ -17,14 +18,18 @@ type PeriodData = Awaited<ReturnType<typeof getContractPeriods>>[number]
 export function PerformanceSummary({
   periods,
   totalValue,
-  contractTiers,
+  contractId,
+  tierTermId,
   evaluationPeriod,
   carveOutNotice = false,
+  timelineFetcher,
 }: {
+  contractId: string
+  tierTermId: string | null
+  timelineFetcher?: (contractId: string) => ReturnType<typeof getAccrualTimeline>
   periods: PeriodData[]
   totalValue: number
   carveOutNotice?: boolean
-  contractTiers: Array<{ tierNumber: number; spendMin: number }>
   evaluationPeriod?: "monthly" | "quarterly" | "semi_annual" | "annual" | null
 }) {
   if (periods.length === 0) {
@@ -121,128 +126,13 @@ export function PerformanceSummary({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Tier Achievement</CardTitle>
-          {evaluationPeriod && evaluationPeriod !== "monthly" && (
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Tiers evaluate{" "}
-              {evaluationPeriod === "quarterly"
-                ? "per quarter"
-                : evaluationPeriod === "semi_annual"
-                  ? "every six months"
-                  : "annually"}
-              ; rolled-up rows below combine the underlying monthly buckets so
-              tier qualification matches the term cadence.
-            </p>
-          )}
-        </CardHeader>
-        <CardContent>
-          {carveOutNotice ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">
-              This is a carve-out contract — rebates come from per-SKU
-              carve-out rates, not spend tiers, so there are no tiers to
-              achieve. See the &ldquo;Carve-out rebate&rdquo; card on this tab.
-            </p>
-          ) : (
-          <div className="space-y-3">
-            {(() => {
-              if (
-                !evaluationPeriod ||
-                evaluationPeriod === "monthly" ||
-                sorted.length === 0
-              ) {
-                return sorted
-              }
-              const widthMonths =
-                evaluationPeriod === "quarterly"
-                  ? 3
-                  : evaluationPeriod === "semi_annual"
-                    ? 6
-                    : 12
-              const buckets = new Map<
-                string,
-                {
-                  id: string
-                  periodStart: Date
-                  periodEnd: Date
-                  totalSpend: number
-                  rebateEarned: number
-                  tierAchieved: number | null
-                }
-              >()
-              for (const p of sorted) {
-                const start = new Date(p.periodStart)
-                const y = start.getUTCFullYear()
-                const m = start.getUTCMonth()
-                let bucketIdx: number
-                if (widthMonths === 3) bucketIdx = Math.floor(m / 3)
-                else if (widthMonths === 6) bucketIdx = Math.floor(m / 6)
-                else bucketIdx = 0
-                const key = `${y}-${bucketIdx}`
-                const bStartMonth = bucketIdx * widthMonths
-                const bStart = new Date(Date.UTC(y, bStartMonth, 1))
-                const bEnd = new Date(
-                  Date.UTC(y, bStartMonth + widthMonths, 0),
-                )
-                const existing = buckets.get(key)
-                if (existing) {
-                  existing.totalSpend += Number(p.totalSpend ?? 0)
-                  existing.rebateEarned += Number(p.rebateEarned ?? 0)
-                } else {
-                  buckets.set(key, {
-                    id: `rollup-${key}`,
-                    periodStart: bStart,
-                    periodEnd: bEnd,
-                    totalSpend: Number(p.totalSpend ?? 0),
-                    rebateEarned: Number(p.rebateEarned ?? 0),
-                    tierAchieved: null,
-                  })
-                }
-              }
-              return Array.from(buckets.values()).sort(
-                (a, b) =>
-                  a.periodStart.getTime() - b.periodStart.getTime(),
-              )
-            })().map((p) => {
-              const periodSpend = Number(p.totalSpend)
-              const periodEarned = Number(p.rebateEarned ?? 0)
-              let derivedTier: number | null =
-                resolveTierBy(
-                  periodSpend,
-                  contractTiers,
-                  (t) => t.spendMin,
-                  "EXCLUSIVE",
-                )?.tierNumber ?? null
-              if (derivedTier == null && p.tierAchieved != null) {
-                derivedTier = p.tierAchieved
-              }
-              if (
-                derivedTier == null &&
-                contractTiers.length === 1 &&
-                periodEarned > 0
-              ) {
-                derivedTier = contractTiers[0].tierNumber
-              }
-              return (
-                <div
-                  key={p.id}
-                  className="flex items-center justify-between rounded-md border px-3 py-2"
-                >
-                  <span className="text-sm text-muted-foreground">
-                    {formatCalendarDate(p.periodStart)} &ndash;{" "}
-                    {formatCalendarDate(p.periodEnd)}
-                  </span>
-                  <span className="text-sm font-medium">
-                    {derivedTier != null ? `Tier ${derivedTier}` : "N/A"}
-                  </span>
-                </div>
-              )
-            })}
-          </div>
-          )}
-        </CardContent>
-      </Card>
+      <TierAchievementCard
+        contractId={contractId}
+        termId={tierTermId}
+        evaluationPeriod={evaluationPeriod}
+        carveOutNotice={carveOutNotice}
+        fetcher={timelineFetcher}
+      />
     </div>
   )
 }

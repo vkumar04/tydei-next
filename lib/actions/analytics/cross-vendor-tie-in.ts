@@ -7,6 +7,7 @@ import { serialize } from "@/lib/serialize"
 import type { CrossVendorResult } from "@/lib/contracts/tie-in-compliance"
 import {
   bundleMemberSpendWhere,
+  loadUncontractedVendorIds,
   computeCrossVendorTieInStatus,
 } from "@/lib/contracts/bundle-compute"
 import { contractsPrimaryOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
@@ -145,22 +146,30 @@ async function _getVendorCrossVendorTieInMembershipsImpl(): Promise<
   await Promise.all(
     memberships.map(async (m) => {
       const t = m.crossVendorTieIn
-      const ownContracts = await prisma.contract.findMany({
-        where: {
-          AND: [
-            contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
-            contractsOwnedByFacility(t.facilityId),
-          ],
-        },
-        select: { id: true },
-      })
+      const [ownContracts, uncontractedVendorIds] = await Promise.all([
+        prisma.contract.findMany({
+          where: {
+            AND: [
+              contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
+              contractsOwnedByFacility(t.facilityId),
+            ],
+          },
+          select: { id: true },
+        }),
+        loadUncontractedVendorIds(prisma, {
+          facilityId: t.facilityId,
+          vendorIds: [vendor.id],
+          windowStart: t.effectiveDate,
+          windowEnd: t.expirationDate,
+        }),
+      ])
       const where = bundleMemberSpendWhere(
         { contractId: null, vendorId: vendor.id, contract: null },
         { facilityId: t.facilityId, contractFacilities: [] },
         t.facilityId,
         t.effectiveDate,
         t.expirationDate,
-        ownContracts.map((c) => c.id),
+        { contractIds: ownContracts.map((c) => c.id), uncontractedVendorIds },
       )
       const agg = where
         ? await prisma.cOGRecord.aggregate({ where, _sum: { extendedPrice: true } })
