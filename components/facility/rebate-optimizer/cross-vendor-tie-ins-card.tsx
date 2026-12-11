@@ -47,9 +47,9 @@ export function CrossVendorTieInsCard({ facilityId }: { facilityId: string }) {
               <div>
                 <h4 className="font-semibold">{tieIn.name}</h4>
                 <p className="text-xs text-muted-foreground">
-                  Matched spend {formatCalendarDate(tieIn.effectiveDate)} –{" "}
-                  {formatCalendarDate(tieIn.expirationDate)}. Rebates are projected from
-                  spend so far, not earned.
+                  Spend {formatCalendarDate(tieIn.effectiveDate)} –{" "}
+                  {formatCalendarDate(tieIn.expirationDate)}, matched to each vendor&apos;s
+                  contract unless noted. Rebates are projected from spend so far, not earned.
                 </p>
                 <p className="text-xs text-muted-foreground">
                   Bonus {tieIn.facilityBonusRate}% on total spend when{" "}
@@ -102,6 +102,11 @@ export function CrossVendorTieInsCard({ facilityId }: { facilityId: string }) {
                       {bundleMinimumMetPctLabel(m.metPct, m.compliant)})
                     </span>
                   </div>
+                  {m.countsAllPurchases ? (
+                    <p className="mb-1 text-xs text-muted-foreground">
+                      No contract: all purchases at your facility count
+                    </p>
+                  ) : null}
                   <Progress
                     value={m.metPct}
                     className={
