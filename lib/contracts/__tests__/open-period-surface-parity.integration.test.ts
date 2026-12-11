@@ -197,7 +197,7 @@ d("open-period projection surfaces agree (real DB)", () => {
   beforeAll(async () => {
     const fac =
       (await prisma.facility.findFirst({ where: { name: "Lighthouse Surgical Center" } })) ??
-      (await prisma.facility.findFirstOrThrow())
+      (await prisma.facility.findFirstOrThrow({ orderBy: { createdAt: "asc" } }))
     facilityId = fac.id
   })
 

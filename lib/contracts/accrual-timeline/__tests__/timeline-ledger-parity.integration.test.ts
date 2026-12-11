@@ -159,9 +159,9 @@ d("accrual timeline ↔ engine-written ledger parity (real DB)", () => {
     const fac =
       (await prisma.facility.findFirst({
         where: { name: "Lighthouse Surgical Center" },
-      })) ?? (await prisma.facility.findFirstOrThrow())
+      })) ?? (await prisma.facility.findFirstOrThrow({ orderBy: { createdAt: "asc" } }))
     facilityId = fac.id
-    vendorId = (await prisma.vendor.findFirstOrThrow()).id
+    vendorId = (await prisma.vendor.findFirstOrThrow({ orderBy: { createdAt: "asc" } })).id
   })
 
   afterAll(async () => {
