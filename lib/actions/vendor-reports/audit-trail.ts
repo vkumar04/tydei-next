@@ -8,6 +8,7 @@ import {
 } from "@/lib/actions/contracts-vendor-auth"
 import { serialize } from "@/lib/serialize"
 import {
+  auditLineDateRange,
   buildLedgerRebateCalcAudit,
   type LedgerRebateCalcAudit,
 } from "@/lib/reports/ledger-audit"
@@ -23,7 +24,6 @@ import {
   type OpenPeriodTierProgress,
 } from "@/lib/contracts/open-period-tier-progress"
 
-const DAY_MS = 86_400_000
 const VENDOR_AUDIT_LINE_QUERY_CAP = 5_000
 
 export async function getVendorRebateCalculationAudit(
@@ -73,12 +73,12 @@ export async function getVendorRebateCalculationAudit(
   const ladderTerm =
     openPeriodLadderTerm(contract.terms, projection) ?? contract.terms[0] ?? null
 
-  const windowStart = openPeriod
-    ? new Date(openPeriod.periodStart)
-    : contract.effectiveDate
-  const windowEnd = openPeriod
-    ? new Date(openPeriod.periodEnd)
-    : contract.expirationDate
+  const lineDates = auditLineDateRange({
+    openPeriod,
+    effectiveDate: contract.effectiveDate,
+    expirationDate: contract.expirationDate,
+    asOf,
+  })
   const facilityIds = contractParticipatingFacilityIds(contract)
   const lines =
     facilityIds.length === 0
@@ -87,10 +87,7 @@ export async function getVendorRebateCalculationAudit(
           where: {
             contractId: contract.id,
             ...cogFacilityWhere(facilityIds),
-            transactionDate: {
-              gte: windowStart,
-              lt: new Date(windowEnd.getTime() + DAY_MS),
-            },
+            transactionDate: lineDates,
           },
           select: {
             id: true,

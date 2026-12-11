@@ -129,6 +129,7 @@ export const renewalBriefInputTierSchema = z.object({
   spendMax: z.number().nullable().optional(),
   rebateType: z.string(),
   rebateValue: z.number(),
+  rebateLabel: z.string(),
 })
 
 export const renewalBriefInputTermSchema = z.object({

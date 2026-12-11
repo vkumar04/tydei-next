@@ -252,6 +252,9 @@ function PricingAnalysisResults({
             {s.totalItems} rows · {s.itemsWithCOGMatch} matched to COG ·
             {" "}
             {s.itemsWithoutCOGMatch} unmatched
+            {s.unmatchedProposedAnnualSpend > 0
+              ? ` · ${formatCurrency(s.unmatchedProposedAnnualSpend)} proposed spend on unmatched rows`
+              : ""}
           </CardDescription>
         </CardHeader>
         <CardContent>

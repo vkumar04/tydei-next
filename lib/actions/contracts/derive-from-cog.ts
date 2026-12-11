@@ -41,14 +41,15 @@ export async function deriveContractTotalFromCOG(
 
   const { facility } = await requireFacility()
 
-  const annualSince = new Date()
+  const now = new Date()
+  const annualSince = new Date(now)
   annualSince.setMonth(annualSince.getMonth() - annualWindowMonths)
 
   const annualAgg = await prisma.cOGRecord.aggregate({
     where: {
       facilityId: facility.id,
       vendorId,
-      transactionDate: { gte: annualSince },
+      transactionDate: { gte: annualSince, lte: now },
     },
     _sum: { extendedPrice: true },
   })
@@ -61,7 +62,6 @@ export async function deriveContractTotalFromCOG(
   let windowMonthsObserved: number | null = null
 
   if (effective && expiration && expiration.getTime() > effective.getTime()) {
-    const now = new Date()
     const historicalEnd = expiration.getTime() < now.getTime() ? expiration : now
     windowMonthsObserved = monthsBetween(effective, expiration)
 

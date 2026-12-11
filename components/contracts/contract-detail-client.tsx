@@ -36,6 +36,7 @@ import {
   calculateTierProgress,
   tierProgressEngineTiers,
 } from "@/lib/contracts/tier-progress"
+import { commitmentSpendPeriodLabel } from "@/lib/contracts/commitment-progress"
 import { projectedRunRateRebate } from "@/lib/contracts/projected-rebate"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
 import type { TierLike, RebateMethodName } from "@/lib/rebates/calculate"
@@ -246,12 +247,18 @@ export function ContractDetailClient({
     const termTierStateMap = (
       contract as { termTierState?: Record<string, TermTierState> }
     ).termTierState
-    const tierSpend =
-      firstTermWithTiers && termTierStateMap?.[firstTermWithTiers.id] !== undefined
-        ? termTierStateMap[firstTermWithTiers.id].tierSpend
-        : firstTermWithTiers && termScopedSpendMap?.[firstTermWithTiers.id] !== undefined
-          ? termScopedSpendMap[firstTermWithTiers.id]
-          : totalSpend
+    const tierStateSpend = firstTermWithTiers
+      ? termTierStateMap?.[firstTermWithTiers.id]?.tierSpend
+      : undefined
+    const scopedSpend = firstTermWithTiers
+      ? termScopedSpendMap?.[firstTermWithTiers.id]
+      : undefined
+    const openWindowSpend = tierStateSpend ?? scopedSpend
+    const tierSpend = openWindowSpend ?? totalSpend
+    const tierSpendPeriodLabel = commitmentSpendPeriodLabel({
+      openWindow: openWindowSpend !== undefined,
+      evaluationPeriod: firstTermWithTiers?.evaluationPeriod,
+    })
     const tierProgress =
       tiersForEngine && tiersForEngine.length > 0
         ? calculateTierProgress(tierSpend, tiersForEngine, tierMethod)
@@ -287,6 +294,8 @@ export function ContractDetailClient({
       daysUntilExpiration,
       expirationDate: contract.expirationDate,
       tierProgress,
+      tierSpend,
+      tierSpendPeriodLabel,
       currentTierSourceTier,
       atTopTier,
       hasTiers: !!tierProgress,

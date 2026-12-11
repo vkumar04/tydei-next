@@ -25,6 +25,11 @@ import {
 } from "@/lib/renewals/performance-history"
 import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
 import { withBucketedRebates } from "@/lib/reports/rebate-period-buckets"
+import {
+  loadContractsAccrualDailySpend,
+  type AccrualSpendContract,
+} from "@/lib/contracts/contract-accrual-spend"
+import { loadContractsMatchedDailySpend } from "@/lib/contracts/contract-matched-spend"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
 import type { VendorRenewalStageOverrideView } from "@/lib/renewals/vendor-stages"
@@ -348,7 +353,16 @@ export async function getContractPerformanceHistory(
       )
   const owned = await prisma.contract.findFirst({
     where: { AND: [{ id: contractId }, tenantWhere] },
-    select: { id: true },
+    select: {
+      id: true,
+      vendorId: true,
+      additionalVendorIds: true,
+      facilityId: true,
+      contractFacilities: { select: { facilityId: true } },
+      effectiveDate: true,
+      expirationDate: true,
+      terms: { select: { appliesTo: true, categories: true } },
+    },
   })
   if (!owned) return []
 
@@ -381,13 +395,18 @@ export async function getContractPerformanceHistory(
     periodEnd: new Date(Date.UTC(year, 11, 31)),
   }))
 
+  const spendPeriods =
+    periods.length > 0
+      ? periods.map((p) => ({
+          periodStart: p.periodStart,
+          periodEnd: p.periodEnd,
+          totalSpend: Number(p.totalSpend),
+          compliance: null,
+        }))
+      : await yearlyContractSpend(owned, facilityId)
+
   return buildRealPerformanceHistory({
-    periods: periods.map((p) => ({
-      periodStart: p.periodStart,
-      periodEnd: p.periodEnd,
-      totalSpend: Number(p.totalSpend),
-      compliance: null,
-    })),
+    periods: spendPeriods,
     accruals: withBucketedRebates(yearWindows, rebates).map((w) => ({
       periodStart: w.periodStart,
       periodEnd: w.periodEnd,
@@ -396,3 +415,30 @@ export async function getContractPerformanceHistory(
   })
 }
 
+async function yearlyContractSpend(
+  contract: AccrualSpendContract & { effectiveDate: Date; expirationDate: Date },
+  callerFacilityId: string | null,
+): Promise<
+  { periodStart: Date; periodEnd: Date; totalSpend: number; compliance: null }[]
+> {
+  const now = new Date()
+  const window = {
+    from: contract.effectiveDate,
+    to: contract.expirationDate.getTime() < now.getTime() ? contract.expirationDate : now,
+  }
+  if (window.to.getTime() < window.from.getTime()) return []
+  const daily = callerFacilityId
+    ? await loadContractsAccrualDailySpend([contract], callerFacilityId, window)
+    : await loadContractsMatchedDailySpend([contract], window)
+  const byYear = new Map<number, number>()
+  for (const d of daily.get(contract.id) ?? []) {
+    const year = d.day.getUTCFullYear()
+    byYear.set(year, (byYear.get(year) ?? 0) + d.spend)
+  }
+  return [...byYear.entries()].map(([year, totalSpend]) => ({
+    periodStart: new Date(Date.UTC(year, 0, 1)),
+    periodEnd: new Date(Date.UTC(year, 11, 31)),
+    totalSpend,
+    compliance: null,
+  }))
+}

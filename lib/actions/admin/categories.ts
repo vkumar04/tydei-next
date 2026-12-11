@@ -41,7 +41,8 @@ export async function adminListCategories(): Promise<AdminCategoryRow[]> {
       facilityId: true,
       createdAt: true,
       facility: { select: { name: true } },
-      _count: { select: { contracts: true, contractCategories: true } },
+      contracts: { select: { id: true } },
+      contractCategories: { select: { contractId: true } },
     },
     orderBy: [{ facilityId: { sort: "asc", nulls: "first" } }, { name: "asc" }],
   })
@@ -52,7 +53,10 @@ export async function adminListCategories(): Promise<AdminCategoryRow[]> {
       description: r.description,
       facilityId: r.facilityId,
       facilityName: r.facility?.name ?? null,
-      contractCount: Math.max(r._count.contracts, r._count.contractCategories),
+      contractCount: new Set([
+        ...r.contracts.map((c) => c.id),
+        ...r.contractCategories.map((c) => c.contractId),
+      ]).size,
       createdAt: r.createdAt.toISOString(),
     })),
   )

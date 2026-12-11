@@ -158,7 +158,7 @@ export async function getCases(input: {
           },
         },
       },
-      orderBy: { dateOfSurgery: "desc" },
+      orderBy: [{ dateOfSurgery: "desc" }, { id: "desc" }],
       skip: (page - 1) * pageSize,
       take: pageSize,
     }),

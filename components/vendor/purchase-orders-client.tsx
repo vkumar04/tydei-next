@@ -23,6 +23,7 @@ import { POTable } from "./purchase-orders/po-table"
 import { POViewDialog } from "./purchase-orders/po-view-dialog"
 import { POCreateDialog } from "./purchase-orders/po-create-dialog"
 import { VendorPOHero } from "./purchase-orders/po-hero"
+import { vendorPOHeroStats } from "@/lib/vendor/po-hero-stats"
 import { VendorPOControlBar } from "./purchase-orders/po-control-bar"
 import { useNewPOForm } from "./purchase-orders/use-new-po-form"
 import { poStatusConfig } from "./purchase-orders/types"
@@ -100,13 +101,11 @@ export function VendorPurchaseOrdersClient({ vendorId }: VendorPurchaseOrdersCli
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const statusCounts = data?.statusCounts
 
-  const heroStats = {
-    totalPOs: total,
+  const heroStats = vendorPOHeroStats({
+    total,
     totalValue: data?.totalValue ?? 0,
-    pendingApproval: (statusCounts?.pending ?? 0) + (statusCounts?.draft ?? 0),
-    fulfilled: statusCounts?.completed ?? 0,
-    cancelled: statusCounts?.cancelled ?? 0,
-  }
+    statusCounts,
+  })
 
   const tabCounts = {
     all: total,
@@ -233,7 +232,7 @@ export function VendorPurchaseOrdersClient({ vendorId }: VendorPurchaseOrdersCli
         totalValue={heroStats.totalValue}
         pendingApproval={heroStats.pendingApproval}
         fulfilled={heroStats.fulfilled}
-        cancelled={heroStats.cancelled}
+        completionRate={heroStats.completionRate}
         isLoading={isLoading}
       />
 

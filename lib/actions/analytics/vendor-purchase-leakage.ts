@@ -101,7 +101,7 @@ async function _getVendorPurchaseLeakageImpl(input: {
           WHEN any_active.has_any IS NULL THEN 'OFF_CONTRACT'::text
           WHEN any_in_period.has_any IS NULL THEN 'OUT_OF_PERIOD'::text
           WHEN match.unit_price IS NOT NULL
-               AND ABS((cog.unit_cost - match.unit_price) / NULLIF(match.unit_price, 0)) > ${PRICE_VARIANCE_VIOLATION_PCT / 100}
+               AND ABS((cog.unit_cost - match.unit_price) / NULLIF(match.unit_price, 0)) >= ${PRICE_VARIANCE_VIOLATION_PCT / 100}
             THEN 'PRICE_VARIANCE'::text
           ELSE NULL
         END AS reason,
@@ -147,6 +147,7 @@ async function _getVendorPurchaseLeakageImpl(input: {
           AND ctr."effectiveDate"  <= cog.transaction_date
           AND ctr."expirationDate" >= cog.transaction_date
           AND cp."vendorItemNo" = cog.vendor_item_no
+        ORDER BY cp."effectiveDate" DESC NULLS LAST, cp.id ASC
         LIMIT 1
       ) match ON TRUE
     )
@@ -192,7 +193,7 @@ async function _getVendorPurchaseLeakageImpl(input: {
           WHEN any_active.has_any IS NULL THEN 'OFF_CONTRACT'
           WHEN any_in_period.has_any IS NULL THEN 'OUT_OF_PERIOD'
           WHEN match.unit_price IS NOT NULL
-               AND ABS((cog."unitCost" - match.unit_price) / NULLIF(match.unit_price, 0)) > ${PRICE_VARIANCE_VIOLATION_PCT / 100}
+               AND ABS((cog."unitCost" - match.unit_price) / NULLIF(match.unit_price, 0)) >= ${PRICE_VARIANCE_VIOLATION_PCT / 100}
             THEN 'PRICE_VARIANCE'
           ELSE NULL
         END AS reason
@@ -227,6 +228,7 @@ async function _getVendorPurchaseLeakageImpl(input: {
           AND ctr."effectiveDate"  <= cog."transactionDate"
           AND ctr."expirationDate" >= cog."transactionDate"
           AND cp."vendorItemNo" = cog."vendorItemNo"
+        ORDER BY cp."effectiveDate" DESC NULLS LAST, cp.id ASC
         LIMIT 1
       ) match ON TRUE
     ) sub

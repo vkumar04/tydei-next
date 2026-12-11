@@ -5,6 +5,7 @@ import { requireFacility } from "@/lib/actions/auth"
 import { contractOwnershipWhere } from "@/lib/actions/contracts-auth"
 import { serialize } from "@/lib/serialize"
 import {
+  auditLineDateRange,
   buildLedgerRebateCalcAudit,
   type LedgerRebateCalcAudit,
 } from "@/lib/reports/ledger-audit"
@@ -23,8 +24,6 @@ import {
   openPeriodTierProgress,
   type OpenPeriodTierProgress,
 } from "@/lib/contracts/open-period-tier-progress"
-
-const DAY_MS = 86_400_000
 
 export async function getRebateCalculationAudit(
   contractId: string,
@@ -69,19 +68,16 @@ export async function getRebateCalculationAudit(
   const ladderTerm =
     openPeriodLadderTerm(contract.terms, projection) ?? contract.terms[0] ?? null
 
-  const windowStart = openPeriod
-    ? new Date(openPeriod.periodStart)
-    : contract.effectiveDate
-  const windowEnd = openPeriod
-    ? new Date(openPeriod.periodEnd)
-    : contract.expirationDate
+  const lineDates = auditLineDateRange({
+    openPeriod,
+    effectiveDate: contract.effectiveDate,
+    expirationDate: contract.expirationDate,
+    asOf,
+  })
   const vendorIds = contractVendorIds(contract)
   const lines = await prisma.cOGRecord.findMany({
     where: {
-      transactionDate: {
-        gte: windowStart,
-        lt: new Date(windowEnd.getTime() + DAY_MS),
-      },
+      transactionDate: lineDates,
       ...cogFacilityWhere(facilityIds),
       OR: [{ contractId: contract.id }, { vendorId: { in: vendorIds } }],
     },

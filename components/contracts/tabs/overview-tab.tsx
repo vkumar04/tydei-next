@@ -13,6 +13,7 @@ import type { getContract } from "@/lib/actions/contracts/get-contract"
 import type { TierProgressResult } from "@/lib/contracts/tier-progress"
 import { formatCurrency, formatCalendarDate, formatPercent } from "@/lib/formatting"
 import { formatTierRebateLabel } from "@/lib/contracts/tier-rebate-label"
+import { commitmentProgressView } from "@/lib/contracts/commitment-progress"
 import { ContractTieInCard } from "@/components/contracts/contract-tie-in-card"
 import { ContractBundleMembershipsCard } from "@/components/contracts/contract-bundle-memberships-card"
 import { ContractPerformanceCard } from "@/components/contracts/contract-performance-card"
@@ -40,6 +41,8 @@ export interface ContractStats {
   daysUntilExpiration: number
   expirationDate: ContractData["expirationDate"]
   tierProgress: TierProgressResult | null
+  tierSpend: number
+  tierSpendPeriodLabel: string
   currentTierSourceTier: ContractData["terms"][number]["tiers"][number] | null
   atTopTier: boolean
   hasTiers: boolean
@@ -172,68 +175,30 @@ export function OverviewTab({
           <CardContent className="space-y-6">
             {stats && (
               <>
-                {stats.hasTiers &&
-                  stats.tierProgress &&
-                  stats.tierProgress.currentTier && (
+                {stats.hasTiers && stats.tierProgress && (
                     <div className="space-y-2">
                       {(() => {
                         const tp = stats.tierProgress!
-                        const currentTier = tp.currentTier!
-                        const nextTier = tp.nextTier
-                        const atTop = stats.atTopTier
-                        const currentLabel =
-                          currentTier.tierName ??
-                          `Tier ${currentTier.tierNumber}`
-                        const nextLabel = nextTier
-                          ? nextTier.tierName ??
-                            `Tier ${nextTier.tierNumber}`
-                          : null
-                        const rateDisplay = stats.currentTierSourceTier
-                          ? formatTierRebateLabel(
-                              stats.currentTierSourceTier.rebateType,
-                              Number(
-                                stats.currentTierSourceTier.rebateValue,
-                              ),
-                            )
-                          : formatPercent(currentTier.rebateValue)
-                        const firstTermWithTiers = contract.terms?.find(
-                          (t) => t.tiers.length > 0,
-                        )
-                        const sortedTiers = firstTermWithTiers
-                          ? [...firstTermWithTiers.tiers].sort(
-                              (a, b) =>
-                                Number(a.spendMin) - Number(b.spendMin),
-                            )
-                          : []
-                        const baselineSpend = sortedTiers.length
-                          ? Number(sortedTiers[0].spendMin)
-                          : 0
-                        const pastBaseline =
-                          stats.totalSpend >= baselineSpend
-                        const baselinePercent = baselineSpend > 0
-                          ? Math.min(
-                              100,
-                              Math.max(
-                                0,
-                                (stats.totalSpend / baselineSpend) * 100,
-                              ),
-                            )
-                          : 100
-                        const barPct = !pastBaseline
-                          ? Math.round(baselinePercent)
-                          : atTop
-                            ? 100
-                            : Math.round(tp.progressPercent)
-                        const nextThreshold = nextTier?.spendMin ?? 0
+                        const view = commitmentProgressView({
+                          tierSpend: stats.tierSpend,
+                          periodLabel: stats.tierSpendPeriodLabel,
+                          tierProgress: tp,
+                        })
+                        const rateDisplay = !tp.currentTier
+                          ? null
+                          : stats.currentTierSourceTier
+                            ? formatTierRebateLabel(
+                                stats.currentTierSourceTier.rebateType,
+                                Number(
+                                  stats.currentTierSourceTier.rebateValue,
+                                ),
+                              )
+                            : formatPercent(tp.currentTier.rebateValue)
                         return (
                           <>
                             <div className="flex items-center justify-between text-sm">
                               <span className="inline-flex items-center gap-1 text-muted-foreground">
-                                {!pastBaseline
-                                  ? "Spend Progress to Baseline"
-                                  : atTop
-                                    ? "Past baseline · Top Tier Achieved"
-                                    : `Past baseline · ${Math.round(tp.progressPercent)}% to ${nextLabel}`}
+                                {view.headline}
                                 <TooltipProvider>
                                   <Tooltip>
                                     <TooltipTrigger asChild>
@@ -251,6 +216,9 @@ export function OverviewTab({
                                         earning a rebate. Once baseline is
                                         met the bar flips to measure
                                         progress toward the next tier.
+                                        Spend is the tier spend{" "}
+                                        {stats.tierSpendPeriodLabel}, the
+                                        same figure the tier card uses.
                                         Contract Value is a separate
                                         metric shown on the header card.
                                       </p>
@@ -258,40 +226,32 @@ export function OverviewTab({
                                   </Tooltip>
                                 </TooltipProvider>
                               </span>
-                              <span className="font-medium">{barPct}%</span>
+                              <span className="font-medium">{view.barPct}%</span>
                             </div>
                             <Progress
-                              value={barPct}
+                              value={view.barPct}
                               className={
-                                atTop
+                                view.mode === "top"
                                   ? "h-2 opacity-60"
                                   : "h-2"
                               }
                             />
-                            {!pastBaseline ? (
+                            {view.spendCaption && (
                               <p className="text-xs text-muted-foreground">
-                                {formatCurrency(stats.totalSpend)} of{" "}
-                                {formatCurrency(baselineSpend)} to unlock
-                                the first rebate tier ({currentLabel})
+                                {view.spendCaption}
                               </p>
-                            ) : atTop ? (
+                            )}
+                            {view.mode === "top" ? (
                               <p className="text-xs text-muted-foreground">
-                                {currentLabel} rebate rate: {rateDisplay}.
+                                {view.currentLabel} rebate rate: {rateDisplay}.
                                 Keep spending to maximize rebate.
                               </p>
-                            ) : (
-                              <>
-                                <p className="text-xs text-muted-foreground">
-                                  {formatCurrency(stats.totalSpend)} of{" "}
-                                  {formatCurrency(nextThreshold)} to unlock{" "}
-                                  {nextLabel}
-                                </p>
-                                <p className="text-xs text-muted-foreground">
-                                  Currently {currentLabel} · {rateDisplay}{" "}
-                                  rebate
-                                </p>
-                              </>
-                            )}
+                            ) : view.mode === "next_tier" ? (
+                              <p className="text-xs text-muted-foreground">
+                                Currently {view.currentLabel} · {rateDisplay}{" "}
+                                rebate
+                              </p>
+                            ) : null}
                             {(() => {
                               const term = contract.terms?.[0]
                               const mpc =

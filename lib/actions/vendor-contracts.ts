@@ -170,7 +170,7 @@ export async function getVendorContractDetail(id: string, _vendorId?: string) {
   })
 
   const [cogAgg, carveOutMax, rebateRows] = await Promise.all([
-    loadContractsMatchedSpend([contract]),
+    loadContractsMatchedSpend([contract], { to: new Date() }),
     loadCarveOutMaxFractions([contract.id]),
     prisma.rebate.findMany({
       where: { contractId: id },

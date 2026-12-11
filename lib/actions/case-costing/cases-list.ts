@@ -29,7 +29,7 @@ export async function getCasesForFacility(
     prisma.case.findMany({
       where: caseListWhere(facility.id, filters),
       take: limit,
-      orderBy: { dateOfSurgery: "desc" },
+      orderBy: [{ dateOfSurgery: "desc" }, { id: "desc" }],
       include: {
         supplies: {
           select: {

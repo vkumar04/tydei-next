@@ -434,6 +434,7 @@ export function CapitalLineItemsEditor({
                             onCustomRowsChange={(rows) =>
                               update(item._uid, { customRows: rows })
                             }
+                            hideBalanceProblem={scheduleProblem != null}
                           />
                           {scheduleProblem && (
                             <p

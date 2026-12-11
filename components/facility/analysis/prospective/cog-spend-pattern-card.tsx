@@ -122,9 +122,12 @@ export function CogSpendPatternCard({
               <TrendingUp className="h-3 w-3" /> Drift vs pricing
             </div>
             <div className="font-medium">
-              {formatPercent(data.priceDriftVsPricingFile)}
+              {data.priceDriftVsPricingFile === null
+                ? "\u2014"
+                : formatPercent(data.priceDriftVsPricingFile)}
             </div>
-            {data.priceDriftVsPricingFile > 5 ? (
+            {data.priceDriftVsPricingFile !== null &&
+            data.priceDriftVsPricingFile > 5 ? (
               <Badge
                 variant="outline"
                 className="mt-1 text-[10px] border-amber-300 text-amber-700"
