@@ -49,8 +49,8 @@ async function auditDelete(contractId: string, termType: string): Promise<void> 
 
 d("ensureCarveOutTermFromPricing against the audit log", () => {
   beforeAll(async () => {
-    facilityId = (await prisma.facility.findFirstOrThrow()).id
-    vendorId = (await prisma.vendor.findFirstOrThrow()).id
+    facilityId = (await prisma.facility.findFirstOrThrow({ orderBy: { createdAt: "asc" } })).id
+    vendorId = (await prisma.vendor.findFirstOrThrow({ orderBy: { createdAt: "asc" } })).id
     userId = (await prisma.user.findFirstOrThrow()).id
   })
 

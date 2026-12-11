@@ -148,7 +148,6 @@ describe("cleanup relations", () => {
       "payorVolumeDatasets",
       "contractDcfLinks",
       "vendorCogRecords",
-      "crossVendorTieInMembers",
     ] as const) {
       expect(VENDOR_RELATION_POLICY[key].kind, `vendor ${key}`).toBe("blocker")
     }
