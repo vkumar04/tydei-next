@@ -88,7 +88,7 @@ export const vendorOpportunityInsightsSchema = z.object({
     ),
   competitiveThreat: z
     .string()
-    .describe("The most likely incumbent / competitive threat, by name or kind."),
+    .describe("The most likely incumbent / competitive threat, by kind. Never name a company."),
   recommendedAction: z
     .string()
     .describe("The single highest-leverage next action, in words."),

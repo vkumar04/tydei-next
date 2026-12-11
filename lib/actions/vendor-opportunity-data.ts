@@ -13,6 +13,7 @@ import {
 } from "@/lib/divisions/category-scope"
 import { clamp01 } from "@/lib/math/clamp"
 import { inForceContractWhere } from "@/lib/contracts/lifecycle-status"
+import { TOP_COMPETITOR_LABEL } from "@/lib/prospective-analysis/vendor-opportunity-score"
 
 export interface VendorOpportunityData {
   currentAsp: number
@@ -122,7 +123,7 @@ export async function getVendorOpportunityData(
     .sort((a, b) => b.currentAsp - a.currentAsp)
 
   let addressableSpend = 0
-  const competitorSpend = new Map<string, { name: string; spend: number }>()
+  const competitorSpend = new Map<string, number>()
   if (canonicalCats.size > 0 && facilityIds.size > 0) {
     const twoWayConnections = await prisma.connection.findMany({
       where: {
@@ -145,7 +146,6 @@ export async function getVendorOpportunityData(
           extendedPrice: true,
           category: true,
           vendorId: true,
-          vendor: { select: { name: true, displayName: true } },
         },
       })
       for (const r of marketRows) {
@@ -157,28 +157,27 @@ export async function getVendorOpportunityData(
         const spend = Number(r.extendedPrice ?? 0)
         addressableSpend += spend
         if (r.vendorId && r.vendorId !== vendor.id) {
-          const name =
-            r.vendor?.displayName ?? r.vendor?.name ?? "Unknown vendor"
-          const cur = competitorSpend.get(r.vendorId) ?? { name, spend: 0 }
-          cur.spend += spend
-          competitorSpend.set(r.vendorId, cur)
+          competitorSpend.set(
+            r.vendorId,
+            (competitorSpend.get(r.vendorId) ?? 0) + spend,
+          )
         }
       }
     }
   }
 
-  const topCompetitor = [...competitorSpend.values()].sort(
-    (a, b) => b.spend - a.spend,
-  )[0]
+  const topCompetitorSpend = competitorSpend.size > 0
+    ? Math.max(...competitorSpend.values())
+    : null
 
   const currentAsp = vendorQty > 0 ? currentRevenue / vendorQty : 0
   const currentShare =
     addressableSpend > 0 ? Math.min(1, currentRevenue / addressableSpend) : 0
 
-  const competitiveThreat = topCompetitor?.name ?? null
+  const competitiveThreat = topCompetitorSpend != null ? TOP_COMPETITOR_LABEL : null
   const topCompetitorSharePct =
-    addressableSpend > 0 && topCompetitor
-      ? clamp01(topCompetitor.spend / addressableSpend)
+    addressableSpend > 0 && topCompetitorSpend != null
+      ? clamp01(topCompetitorSpend / addressableSpend)
       : null
   const sumEarnedRebates = vendorRebates.reduce(
     (s, r) => s + Number(r.rebateEarned ?? 0),

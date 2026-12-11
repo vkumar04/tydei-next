@@ -167,7 +167,7 @@ export function SettingsClient({
       </section>
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-        <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1 bg-muted/60 p-1">
+        <TabsList className="flex h-auto group-data-[orientation=horizontal]/tabs:h-auto w-full flex-wrap justify-start gap-1 bg-muted/60 p-1">
           {tabs.map(({ value, label }) => {
             const Icon = TAB_ICONS[value] ?? Settings
             return (

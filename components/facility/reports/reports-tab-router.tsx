@@ -44,7 +44,7 @@ export function ReportsTabRouter({ selectedContract }: ReportsTabRouterProps) {
   const visibleTabs = ALL_TABS.filter((t) => available.has(t.value))
 
   return (
-    <TabsList className="h-auto flex-wrap gap-1 p-1">
+    <TabsList className="h-auto group-data-[orientation=horizontal]/tabs:h-auto flex-wrap gap-1 p-1">
       {visibleTabs.map((t) => (
         <TabsTrigger key={t.value} value={t.value} className="px-4 py-2">
           {t.label}
