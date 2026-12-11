@@ -46,9 +46,8 @@ export function VendorTieInMembershipsCard() {
                   {bundle.facilityBonusRate != null
                     ? `Bonus ${bundle.facilityBonusRate}% to facility when all members hit minimum`
                     : "No facility bonus"}
-                  {bundle.effectiveStart || bundle.effectiveEnd
-                    ? ` · ${formatCalendarDate(bundle.effectiveStart)} to ${formatCalendarDate(bundle.effectiveEnd)}`
-                    : ""}
+                  {bundle.effectiveStart ? ` · from ${formatCalendarDate(bundle.effectiveStart)}` : ""}
+                  {bundle.effectiveEnd ? ` · through ${formatCalendarDate(bundle.effectiveEnd)}` : ""}
                 </p>
               </div>
               {bundle.self.compliant ? (
@@ -95,7 +94,7 @@ export function VendorTieInMembershipsCard() {
               <p className="mt-2 text-xs text-muted-foreground">
                 {bundle.countsAllPurchases
                   ? "You have no contract with this facility for these dates, so all its purchases from you count."
-                  : "Counts contract-tagged purchases only."}
+                  : "Counts only purchases tagged to your own contracts with this facility."}
               </p>
             </div>
 
