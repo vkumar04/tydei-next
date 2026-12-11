@@ -103,17 +103,16 @@ export function bundleMemberSpendWhere(
   callerFacilityId: string,
   windowStart: Date | null,
   windowEnd: Date | null,
+  asOf: Date,
   vendorMembers: VendorMemberContracts = NO_VENDOR_MEMBERS,
 ): Prisma.COGRecordWhereInput | null {
-  const dateWhere: Prisma.COGRecordWhereInput =
-    windowStart || windowEnd
-      ? {
-          transactionDate: {
-            ...(windowStart ? { gte: windowStart } : {}),
-            ...(windowEnd ? { lte: endOfDayUTC(windowEnd) } : {}),
-          },
-        }
-      : {}
+  const windowClose = windowEnd ? endOfDayUTC(windowEnd) : null
+  const dateWhere: Prisma.COGRecordWhereInput = {
+    transactionDate: {
+      ...(windowStart ? { gte: windowStart } : {}),
+      lte: windowClose && windowClose < asOf ? windowClose : asOf,
+    },
+  }
   if (member.contractId && member.contract) {
     return {
       ...contractTaggedSpendWhere(member.contractId),
@@ -140,6 +139,7 @@ export async function computeBundleStatus(
   db: PrismaLike,
   bundleId: string,
   facilityId: string,
+  asOf: Date = new Date(),
 ): Promise<BundleComputeResult | null> {
   const bundle = await db.tieInBundle.findUnique({
     where: { id: bundleId },
@@ -195,6 +195,7 @@ export async function computeBundleStatus(
         facilityId,
         windowStart,
         windowEnd,
+        asOf,
         vendorMembers,
       )
       const agg = where

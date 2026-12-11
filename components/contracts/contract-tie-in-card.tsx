@@ -11,6 +11,7 @@ import { getContractTieInBundle } from "@/lib/actions/contracts/tie-in"
 import { queryKeys } from "@/lib/query-keys"
 import {
   BUNDLE_MODE_LABELS,
+  bundleCountedThroughLabel,
   BUNDLE_STATUS_LABELS,
 } from "@/lib/contracts/bundle-labels"
 
@@ -61,6 +62,7 @@ export function ContractTieInCard({ contractId }: ContractTieInCardProps) {
           <CardTitle>Tie-In Bundle</CardTitle>
           <p className="text-xs text-muted-foreground pt-1">
             {BUNDLE_MODE_LABELS[complianceMode]}
+            {bundleCountedThroughLabel(status.windowEnd)}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">

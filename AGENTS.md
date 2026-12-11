@@ -609,7 +609,15 @@ never the test.
   ladder (`computeRebateFromPrismaTiers`) to the header's Current Spend
   (Last 12 Months), labelled "projected at period end if current pace
   holds", and it shows on every contract, in force or not. It is the one
-  surface that projects from trailing-12-month spend.
+  surface that projects from trailing-12-month spend. Because that can differ
+  from the open period, `getContract` returns `projectionPaceNote`
+  (`lib/contracts/projection-pace.ts`, on `openPeriodTierProgress`) when the
+  same term pays nothing yet and its open period is judgeable and on pace to
+  end below the first paying tier; the header prints it under the projection.
+  It stays silent on a contract not in force, a growth-baseline term, a
+  ladder whose $0 tier already pays, a selected past `periodId`, and a
+  period cut short by the contract or term end (its thresholds are prorated
+  only at close).
   `headlineProjection` (`lib/contracts/headline-projection.ts`) is still the
   open-period headline for the AI tools and the forecast. Every surface that
   projects the open period — the rebate optimizer, the Performance-tab forecast card,
@@ -967,7 +975,8 @@ never the test.
 - **A tie-in bundle has one evaluator.** The bundle page and the contract's
   tie-in card both call `computeBundleStatus` (`lib/contracts/bundle-compute.ts`)
   and render `evaluateBundle` (`lib/contracts/bundle-evaluate.ts`). Member
-  spend is matched and contract-wide inside the bundle window
+  spend is matched and contract-wide inside the bundle window, through today:
+  a purchase dated in the future never counts
   (`bundleMemberSpendWhere`). A vendor-only member whose vendor has no
   engine-eligible facility contract overlapping the window
   (`loadUncontractedVendorIds`) counts all of that vendor's purchases in the

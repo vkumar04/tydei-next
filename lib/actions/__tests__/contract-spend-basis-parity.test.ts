@@ -119,6 +119,7 @@ const carveOutTerm = {
 
 const contractRow = {
   id: "c-1",
+  status: "active",
   facilityId: "fac-1",
   vendorId: "v-sn",
   additionalVendorIds: [] as string[],
@@ -145,6 +146,11 @@ vi.mock("@/lib/db", () => ({
       groupBy: vi.fn(async () => []),
     },
     cOGRecord: {
+      findFirst: vi.fn(async ({ where }: { where: { transactionDate: { lte: Date } } }) =>
+        cogRows
+          .filter((r) => r.transactionDate <= where.transactionDate.lte)
+          .sort((a, b) => b.transactionDate.getTime() - a.transactionDate.getTime())[0] ?? null,
+      ),
       findMany: vi.fn(async ({ where }: { where: CogWhere }) => rowsWhere(where)),
       aggregate: vi.fn(async ({ where }: { where: CogWhere }) => ({
         _sum: { extendedPrice: sumWhere(where), quantity: null },
@@ -188,6 +194,7 @@ vi.mock("@/lib/categories/resolve", () => ({
 
 vi.mock("@/lib/serialize", () => ({ serialize: <T,>(x: T) => x }))
 
+import { prisma } from "@/lib/db"
 import { getContract } from "@/lib/actions/contracts/get-contract"
 import { getContractPerformance } from "@/lib/actions/contracts/performance-read"
 
@@ -289,6 +296,23 @@ describe("tier card and utilization read the open evaluation period", () => {
 
   afterEach(() => {
     contractRow.terms = originalTerms
+  })
+
+  it("returns a pace note only while the open period is on pace to pay nothing", async () => {
+    const ladder = (first: number) =>
+      [{ ...spendTerm, tiers: [spendTier(1, first, 0.1)] }] as (typeof spendTerm)[]
+    const note = async () =>
+      ((await getContract("c-1")) as unknown as { projectionPaceNote: string | null }).projectionPaceNote
+    contractRow.terms = ladder(5_000_000)
+    expect(await note()).toBeNull()
+    cogRows.push(row({ vendorId: "v-other", extendedPrice: 1, transactionDate: NOW }))
+    expect(await note()).toMatch(/^On pace for \$[\d,]+ by Dec 31, 2026, below the \$5,000,000 needed for a rebate\.$/)
+    const past = { periodStart: new Date("2025-01-01"), periodEnd: new Date("2025-12-31") }
+    vi.mocked(prisma.contractPeriod.findFirst).mockResolvedValueOnce(past as never)
+    const selected = (await getContract("c-1", { periodId: "p-1" })) as unknown as { projectionPaceNote: string | null }
+    expect(selected.projectionPaceNote).toBeNull()
+    contractRow.terms = ladder(1_000_000)
+    expect(await note()).toBeNull()
   })
 
   it("shows the engine's tier after a growth baseline instead of the tier qualifying spend alone reaches", async () => {

@@ -169,8 +169,8 @@ describe("getVendorTieInBundleMemberships — caller's own position only", () =>
     expect(args.where.contractId).toEqual({ in: ["c-stryker-1"] })
     expect(args.where.matchStatus).toEqual({ in: [...ACCRUAL_SPEND_MATCH_STATUSES] })
     expect(args.where.transactionDate.gte).toEqual(new Date("2026-01-01T00:00:00Z"))
-    expect(args.where.transactionDate.lte.getTime()).toBeGreaterThanOrEqual(
-      new Date("2027-12-31T00:00:00Z").getTime(),
+    expect(args.where.transactionDate.lte.getTime()).toBeLessThanOrEqual(
+      Math.min(Date.now(), new Date("2027-12-31T23:59:59.999Z").getTime()),
     )
   })
 
@@ -183,7 +183,7 @@ describe("getVendorTieInBundleMemberships — caller's own position only", () =>
     expect(where).toMatchObject({ vendorId: "vendor-stryker", facilityId: "fac-1" })
   })
 
-  it("a bundle with no facility bonus rate or window returns nulls and reads all dates", async () => {
+  it("a bundle with no facility bonus rate or window returns nulls and reads every date through today", async () => {
     memberFindManyMock.mockResolvedValue([
       {
         minimumSpend: 100_000,
@@ -206,7 +206,8 @@ describe("getVendorTieInBundleMemberships — caller's own position only", () =>
     expect(row.facilityBonusRate).toBeNull()
     expect(row.effectiveStart).toBeNull()
     const where = cogAggregateMock.mock.calls[0]?.[0]?.where as Record<string, unknown>
-    expect(where).not.toHaveProperty("transactionDate")
+    expect(where.transactionDate).toEqual({ lte: expect.any(Date) })
+    expect((where.transactionDate as { lte: Date }).lte.getTime()).toBeLessThanOrEqual(Date.now())
   })
 
   it("meeting the minimum within half a cent is compliant", async () => {
