@@ -36,7 +36,6 @@ import {
 import { RebateOptimizerControlBar } from "./optimizer-control-bar"
 import { ProjectionFailuresNotice } from "./projection-failures-notice"
 import { RebateUtilizationSummary } from "./rebate-utilization-summary"
-import { CrossVendorTieInsCard } from "./cross-vendor-tie-ins-card"
 import { ResultCards } from "./result-cards"
 import { ScenarioBuilder, type RebateScenarioInput } from "./scenario-builder"
 import { SensitivityChart } from "./sensitivity-chart"
@@ -233,7 +232,6 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
           scopeLabel={scopeLabel}
         />
       ) : null}
-      <CrossVendorTieInsCard facilityId={facilityId} />
       {isLoading && isEngineLoading ? (
         <Skeleton className="h-[480px] rounded-xl" />
       ) : !hasContracts && !hasScenarios && !hasOpportunities ? (

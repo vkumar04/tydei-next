@@ -11,7 +11,6 @@ export default async function RebateOptimizerPage() {
   await Promise.all([
     queryClient.prefetchQuery(rebateOptimizerQueries.opportunities(facility.id)),
     queryClient.prefetchQuery(rebateOptimizerQueries.engine(facility.id)),
-    queryClient.prefetchQuery(rebateOptimizerQueries.crossVendorTieIns(facility.id)),
     queryClient.prefetchQuery(purchaseOrderQueries.facilityVendors(facility.id)),
   ])
 

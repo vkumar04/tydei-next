@@ -2,23 +2,23 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
-const { state, memberFindManyMock, tieInFindManyMock, cogAggregateMock, contractFindManyMock } = vi.hoisted(() => ({
-  state: { divisionIds: undefined as string[] | undefined },
-  memberFindManyMock: vi.fn(),
-  tieInFindManyMock: vi.fn(),
-  cogAggregateMock: vi.fn(),
-  contractFindManyMock: vi.fn(),
-}))
+const { state, memberFindManyMock, bundleFindManyMock, cogAggregateMock, contractFindManyMock } =
+  vi.hoisted(() => ({
+    state: { divisionIds: undefined as string[] | undefined },
+    memberFindManyMock: vi.fn(),
+    bundleFindManyMock: vi.fn(),
+    cogAggregateMock: vi.fn(),
+    contractFindManyMock: vi.fn(),
+  }))
 
 vi.mock("@/lib/db", () => ({
   prisma: {
-    crossVendorTieInMember: { findMany: memberFindManyMock },
-    crossVendorTieIn: { findMany: tieInFindManyMock },
+    tieInBundleMember: { findMany: memberFindManyMock },
+    tieInBundle: { findMany: bundleFindManyMock },
     cOGRecord: { aggregate: cogAggregateMock },
     contract: { findMany: contractFindManyMock },
   },
 }))
-vi.mock("@/lib/actions/auth", () => ({ requireFacility: vi.fn() }))
 vi.mock("@/lib/divisions/caller-divisions", () => ({
   requireVendorDivisionScope: vi.fn(async () => ({
     vendor: { id: "vendor-stryker", name: "Stryker" },
@@ -30,11 +30,19 @@ vi.mock("@/lib/actions/analytics/_telemetry", () => ({
   withTelemetry: (_name: string, _ctx: unknown, fn: () => unknown) => fn(),
 }))
 
-import { getVendorCrossVendorTieInMemberships } from "@/lib/actions/analytics/cross-vendor-tie-in"
+import { getVendorTieInBundleMemberships } from "@/lib/actions/analytics/vendor-tie-in-memberships"
 import { ACCRUAL_SPEND_MATCH_STATUSES } from "@/lib/contracts/accrual-spend-filter"
 
-const OTHER_VENDOR_ID = "vendor-medtronic"
-const OTHER_VENDOR_NAME = "Medtronic"
+const PRIMARY_CONTRACT_NAME = "Smith & Nephew Sports Medicine"
+const PRIMARY_CONTRACT_NUMBER = "SN-2025-SM"
+const OTHER_VENDOR_ID = "vendor-sn"
+const OTHER_VENDOR_NAME = "Smith & Nephew"
+
+async function load() {
+  const result = await getVendorTieInBundleMemberships()
+  if (!result.ok) throw new Error(result.error)
+  return result.data
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -43,17 +51,17 @@ beforeEach(() => {
     {
       minimumSpend: 100_000,
       rebateContribution: 2.5,
-      crossVendorTieIn: {
-        id: "tie-1",
-        name: "Ortho Bundle",
-        status: "active",
-        effectiveDate: new Date("2026-01-01T00:00:00Z"),
-        expirationDate: new Date("2027-12-31T00:00:00Z"),
-        facilityId: "fac-1",
+      bundle: {
+        id: "bundle-1",
+        effectiveStart: new Date("2026-01-01T00:00:00Z"),
+        effectiveEnd: new Date("2027-12-31T00:00:00Z"),
         facilityBonusRate: 1.5,
-        facilityBonusRequirement: "all_compliant",
-        facility: { name: "Lighthouse Surgical Center" },
         _count: { members: 3 },
+        primaryContract: {
+          facilityId: "fac-1",
+          facility: { name: "Lighthouse Surgical Center" },
+          contractFacilities: [],
+        },
       },
     },
   ])
@@ -63,19 +71,16 @@ beforeEach(() => {
   cogAggregateMock.mockResolvedValue({ _sum: { extendedPrice: 80_000 } })
 })
 
-describe("getVendorCrossVendorTieInMemberships — caller's own position only", () => {
-  it("returns bundle facts, the caller's own figures and a member count", async () => {
-    const rows = await getVendorCrossVendorTieInMemberships()
-    expect(rows).toEqual([
+describe("getVendorTieInBundleMemberships — caller's own position only", () => {
+  it("returns a neutral title, bundle-level facts and the caller's own figures", async () => {
+    expect(await load()).toEqual([
       {
-        id: "tie-1",
-        name: "Ortho Bundle",
-        status: "active",
-        effectiveDate: "2026-01-01T00:00:00.000Z",
-        expirationDate: "2027-12-31T00:00:00.000Z",
+        id: "bundle-1",
+        title: "Cross-vendor bundle at Lighthouse Surgical Center",
         facilityName: "Lighthouse Surgical Center",
+        effectiveStart: "2026-01-01T00:00:00.000Z",
+        effectiveEnd: "2027-12-31T00:00:00.000Z",
         facilityBonusRate: 1.5,
-        facilityBonusRequirement: "all_compliant",
         membersTotal: 3,
         countsAllPurchases: false,
         self: {
@@ -91,44 +96,60 @@ describe("getVendorCrossVendorTieInMemberships — caller's own position only", 
     ])
   })
 
-  it("contains no other vendor's id, name, contribution or compliance", async () => {
-    const rows = await getVendorCrossVendorTieInMemberships()
-    const json = JSON.stringify(rows)
-    expect(json).not.toContain(OTHER_VENDOR_ID)
-    expect(json).not.toContain(OTHER_VENDOR_NAME)
-    expect(rows[0]).not.toHaveProperty("coMembers")
-    expect(rows[0]).not.toHaveProperty("membersCompliant")
-    expect(rows[0]).not.toHaveProperty("bundleCompliant")
-  })
-
-  it("counts every purchase from a caller with no contract at the facility, at that facility and inside the window only", async () => {
-    contractFindManyMock.mockResolvedValue([])
-    const rows = await getVendorCrossVendorTieInMemberships()
-    expect(rows[0]).toMatchObject({ countsAllPurchases: true, self: { currentSpend: 80_000 } })
-    const { where } = cogAggregateMock.mock.calls[0]?.[0] as {
-      where: { transactionDate: { gte: Date; lte: Date } }
-    }
-    expect(Object.keys(where).sort()).toEqual(["facilityId", "transactionDate", "vendorId"])
-    expect(where).toMatchObject({ vendorId: "vendor-stryker", facilityId: "fac-1" })
-    expect(where.transactionDate.gte).toEqual(new Date("2026-01-01T00:00:00Z"))
-  })
-
-  it("loads only the caller's member rows and never other members' vendors", async () => {
-    await getVendorCrossVendorTieInMemberships()
-    expect(tieInFindManyMock).not.toHaveBeenCalled()
+  it("never selects the primary contract's identity, vendor or rates", async () => {
+    await load()
     const args = memberFindManyMock.mock.calls[0]?.[0] as {
-      where: { vendorId: string }
-      select: { crossVendorTieIn: { select: Record<string, unknown> } }
+      where: Record<string, unknown>
+      select: {
+        bundle: {
+          select: Record<string, unknown> & {
+            primaryContract: { select: Record<string, unknown> }
+          }
+        }
+      }
     }
-    expect(args.where.vendorId).toBe("vendor-stryker")
-    expect(args.select.crossVendorTieIn.select).not.toHaveProperty("members")
-    expect(args.select.crossVendorTieIn.select._count).toEqual({ select: { members: true } })
+    expect(args.where).toEqual({
+      vendorId: "vendor-stryker",
+      bundle: {
+        complianceMode: "cross_vendor",
+        primaryContract: { status: { in: ["active", "expiring", "expired"] } },
+      },
+    })
+    expect(Object.keys(args.select.bundle.select.primaryContract.select).sort()).toEqual([
+      "contractFacilities",
+      "facility",
+      "facilityId",
+    ])
+    expect(args.select.bundle.select).not.toHaveProperty("baseRate")
+    expect(args.select.bundle.select).not.toHaveProperty("bonusRate")
+    expect(args.select.bundle.select).not.toHaveProperty("primaryContractId")
   })
 
-  it("reads the caller's matched spend on its own primary contracts at the facility, inside the tie-in window", async () => {
-    await getVendorCrossVendorTieInMemberships()
-    const contractWhere = contractFindManyMock.mock.calls[0]?.[0]?.where
-    expect(contractWhere).toEqual({
+  it("never loads or returns other members", async () => {
+    const rows = await load()
+    expect(bundleFindManyMock).not.toHaveBeenCalled()
+    const args = memberFindManyMock.mock.calls[0]?.[0] as {
+      select: { bundle: { select: Record<string, unknown> } }
+    }
+    expect(args.select.bundle.select).not.toHaveProperty("members")
+    expect(args.select.bundle.select._count).toEqual({ select: { members: true } })
+    const json = JSON.stringify(rows)
+    for (const leak of [
+      OTHER_VENDOR_ID,
+      OTHER_VENDOR_NAME,
+      PRIMARY_CONTRACT_NAME,
+      PRIMARY_CONTRACT_NUMBER,
+    ]) {
+      expect(json).not.toContain(leak)
+    }
+    expect(rows[0]).not.toHaveProperty("members")
+    expect(rows[0]).not.toHaveProperty("primaryContract")
+    expect(rows[0]).not.toHaveProperty("name")
+  })
+
+  it("reads self spend only on the caller's primary-owned contracts at the bundle's facility, inside the window", async () => {
+    await load()
+    expect(contractFindManyMock.mock.calls[0]?.[0]?.where).toEqual({
       AND: [
         { vendorId: "vendor-stryker" },
         { OR: [{ facilityId: "fac-1" }, { contractFacilities: { some: { facilityId: "fac-1" } } }] },
@@ -153,19 +174,62 @@ describe("getVendorCrossVendorTieInMemberships — caller's own position only", 
     )
   })
 
-  it("own compliance is computed by vendor id: meeting the minimum is compliant", async () => {
+  it("counts every purchase from a caller with no contract at the facility, at that facility and inside the window only", async () => {
+    contractFindManyMock.mockResolvedValue([])
+    const [row] = await load()
+    expect(row).toMatchObject({ countsAllPurchases: true, self: { currentSpend: 80_000 } })
+    const where = cogAggregateMock.mock.calls[0]?.[0]?.where as Record<string, unknown>
+    expect(Object.keys(where).sort()).toEqual(["facilityId", "transactionDate", "vendorId"])
+    expect(where).toMatchObject({ vendorId: "vendor-stryker", facilityId: "fac-1" })
+  })
+
+  it("a bundle with no facility bonus rate or window returns nulls and reads all dates", async () => {
+    memberFindManyMock.mockResolvedValue([
+      {
+        minimumSpend: 100_000,
+        rebateContribution: 2.5,
+        bundle: {
+          id: "bundle-2",
+          effectiveStart: null,
+          effectiveEnd: null,
+          facilityBonusRate: null,
+          _count: { members: 2 },
+          primaryContract: {
+            facilityId: "fac-1",
+            facility: { name: "Lighthouse Surgical Center" },
+            contractFacilities: [],
+          },
+        },
+      },
+    ])
+    const [row] = await load()
+    expect(row.facilityBonusRate).toBeNull()
+    expect(row.effectiveStart).toBeNull()
+    const where = cogAggregateMock.mock.calls[0]?.[0]?.where as Record<string, unknown>
+    expect(where).not.toHaveProperty("transactionDate")
+  })
+
+  it("meeting the minimum within half a cent is compliant", async () => {
     cogAggregateMock.mockResolvedValue({ _sum: { extendedPrice: 99_999.996 } })
-    const [row] = await getVendorCrossVendorTieInMemberships()
+    const [row] = await load()
     expect(row.self.compliant).toBe(true)
   })
 
   it("a division-restricted caller gets [] without any query", async () => {
     state.divisionIds = ["div-recon"]
-    expect(await getVendorCrossVendorTieInMemberships()).toEqual([])
+    expect(await load()).toEqual([])
     state.divisionIds = []
-    expect(await getVendorCrossVendorTieInMemberships()).toEqual([])
+    expect(await load()).toEqual([])
     expect(memberFindManyMock).not.toHaveBeenCalled()
+    expect(contractFindManyMock).not.toHaveBeenCalled()
     expect(cogAggregateMock).not.toHaveBeenCalled()
+  })
+
+  it("a database failure returns the fallback message, not the raw error", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    memberFindManyMock.mockRejectedValue(new Error("connection to 10.0.0.1 refused"))
+    const result = await getVendorTieInBundleMemberships()
+    expect(result).toEqual({ ok: false, error: "Could not load tie-in bundle memberships." })
   })
 })
 
@@ -175,11 +239,20 @@ describe("VendorTieInMembershipsCard", () => {
     "utf8",
   )
 
-  it("renders without co-members or bundle-wide compliance", () => {
-    expect(source).not.toMatch(/coMembers|membersCompliant|bundleCompliant|Co-members/)
+  it("renders without co-members, bundle-wide compliance or the primary contract", () => {
+    expect(source).not.toMatch(/coMembers|membersCompliant|bundleCompliant|Co-members|primaryContract/)
   })
 
-  it("says the bonus depends on every member when the requirement is all_compliant", () => {
+  it("titles each row with the neutral bundle title", () => {
+    expect(source).toMatch(/\{bundle\.title\}/)
+  })
+
+  it("labels the spend basis, matched or all purchases", () => {
+    expect(source).toMatch(/bundle\.countsAllPurchases/)
+    expect(source).toMatch(/Counts only purchases tagged to your own contracts with this facility/)
+  })
+
+  it("says the bonus depends on every member when there is a facility bonus", () => {
     expect(source).toMatch(/every member meets its minimum/)
   })
 
