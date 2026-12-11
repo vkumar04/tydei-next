@@ -20,6 +20,8 @@ import {
   loadTermOpenWindowSpend,
   openPeriodTermState,
 } from "@/lib/contracts/open-period-projection"
+import { loadLatestFeedDate } from "@/lib/contracts/facility-feed-freshness"
+import { projectionPaceMiss, projectionPaceNote } from "@/lib/contracts/projection-pace"
 import { paidShare } from "@/lib/contracts/accrual"
 import { facilityCogCategoryUniverse } from "@/lib/contracts/cog-category-universe"
 import {
@@ -96,11 +98,21 @@ export async function getContract(
   const termScopedSpend: Record<string, number> = {}
   const termPaidShare: Record<string, number> = {}
   const termTierState: Record<string, { tierSpend: number; tierAchieved: number }> = {}
+  let paceNote: string | null = null
   const terms = contract.terms ?? []
   if (terms.length > 0) {
     const openProjection = terms.some((t) => hasSpendDollarTierLadder(t))
       ? await loadContractOpenPeriodProjection(contract, facility.id, today, "accrual")
       : null
+    if (!period && openProjection?.terms.some((t) => t.tierAchieved === 0)) {
+      const miss = projectionPaceMiss(
+        contract,
+        openProjection,
+        today,
+        await loadLatestFeedDate(spendFacilityIds, today),
+      )
+      paceNote = miss ? projectionPaceNote(miss) : null
+    }
     const carveOutExclusion = await loadCarveOutSpendExclusion(contract.id, terms)
     for (const t of terms) {
       const state =
@@ -176,6 +188,7 @@ export async function getContract(
     termScopedSpend,
     termPaidShare,
     termTierState,
+    projectionPaceNote: paceNote,
     additionalVendors,
   })
 }
