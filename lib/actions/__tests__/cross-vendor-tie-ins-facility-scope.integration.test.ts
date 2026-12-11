@@ -69,5 +69,6 @@ describe.skipIf(!hasDb)("cross-vendor tie-ins on the Bundles page are scoped to 
   it("lists the caller's own active tie-in and never another facility's", async () => {
     const rows = await getCrossVendorTieIns()
     expect(rows.map((r) => r.name)).toEqual([`${tag} own active`])
+    expect(rows[0]?.members.map((m) => m.countsAllPurchases)).toEqual([true])
   }, 60_000)
 })

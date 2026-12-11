@@ -283,6 +283,28 @@ describe("generateRenewalBrief server action", () => {
     expect(input.contractSpendToDate).toBe(267_023.09)
   })
 
+  it.each([
+    ["expired", "2025-06-30T00:00:00.000Z", "2025-06-30T23:59:59.999Z"],
+    ["in force", "2027-06-30T00:00:00.000Z", "2026-12-10T12:00:00.000Z"],
+  ])("counts spend to date on a contract %s only inside its term", async (_label, expiration, to) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-10T12:00:00.000Z") })
+    try {
+      contractFindFirstImpl = () => ({ ...sampleContract(), expirationDate: new Date(expiration) })
+      aiResponse = validBriefPayload()
+      const timeline = await import("@/lib/contracts/accrual-timeline/build-timeline")
+      vi.mocked(timeline.buildAccrualTimelineForContract).mockResolvedValueOnce({
+        tierPeriods: [],
+      } as never)
+      const { loadContractsAccrualSpend } = await import("@/lib/contracts/contract-accrual-spend")
+      const { generateRenewalBrief } = await import("@/lib/actions/contracts/renewal-brief")
+      await generateRenewalBrief("ctr-1")
+      const window = vi.mocked(loadContractsAccrualSpend).mock.lastCall![2]!
+      expect(window.to?.toISOString()).toBe(to)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("returns the cached response on second call (no AI hit)", async () => {
     aiResponse = validBriefPayload()
     const { generateRenewalBrief } = await import(

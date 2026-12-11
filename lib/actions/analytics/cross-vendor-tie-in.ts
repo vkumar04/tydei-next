@@ -35,6 +35,7 @@ export interface CrossVendorTieInRow {
     currentSpend: number
     compliant: boolean
     metPct: number
+    countsAllPurchases: boolean
   }>
 }
 
@@ -84,6 +85,7 @@ async function _getCrossVendorTieInsImpl(): Promise<CrossVendorTieInRow[]> {
             m.minimumSpend > 0
               ? Math.min(100, (m.currentSpend / m.minimumSpend) * 100)
               : 100,
+          countsAllPurchases: m.countsAllPurchases === true,
         })),
       }
     }),
