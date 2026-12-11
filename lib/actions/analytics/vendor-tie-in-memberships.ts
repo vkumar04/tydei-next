@@ -74,6 +74,7 @@ async function loadVendorTieInBundleMemberships(): Promise<VendorTieInBundleMemb
     },
   })
 
+  const asOf = new Date()
   const rows = await Promise.all(
     memberships.map(async (m): Promise<VendorTieInBundleMembershipRow | null> => {
       const b = m.bundle
@@ -103,6 +104,7 @@ async function loadVendorTieInBundleMemberships(): Promise<VendorTieInBundleMemb
         facilityId,
         b.effectiveStart,
         b.effectiveEnd,
+        asOf,
         { contractIds: ownContracts.map((c) => c.id), uncontractedVendorIds },
       )
       const agg = where

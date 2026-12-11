@@ -636,6 +636,11 @@ export function ContractDetailClient({
                     rebateEarned={stats.rebateEarned}
                   />
                 )}
+                {stats.projectedYearEnd != null && contract.projectionPaceNote && (
+                  <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+                    {contract.projectionPaceNote}
+                  </p>
+                )}
               </div>
             </CardContent>
           </Card>

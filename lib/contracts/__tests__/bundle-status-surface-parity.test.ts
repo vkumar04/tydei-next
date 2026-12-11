@@ -148,6 +148,16 @@ describe("vendor-only bundle members without a contract", () => {
     expect(uncontracted?.transactionDate).toEqual(contracted?.transactionDate)
   })
 
+  it("counts every member's spend through the given day, not to the window end", async () => {
+    const { db, aggregate } = setup()
+    const asOf = new Date("2026-12-11T15:00:00Z")
+    await computeBundleStatus(db as never, "b1", "f1", asOf)
+    expect(aggregate.mock.calls.map(([a]) => a.where.transactionDate)).toEqual([
+      { gte: start, lte: asOf },
+      { gte: start, lte: asOf },
+    ])
+  })
+
   it("judges 'no contract' on engine-eligible contracts that overlap the bundle window", async () => {
     const { db, contractFindMany } = setup()
     await computeBundleStatus(db as never, "b1", "f1")

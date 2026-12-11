@@ -18,6 +18,7 @@ import { formatCalendarDate, formatCurrency, formatPercent } from "@/lib/formatt
 import {
   BUNDLE_BONUS_LEVEL_LABELS,
   BUNDLE_MODE_LABELS,
+  bundleCountedThroughLabel,
   BUNDLE_STATUS_LABELS,
 } from "@/lib/contracts/bundle-labels"
 
@@ -78,7 +79,7 @@ export default async function BundleDetailPage({
                   status.windowStart || status.windowEnd
                     ? `, ${formatCalendarDate(status.windowStart)} to ${formatCalendarDate(status.windowEnd)}`
                     : ", all dates"
-                }.`
+                }${bundleCountedThroughLabel(status.windowEnd)}.`
               : "Compliance could not be computed."}
           </CardDescription>
         </CardHeader>

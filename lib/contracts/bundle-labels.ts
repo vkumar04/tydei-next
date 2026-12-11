@@ -1,3 +1,4 @@
+import { endOfDayUTC } from "@/lib/contracts/recompute/accrual-windows"
 import type {
   BundleComplianceMode,
   BundleComplianceStatus,
@@ -43,4 +44,12 @@ export function bundleMinimumMetPctLabel(metPct: number, met: boolean): string {
 
 export function showNoBundlesEmptyState(bundleCount: number): boolean {
   return bundleCount === 0
+}
+
+export function bundleCountedThroughLabel(
+  windowEnd: Date | string | null,
+  asOf: Date = new Date(),
+): string {
+  if (windowEnd && endOfDayUTC(new Date(windowEnd)) < asOf) return ""
+  return ", counted through today"
 }
