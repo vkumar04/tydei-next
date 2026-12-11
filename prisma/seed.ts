@@ -27,7 +27,7 @@ import { seedAlerts } from "./seeds/alerts"
 import { seedPurchaseOrders } from "./seeds/purchase-orders"
 import { seedInvoices } from "./seeds/invoices"
 import { seedCases } from "./seeds/cases"
-import { seedCrossVendorTieIns } from "./seeds/cross-vendor-tie-ins"
+import { seedTieInBundles } from "./seeds/tie-in-bundles"
 
 function loadedEnvFiles(dir: string): SeedEnvFiles {
   const files: Record<string, string> = {}
@@ -81,7 +81,7 @@ async function main() {
   await seedPurchaseOrders(prisma, { facilities, vendors })
   await seedInvoices(prisma, { facilities, vendors })
   await seedCases(prisma, { facilities })
-  await seedCrossVendorTieIns(prisma, { facilities, vendors })
+  await seedTieInBundles(prisma, { vendors, contracts })
   await seedRebateAccruals(prisma)
 
   console.log("\nSeed complete!")

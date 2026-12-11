@@ -11,6 +11,7 @@ import { claudeModel } from "@/lib/ai/config"
 import { recordClaudeUsage } from "@/lib/ai/record-usage"
 import { buildAccrualTimelineForContract } from "@/lib/contracts/accrual-timeline/build-timeline"
 import { loadContractsAccrualSpend } from "@/lib/contracts/contract-accrual-spend"
+import { accrualWindowEnd } from "@/lib/contracts/recompute/accrual-windows"
 import { formatRebateMethodLabel } from "@/lib/contracts/rebate-method-label"
 import {
   renewalBriefSchema,
@@ -295,7 +296,7 @@ async function loadBriefSpend(
     if (tierPeriods.length > 0) return { tierPeriods, contractSpendToDate: null }
     const spend = await loadContractsAccrualSpend([contract], facilityId, {
       from: contract.effectiveDate,
-      to: new Date(),
+      to: accrualWindowEnd(contract.expirationDate),
     })
     return { tierPeriods, contractSpendToDate: spend.get(contract.id) ?? 0 }
   } catch (err) {

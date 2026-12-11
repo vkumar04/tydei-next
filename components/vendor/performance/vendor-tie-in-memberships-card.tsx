@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
 import { Skeleton } from "@/components/ui/skeleton"
 import { CheckCircle2, XCircle } from "lucide-react"
-import { formatCurrency } from "@/lib/formatting"
+import { formatCalendarDate, formatCurrency } from "@/lib/formatting"
 import { bundleMinimumMetPctLabel } from "@/lib/contracts/bundle-labels"
 import { vendorPerformanceQueries } from "./performance-queries"
 
@@ -41,15 +41,13 @@ export function VendorTieInMembershipsCard() {
           <div key={bundle.id} className="rounded-lg border p-4 space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h4 className="font-semibold">{bundle.name}</h4>
+                <h4 className="font-semibold">{bundle.title}</h4>
                 <p className="text-xs text-muted-foreground">
-                  Hosted by{" "}
-                  <span className="font-medium">{bundle.facilityName}</span>
-                  {" · "}
-                  Bonus {bundle.facilityBonusRate}% to facility when{" "}
-                  {bundle.facilityBonusRequirement === "all_compliant"
-                    ? "all members hit minimum"
-                    : "criterion met"}
+                  {bundle.facilityBonusRate != null
+                    ? `Bonus ${bundle.facilityBonusRate}% to facility when all members hit minimum`
+                    : "No facility bonus"}
+                  {bundle.effectiveStart ? ` · from ${formatCalendarDate(bundle.effectiveStart)}` : ""}
+                  {bundle.effectiveEnd ? ` · through ${formatCalendarDate(bundle.effectiveEnd)}` : ""}
                 </p>
               </div>
               {bundle.self.compliant ? (
@@ -96,13 +94,13 @@ export function VendorTieInMembershipsCard() {
               <p className="mt-2 text-xs text-muted-foreground">
                 {bundle.countsAllPurchases
                   ? "You have no contract with this facility for these dates, so all its purchases from you count."
-                  : "Counts contract-tagged purchases only."}
+                  : "Counts only purchases tagged to your own contracts with this facility."}
               </p>
             </div>
 
             <p className="text-xs text-muted-foreground">
               {bundle.membersTotal} member vendor{bundle.membersTotal === 1 ? "" : "s"} in this bundle.
-              {bundle.facilityBonusRequirement === "all_compliant"
+              {bundle.facilityBonusRate != null
                 ? " The facility bonus is paid only when every member meets its minimum, so it depends on the other members as well as on you."
                 : ""}
             </p>

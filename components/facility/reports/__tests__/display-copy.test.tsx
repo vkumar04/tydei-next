@@ -10,8 +10,8 @@ vi.mock("@/lib/actions/reports/by-rebate-type", () => ({
 vi.mock("@/lib/actions/analytics/vendor-customer-concentration", () => ({
   getVendorCustomerConcentration: vi.fn(),
 }))
-vi.mock("@/lib/actions/analytics/cross-vendor-tie-in", () => ({
-  getVendorCrossVendorTieInMemberships: vi.fn(),
+vi.mock("@/lib/actions/analytics/vendor-tie-in-memberships", () => ({
+  getVendorTieInBundleMemberships: vi.fn(),
 }))
 
 import { ReportsByRebateTypeTab } from "@/components/facility/reports/reports-by-rebate-type-tab"

@@ -359,8 +359,6 @@ export const queryKeys = {
     cogDerivedBase: ["rebateOptimizer", "cogDerived"] as const,
     thresholdOpportunities: (facilityId: string) =>
       ["rebateOptimizer", "cogDerived", "thresholdOpportunities", facilityId] as const,
-    crossVendorTieIns: (facilityId: string) =>
-      ["rebateOptimizer", "cogDerived", "crossVendorTieIns", facilityId] as const,
   },
   analysis: {
     depreciation: (contractId: string, input?: Record<string, unknown>) =>

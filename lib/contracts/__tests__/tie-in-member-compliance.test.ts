@@ -85,7 +85,6 @@ describe("tie-in member compliance against a prorated annual minimum", () => {
 
   it("renders every tie-in member percentage through bundleMinimumMetPctLabel", () => {
     for (const file of [
-      "components/facility/rebate-optimizer/cross-vendor-tie-ins-card.tsx",
       "components/contracts/analytics/tie-in-compliance-card.tsx",
       "components/vendor/performance/vendor-tie-in-memberships-card.tsx",
     ]) {
