@@ -18,6 +18,7 @@ function analysis(
       avgVariancePercent,
       totalProposedAnnualSpend: 0,
       totalCurrentAnnualSpend: 0,
+      unmatchedProposedAnnualSpend: 0,
       potentialSavings: 0,
       itemsBelowCOG: 0,
       itemsAboveCOG: 0,

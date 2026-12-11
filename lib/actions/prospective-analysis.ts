@@ -44,8 +44,9 @@ import { computeRebateFromPrismaTiers } from "@/lib/rebates/calculate"
 import { normalizeAIRebateValue } from "@/lib/contracts/rebate-value-normalize"
 import { sumEarnedRebatesLifetime } from "@/lib/contracts/rebate-earned-filter"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
-import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
+import { computeCategoryMarketShare } from "@/lib/contracts/market-share-filter"
+import { loadConfirmedCategoryMap } from "@/lib/categories/resolve"
 import { insensitiveContains, insensitiveEquals } from "@/lib/db/insensitive-equals"
 
 export type { ProposalScores } from "@/lib/prospective-analysis/scoring"
@@ -130,7 +131,7 @@ export async function getVendorCOGPatterns(
   try {
   const { start: twelveMonthsAgo, end: windowEnd } = getTrailing12MonthWindow()
 
-  const [cogRows, pricingRows, facilityCategoryGroups] = await Promise.all([
+  const [cogRows, pricingRows, facilityCogRows, confirmedCategoryMap] = await Promise.all([
     prisma.cOGRecord.findMany({
       where: {
         facilityId: facility.id,
@@ -140,6 +141,7 @@ export async function getVendorCOGPatterns(
       select: {
         transactionDate: true,
         extendedPrice: true,
+        quantity: true,
         vendorId: true,
         vendorItemNo: true,
         inventoryDescription: true,
@@ -156,19 +158,39 @@ export async function getVendorCOGPatterns(
         contractPrice: true,
       },
     }),
-    prisma.cOGRecord.groupBy({
-      by: ["category"],
+    prisma.cOGRecord.findMany({
       where: {
         facilityId: facility.id,
         transactionDate: { gte: twelveMonthsAgo, lte: windowEnd },
       },
-      _sum: { extendedPrice: true },
+      select: {
+        vendorId: true,
+        category: true,
+        extendedPrice: true,
+        contractId: true,
+      },
     }),
+    loadConfirmedCategoryMap(facility.id),
   ])
+
+  const contractIds = Array.from(
+    new Set(facilityCogRows.map((r) => r.contractId).filter((v): v is string => !!v)),
+  )
+  const contractCategoryRows =
+    contractIds.length > 0
+      ? await prisma.contract.findMany({
+          where: { id: { in: contractIds } },
+          select: { id: true, productCategory: { select: { name: true } } },
+        })
+      : []
+  const contractCategoryMap = new Map<string, string | null>(
+    contractCategoryRows.map((c) => [c.id, c.productCategory?.name ?? null]),
+  )
 
   const purchases: CogPurchase[] = cogRows.map((row) => ({
     transactionDate: row.transactionDate,
     extendedPrice: Number(row.extendedPrice ?? 0),
+    quantity: row.quantity,
     vendorId: row.vendorId ?? vendorId,
     vendorItemNo: row.vendorItemNo,
     productDescription: row.inventoryDescription,
@@ -182,23 +204,20 @@ export async function getVendorCOGPatterns(
       contractPrice: Number(p.contractPrice ?? 0),
     }))
 
-  const vendorCategories = new Set(
-    cogRows
-      .map((r) => canonicalizeCategoryName(r.category))
-      .filter((c) => c !== ""),
-  )
-  const categoryTotalSpend12Mo = facilityCategoryGroups
-    .filter(
-      (g) =>
-        vendorCategories.size === 0 ||
-        vendorCategories.has(canonicalizeCategoryName(g.category)),
-    )
-    .reduce((s, g) => s + Number(g._sum.extendedPrice ?? 0), 0)
+  const categoryShare = computeCategoryMarketShare({
+    rows: facilityCogRows,
+    contractCategoryMap,
+    vendorId,
+    confirmedCategoryMap,
+  })
+  const categoryVendorSpend12Mo = categoryShare.rows.reduce((s, r) => s + r.vendorSpend, 0)
+  const categoryTotalSpend12Mo = categoryShare.rows.reduce((s, r) => s + r.categoryTotal, 0)
 
   const analysis = analyzeCOGSpendPatterns({
     vendorId,
     purchases,
     pricingFile,
+    categoryVendorSpend12Mo,
     categoryTotalSpend12Mo,
     referenceDate: windowEnd,
   })

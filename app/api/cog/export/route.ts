@@ -4,6 +4,7 @@ import { getActiveSession } from "@/lib/auth/active-session"
 import { prisma } from "@/lib/db"
 import { primaryMembershipOf } from "@/lib/auth/membership"
 import { cogRecordWhere } from "@/lib/contracts/cog-record-filter"
+import { escapeCell } from "@/lib/reports/csv-export"
 
 const EXPORT_ROW_CAP = 100_000
 
@@ -31,12 +32,7 @@ const CSV_HEADERS = [
 
 const csvEscape = (raw: unknown): string => {
   if (raw === null || raw === undefined) return ""
-  let s = typeof raw === "string" ? raw : String(raw)
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`
-  if (/[",\r\n]/.test(s)) {
-    return `"${s.replace(/"/g, '""')}"`
-  }
-  return s
+  return escapeCell(typeof raw === "string" ? raw : String(raw))
 }
 
 const formatDate = (d: Date | null | undefined): string => {

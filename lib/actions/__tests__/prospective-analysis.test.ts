@@ -7,6 +7,15 @@ interface CogRow {
   vendorItemNo: string | null
   inventoryDescription: string | null
   category: string | null
+  quantity?: number | null
+  contractId?: string | null
+}
+
+interface FacilityCogRow {
+  vendorId: string | null
+  category: string | null
+  extendedPrice: number
+  contractId: string | null
 }
 
 interface PricingRow {
@@ -16,10 +25,8 @@ interface PricingRow {
 
 let cogRows: CogRow[] = []
 let pricingRows: PricingRow[] = []
-let categoryGroups: Array<{
-  category: string | null
-  _sum: { extendedPrice: number }
-}> = []
+let facilityRows: FacilityCogRow[] = []
+let contractCategories: Array<{ id: string; productCategory: { name: string } | null }> = []
 const auditCalls: Array<Record<string, unknown>> = []
 
 vi.mock("@/lib/db", () => ({
@@ -29,20 +36,28 @@ vi.mock("@/lib/db", () => ({
         async ({
           where,
         }: {
-          where: { vendorId: string; facilityId: string }
+          where: { vendorId?: string; facilityId: string }
         }) =>
-          cogRows.filter(
-            (r) =>
-              r.vendorId === where.vendorId ||
-              (!r.vendorId && where.vendorId === "v-mixed"),
-          ),
+          where.vendorId === undefined
+            ? facilityRows
+            : cogRows.filter(
+                (r) =>
+                  r.vendorId === where.vendorId ||
+                  (!r.vendorId && where.vendorId === "v-mixed"),
+              ),
       ),
-      groupBy: vi.fn(async () => categoryGroups),
+    },
+    contract: {
+      findMany: vi.fn(async () => contractCategories),
     },
     pricingFile: {
       findMany: vi.fn(async () => pricingRows),
     },
   },
+}))
+
+vi.mock("@/lib/categories/resolve", () => ({
+  loadConfirmedCategoryMap: vi.fn(async () => new Map<string, string>()),
 }))
 
 vi.mock("@/lib/actions/auth", () => ({
@@ -69,7 +84,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   cogRows = []
   pricingRows = []
-  categoryGroups = []
+  facilityRows = []
+  contractCategories = []
   auditCalls.length = 0
 })
 
@@ -161,7 +177,7 @@ describe("getVendorCOGPatterns", () => {
   it("returns zeroed analysis when vendor has no COG history", async () => {
     cogRows = []
     pricingRows = []
-    categoryGroups = []
+    facilityRows = []
 
     const result = await getVendorCOGPatterns("v-empty")
     expect(result.vendorId).toBe("v-empty")
@@ -191,9 +207,10 @@ describe("getVendorCOGPatterns", () => {
       },
     ]
     pricingRows = [{ vendorItemNo: "ITEM-A", contractPrice: 100 }]
-    categoryGroups = [
-      { category: "Supplies", _sum: { extendedPrice: 140_000 } },
-      { category: "Implants", _sum: { extendedPrice: 500_000 } },
+    facilityRows = [
+      { vendorId: "v-1", category: "supplies", extendedPrice: 70_000, contractId: null },
+      { vendorId: "v-2", category: "Supplies", extendedPrice: 70_000, contractId: null },
+      { vendorId: "v-2", category: "Implants", extendedPrice: 500_000, contractId: null },
     ]
 
     const result = await getVendorCOGPatterns("v-1")
@@ -219,10 +236,54 @@ describe("getVendorCOGPatterns", () => {
       { vendorItemNo: "ITEM-C", contractPrice: null },
       { vendorItemNo: "ITEM-C", contractPrice: 100 },
     ]
-    categoryGroups = []
+    facilityRows = []
 
     const result = await getVendorCOGPatterns("v-1")
     expect(result.totalSpend12Mo).toBe(10_000)
+  })
+
+  it("puts vendor and category spend on the same categorized rows, so share never exceeds 100%", async () => {
+    const base = new Date()
+    const day = 24 * 60 * 60 * 1000
+    cogRows = [
+      {
+        transactionDate: new Date(base.getTime() - 10 * day),
+        extendedPrice: 60_000,
+        vendorId: "v-1",
+        vendorItemNo: "ITEM-A",
+        inventoryDescription: "Item A",
+        category: "Arthroscopy",
+      },
+      {
+        transactionDate: new Date(base.getTime() - 20 * day),
+        extendedPrice: 100_000,
+        vendorId: "v-1",
+        vendorItemNo: "ITEM-B",
+        inventoryDescription: "Item B",
+        category: null,
+      },
+      {
+        transactionDate: new Date(base.getTime() - 25 * day),
+        extendedPrice: 15_000,
+        vendorId: "v-1",
+        vendorItemNo: "ITEM-C",
+        inventoryDescription: "Item C",
+        category: null,
+        contractId: "k-1",
+      },
+    ]
+    facilityRows = [
+      { vendorId: "v-1", category: "Arthroscopy", extendedPrice: 60_000, contractId: null },
+      { vendorId: "v-1", category: null, extendedPrice: 100_000, contractId: null },
+      { vendorId: "v-1", category: null, extendedPrice: 15_000, contractId: "k-1" },
+      { vendorId: "v-2", category: "arthroscopy", extendedPrice: 25_000, contractId: null },
+    ]
+    contractCategories = [{ id: "k-1", productCategory: { name: "Arthroscopy" } }]
+
+    const result = await getVendorCOGPatterns("v-1")
+    expect(result.totalSpend12Mo).toBe(175_000)
+    expect(result.categoryMarketShare).toBeCloseTo(0.75, 6)
+    expect(result.categoryMarketShare).toBeLessThanOrEqual(1)
   })
 
   it("anchors the 12-month window at today when the newest purchase is months old", async () => {
@@ -276,7 +337,7 @@ describe("getVendorCOGPatterns", () => {
     const findArgs = vi.mocked(prisma.cOGRecord.findMany).mock.calls[0]![0] as {
       where: { transactionDate: { gte: Date; lte: Date } }
     }
-    const groupArgs = vi.mocked(prisma.cOGRecord.groupBy).mock.calls[0]![0] as unknown as {
+    const groupArgs = vi.mocked(prisma.cOGRecord.findMany).mock.calls[1]![0] as unknown as {
       where: { transactionDate: { gte: Date; lte: Date } }
     }
     for (const w of [findArgs.where, groupArgs.where]) {

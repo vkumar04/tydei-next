@@ -175,6 +175,7 @@ export async function getVendorReportData(input: {
       terms: {
         select: {
           evaluationPeriod: true,
+          effectiveStart: true,
           appliesTo: true,
           categories: true,
           tiers: { orderBy: { tierNumber: "asc" as const } },

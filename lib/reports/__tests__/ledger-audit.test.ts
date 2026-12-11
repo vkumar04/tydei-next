@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  auditLineDateRange,
   buildLedgerRebateCalcAudit,
   classifyAuditCogLine,
   type AuditCogLine,
@@ -172,5 +173,50 @@ describe("report labels", () => {
     expect(termTypeLabel("carve_out")).toBe("Carve Out")
     expect(termTypeLabel("manual")).toBe("Manual entries")
     expect(contractTypeLabel("mystery_type")).toBe("Mystery type")
+  })
+})
+
+describe("audit line scope and window", () => {
+  it("labels a counted vendor's row outside the term categories as out of category scope", () => {
+    const result = classifyAuditCogLine(
+      line({ contractId: null, matchStatus: "off_contract_item", vendorId: "v-1", category: "Spine" }),
+      "c-1",
+      null,
+      { vendorIds: ["v-1"], categories: new Set(["Sports Medicine"]) },
+    )
+    expect(result.exclusionReason).toBe("Outside the contract's category scope")
+    expect(result.exclusionCategory).toBe("out_of_scope")
+  })
+
+  it("still includes an unmatched in-category row of a counted vendor", () => {
+    const result = classifyAuditCogLine(
+      line({ contractId: null, matchStatus: "off_contract_item", vendorId: "v-1", category: "Sports Medicine" }),
+      "c-1",
+      null,
+      { vendorIds: ["v-1"], categories: new Set(["Sports Medicine"]) },
+    )
+    expect(result.exclusionReason).toBeUndefined()
+  })
+
+  it("ends the line window at today when the open period runs past it", () => {
+    const asOf = new Date("2026-12-11T14:00:00Z")
+    const range = auditLineDateRange({
+      openPeriod: { periodStart: "2026-01-01", periodEnd: "2026-12-31" },
+      effectiveDate: d("2024-01-01"),
+      expirationDate: d("2028-12-31"),
+      asOf,
+    })
+    expect(range.gte).toEqual(d("2026-01-01"))
+    expect(range.lte).toEqual(asOf)
+  })
+
+  it("keeps the whole last day of a period that already ended", () => {
+    const range = auditLineDateRange({
+      openPeriod: null,
+      effectiveDate: d("2024-01-01"),
+      expirationDate: d("2025-12-31"),
+      asOf: new Date("2026-12-11T14:00:00Z"),
+    })
+    expect(range.lte).toEqual(new Date("2025-12-31T23:59:59.999Z"))
   })
 })

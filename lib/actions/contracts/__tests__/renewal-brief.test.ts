@@ -69,6 +69,14 @@ function sampleContract() {
             rebateType: "percent_of_spend",
             rebateValue: 0.02,
           },
+          {
+            tierNumber: 3,
+            tierName: "Fixed",
+            spendMin: 1_000_000,
+            spendMax: null,
+            rebateType: "fixed_rebate",
+            rebateValue: 30_000,
+          },
         ],
       },
     ],
@@ -177,6 +185,10 @@ vi.mock("ai", () => ({
   },
 }))
 
+vi.mock("@/lib/rate-limit", () => ({
+  rateLimit: () => ({ success: true }),
+}))
+
 vi.mock("@/lib/ai/config", () => ({
   claudeModel: { __model: "stub" },
 }))
@@ -264,6 +276,26 @@ describe("generateRenewalBrief server action", () => {
       [398_839, 0, false],
       [510_691, 0, true],
     ])
+  })
+
+  it("labels each tier's rebate in its own unit and never calls every value a fraction", async () => {
+    aiResponse = validBriefPayload()
+    const { generateRenewalBrief } = await import(
+      "@/lib/actions/contracts/renewal-brief"
+    )
+    const ai = await import("ai")
+    await generateRenewalBrief("ctr-1")
+    const { prompt, system } = vi.mocked(ai.generateText).mock.lastCall![0] as {
+      prompt: string
+      system: string
+    }
+    const json = prompt.slice(prompt.indexOf("{"), prompt.lastIndexOf("}") + 1)
+    const input = JSON.parse(json)
+    expect(
+      input.terms[0].tiers.map((t: { rebateLabel: string }) => t.rebateLabel),
+    ).toEqual(["1.0%", "2.0%", "$30,000.00"])
+    expect(system).not.toContain("tier rebateValue is stored as a fraction (e.g., 0.02 = 2%). Interpret accordingly.")
+    expect(system).toContain("rebateLabel")
   })
 
   it("gives a contract without spend tiers its spend to date instead of tier periods", async () => {

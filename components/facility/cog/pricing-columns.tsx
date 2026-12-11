@@ -6,6 +6,7 @@ import { Loader2, Trash2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { formatCurrency } from "@/lib/formatting"
+import { pricingRowListSavings } from "@/components/facility/cog/pricing-row-savings"
 
 export interface PricingColumnOptions {
   onDelete?: (row: UnifiedPricingRow) => void
@@ -84,17 +85,21 @@ export function getPricingColumns(
     {
       id: "savings",
       header: "Savings",
-      accessorFn: (row) =>
-        Number(row.listPrice ?? 0) - Number(row.contractPrice ?? 0),
+      accessorFn: (row) => pricingRowListSavings(row)?.amount ?? null,
       meta: { filterVariant: "range", filterLabel: "Savings" },
       cell: ({ row }) => {
-        const list = Number(row.original.listPrice ?? 0)
-        const contract = Number(row.original.contractPrice ?? 0)
-        const savings = list - contract
-        const pct = list > 0 ? ((savings / list) * 100).toFixed(0) : "0"
+        const savings = pricingRowListSavings(row.original)
+        if (!savings) return <span className="text-muted-foreground">{"\u2014"}</span>
+        const tone =
+          savings.amount > 0
+            ? "text-green-600 dark:text-green-400"
+            : savings.amount < 0
+              ? "text-red-600 dark:text-red-400"
+              : "text-muted-foreground"
         return (
-          <span className="text-right text-green-600 dark:text-green-400">
-            {formatCurrency(savings)} ({pct}%)
+          <span className={`text-right ${tone}`}>
+            {formatCurrency(savings.amount)}
+            {savings.pct === null ? "" : ` (${savings.pct.toFixed(0)}%)`}
           </span>
         )
       },

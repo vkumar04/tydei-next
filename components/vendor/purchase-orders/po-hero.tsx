@@ -11,7 +11,7 @@ export interface VendorPOHeroProps {
   totalValue: number
   pendingApproval: number
   fulfilled: number
-  cancelled: number
+  completionRate: number
   isLoading?: boolean
 }
 
@@ -20,12 +20,9 @@ export function VendorPOHero({
   totalValue,
   pendingApproval,
   fulfilled,
-  cancelled,
+  completionRate,
   isLoading,
 }: VendorPOHeroProps) {
-  const eligibleForRate = totalPOs - cancelled
-  const fulfillmentRate =
-    eligibleForRate > 0 ? Math.round((fulfilled / eligibleForRate) * 100) : 0
 
   return (
     <section className="rounded-xl border bg-card p-6 shadow-sm sm:p-8">
@@ -66,13 +63,13 @@ export function VendorPOHero({
         <HeroStat
           label="Total POs"
           value={isLoading ? null : String(totalPOs)}
-          sublabel="Across all facilities"
+          sublabel="Excludes cancelled orders"
           skeleton={<Skeleton className="h-9 w-28" />}
         />
         <HeroStat
           label="Total Value"
           value={isLoading ? null : formatCurrency(totalValue)}
-          sublabel="Lifetime order value"
+          sublabel="Lifetime value, excludes cancelled orders"
           skeleton={<Skeleton className="h-9 w-28" />}
         />
         <HeroStat
@@ -86,13 +83,13 @@ export function VendorPOHero({
         />
         <HeroStat
           label="Completion Rate"
-          value={isLoading ? null : `${fulfillmentRate}%`}
+          value={isLoading ? null : `${completionRate}%`}
           sublabel={
-            eligibleForRate > 0
-              ? `${fulfilled} of ${eligibleForRate} marked completed by the facility`
+            totalPOs > 0
+              ? `${fulfilled} of ${totalPOs} marked completed by the facility`
               : "No completed orders"
           }
-          tone={fulfillmentRate >= 80 ? "positive" : "muted"}
+          tone={completionRate >= 80 ? "positive" : "muted"}
           skeleton={<Skeleton className="h-9 w-28" />}
         />
       </div>

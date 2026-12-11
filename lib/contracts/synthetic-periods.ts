@@ -6,6 +6,10 @@ import {
   contractAccrualFacilityIds,
 } from "@/lib/contracts/contract-facility-scope"
 import { computeRebateFromPrismaTiers } from "@/lib/rebates/calculate"
+import {
+  addMonthsUTC,
+  evaluationWidthMonths,
+} from "@/lib/contracts/recompute/accrual-windows"
 
 export const PERIODS_CONTRACT_SELECT = {
   id: true,
@@ -18,6 +22,7 @@ export const PERIODS_CONTRACT_SELECT = {
   terms: {
     select: {
       evaluationPeriod: true,
+      effectiveStart: true,
       appliesTo: true,
       categories: true,
       tiers: { orderBy: { tierNumber: "asc" as const } },
@@ -95,6 +100,22 @@ export function reportWindowRange(
   return end < start ? null : { start, end }
 }
 
+export function evaluationPeriodStartFor(
+  month: Date,
+  anchor: Date,
+  evaluationPeriod: string | null | undefined,
+): Date {
+  const anchorMonth = new Date(
+    Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth(), 1),
+  )
+  if (evaluationPeriod === "lifetime") return anchorMonth
+  const width = evaluationWidthMonths(evaluationPeriod)
+  const elapsed =
+    (month.getUTCFullYear() - anchorMonth.getUTCFullYear()) * 12 +
+    (month.getUTCMonth() - anchorMonth.getUTCMonth())
+  return addMonthsUTC(anchorMonth, Math.floor(elapsed / width) * width)
+}
+
 export interface MonthlySpendInput {
   transactionDate: Date | null
   extendedPrice: { toString(): string } | number | null
@@ -134,6 +155,14 @@ export async function computeSyntheticContractPeriods(
   }
   const effective = startOfUtcDay(new Date(contract.effectiveDate))
   const rangeEndExclusive = new Date(range.end.getTime() + DAY_MS)
+  const term = contract.terms[0]
+  const evaluationPeriod = term?.evaluationPeriod ?? "annual"
+  const termStart = term?.effectiveStart
+    ? startOfUtcDay(new Date(term.effectiveStart))
+    : effective
+  const anchor = termStart > effective ? termStart : effective
+  const firstPeriodStart = evaluationPeriodStartFor(range.start, anchor, evaluationPeriod)
+  const seedStart = firstPeriodStart > effective ? firstPeriodStart : effective
 
   const [cogRows, prior] = await Promise.all([
     prisma.cOGRecord.findMany({
@@ -143,11 +172,11 @@ export async function computeSyntheticContractPeriods(
       },
       select: { transactionDate: true, extendedPrice: true },
     }),
-    range.start > effective
+    range.start > seedStart
       ? prisma.cOGRecord.aggregate({
           where: {
             ...matchedWhere,
-            transactionDate: { gte: effective, lt: range.start },
+            transactionDate: { gte: seedStart, lt: range.start },
           },
           _sum: { extendedPrice: true },
         })
@@ -168,13 +197,18 @@ export async function computeSyntheticContractPeriods(
   const slices = allSlices.slice(firstActive)
   const spendByMonth = allSpend.slice(firstActive)
 
-  const tiers = contract.terms[0]?.tiers ?? []
-  const evaluationPeriod = contract.terms[0]?.evaluationPeriod ?? "annual"
+  const tiers = term?.tiers ?? []
   let cumulative = Number(prior?._sum.extendedPrice ?? 0)
+  let currentPeriodStart = firstPeriodStart.getTime()
   const synthetic = slices.map((slice, idx) => {
     const spend = spendByMonth[idx]
+    const periodStart = evaluationPeriodStartFor(slice.start, anchor, evaluationPeriod).getTime()
+    if (periodStart !== currentPeriodStart) {
+      cumulative = 0
+      currentPeriodStart = periodStart
+    }
     cumulative += spend
-    const tierSpend = evaluationPeriod === "monthly" ? spend : cumulative
+    const tierSpend = cumulative
     const tierAchieved = computeRebateFromPrismaTiers(tierSpend, tiers).tierAchieved
 
     return {

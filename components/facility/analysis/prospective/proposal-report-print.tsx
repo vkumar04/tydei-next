@@ -244,13 +244,19 @@ export function ProposalReportPrint({
               value={formatSignedPercent(pricing.summary.avgVariancePercent)}
             />
             <FactRow
-              label="Proposed annual spend"
+              label="Proposed annual spend (matched lines)"
               value={formatCurrency(pricing.summary.totalProposedAnnualSpend)}
             />
             <FactRow
-              label="Current annual spend"
+              label="Current annual spend (matched lines)"
               value={formatCurrency(pricing.summary.totalCurrentAnnualSpend)}
             />
+            {pricing.summary.unmatchedProposedAnnualSpend > 0 ? (
+              <FactRow
+                label="Proposed spend on unmatched lines"
+                value={formatCurrency(pricing.summary.unmatchedProposedAnnualSpend)}
+              />
+            ) : null}
             <FactRow
               label="Potential savings"
               value={formatCurrency(pricing.summary.potentialSavings)}

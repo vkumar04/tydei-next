@@ -3,6 +3,7 @@ import {
   analyzePricingFile,
   type PricingFileItem,
 } from "../pricing-file-analysis"
+import { synthesizeProposalVerdict } from "../proposal-verdict"
 
 function item(
   itemNumber: string,
@@ -31,6 +32,7 @@ describe("analyzePricingFile", () => {
       avgVariancePercent: 0,
       totalProposedAnnualSpend: 0,
       totalCurrentAnnualSpend: 0,
+      unmatchedProposedAnnualSpend: 0,
       potentialSavings: 0,
       itemsBelowCOG: 0,
       itemsAboveCOG: 0,
@@ -71,7 +73,8 @@ describe("analyzePricingFile", () => {
     expect(result.summary.itemsWithCOGMatch).toBe(0)
     expect(result.summary.itemsWithoutCOGMatch).toBe(2)
     expect(result.summary.totalCurrentAnnualSpend).toBe(0)
-    expect(result.summary.totalProposedAnnualSpend).toBe(8 * 100 + 12 * 50)
+    expect(result.summary.totalProposedAnnualSpend).toBe(0)
+    expect(result.summary.unmatchedProposedAnnualSpend).toBe(8 * 100 + 12 * 50)
     expect(result.summary.avgVariancePercent).toBe(0)
     expect(result.summary.potentialSavings).toBe(0)
     expect(result.summary.itemsBelowCOG).toBe(0)
@@ -90,8 +93,33 @@ describe("analyzePricingFile", () => {
     expect(result.summary.itemsWithoutCOGMatch).toBe(1)
     expect(result.summary.itemsBelowCOG).toBe(1)
     expect(result.summary.itemsAboveCOG).toBe(1)
-    expect(result.summary.totalProposedAnnualSpend).toBe(2500)
+    expect(result.summary.totalProposedAnnualSpend).toBe(1500)
     expect(result.summary.totalCurrentAnnualSpend).toBe(1600)
+    expect(result.summary.unmatchedProposedAnnualSpend).toBe(1000)
+  })
+
+  it("a proposal that doubles every price reads +100% and drives a negative pricing verdict", () => {
+    const result = analyzePricingFile([
+      item("A", 20, 10, 100),
+      item("B", 50, 25, 40),
+      item("C", 200, 100, 5),
+    ])
+    for (const line of result.lines) expect(line.variancePercent).toBe(100)
+    expect(result.summary.avgVariancePercent).toBe(100)
+    expect(result.summary.itemsAboveCOG).toBe(3)
+    expect(result.summary.potentialSavings).toBe(0)
+
+    const verdict = synthesizeProposalVerdict({
+      scoreOverall: 8.1,
+      scoreVerdict: "accept",
+      pricing: result.summary,
+      lookback: null,
+      legal: null,
+    })
+    const pricingReason = verdict.reasons.find((r) => r.text.startsWith("Pricing averages"))
+    expect(pricingReason?.tone).toBe("negative")
+    expect(pricingReason?.text).toContain("100.0% ABOVE")
+    expect(verdict.verdict).toBe("negotiate")
   })
 
   it("savingsOpportunity requires variance<0 AND qty>0", () => {
