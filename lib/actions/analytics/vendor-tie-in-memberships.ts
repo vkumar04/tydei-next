@@ -5,6 +5,7 @@ import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { serialize } from "@/lib/serialize"
 import { failAction, type ActionResult } from "@/lib/action-result"
 import { bundleMemberSpendWhere, loadUncontractedVendorIds } from "@/lib/contracts/bundle-compute"
+import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 import { contractsPrimaryOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { withTelemetry } from "@/lib/actions/analytics/_telemetry"
@@ -47,7 +48,10 @@ async function loadVendorTieInBundleMemberships(): Promise<VendorTieInBundleMemb
   if (divisionIds !== undefined) return []
 
   const memberships = await prisma.tieInBundleMember.findMany({
-    where: { vendorId: vendor.id, bundle: { complianceMode: "cross_vendor" } },
+    where: {
+      vendorId: vendor.id,
+      bundle: { complianceMode: "cross_vendor", primaryContract: engineEligibleContractWhere() },
+    },
     select: {
       minimumSpend: true,
       rebateContribution: true,

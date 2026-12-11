@@ -12,7 +12,7 @@ test.describe("bundles page", () => {
     await expect(page.getByRole("heading", { name: "Tie-In Bundles" })).toBeVisible()
     await expect(page.getByText(/^Cross-Vendor Tie-Ins \(\d+\)$/)).toHaveCount(0)
     await expect(page.getByText("No bundles yet")).toHaveCount(0)
-    await page.getByRole("link", { name: /Smith & Nephew Sports Medicine/ }).first().click()
+    await page.getByRole("link", { name: /Cross-vendor/ }).first().click()
     await page.waitForURL(/\/dashboard\/contracts\/bundles\/[^/]+$/)
     for (const vendor of ["Stryker", "Smith & Nephew", "Arthrex"]) {
       await expect(page.getByText(vendor, { exact: true }).first()).toBeVisible()

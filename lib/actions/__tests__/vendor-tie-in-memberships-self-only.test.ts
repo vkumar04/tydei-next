@@ -110,7 +110,10 @@ describe("getVendorTieInBundleMemberships — caller's own position only", () =>
     }
     expect(args.where).toEqual({
       vendorId: "vendor-stryker",
-      bundle: { complianceMode: "cross_vendor" },
+      bundle: {
+        complianceMode: "cross_vendor",
+        primaryContract: { status: { in: ["active", "expiring", "expired"] } },
+      },
     })
     expect(Object.keys(args.select.bundle.select.primaryContract.select).sort()).toEqual([
       "contractFacilities",
@@ -246,7 +249,7 @@ describe("VendorTieInMembershipsCard", () => {
 
   it("labels the spend basis, matched or all purchases", () => {
     expect(source).toMatch(/bundle\.countsAllPurchases/)
-    expect(source).toMatch(/Counts contract-tagged purchases only/)
+    expect(source).toMatch(/Counts only purchases tagged to your own contracts with this facility/)
   })
 
   it("says the bonus depends on every member when there is a facility bonus", () => {

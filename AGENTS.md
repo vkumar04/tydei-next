@@ -983,7 +983,11 @@ never the test.
   the window, under the title "Cross-vendor bundle at <facility>". The primary
   contract can belong to a competitor, so its name, number, vendor and rates
   are never selected, nor is any other member; a division-restricted caller
-  gets `[]`.
+  gets `[]`, and a bundle whose primary contract is draft or pending is left
+  out. Its spend equals what the primary contract's owning facility sees, with
+  one exception: spend on a contract where the vendor is only a grouped
+  secondary is primary-only money, so the vendor's card leaves it out while
+  the facility counts it.
 - **Cash rebates and capital paydown are separate figures.** Rebates on
   `tie_in` and `capital` contracts, and on a contract linked to a capital
   contract through `tieInCapitalContractId`, pay down the equipment balance
