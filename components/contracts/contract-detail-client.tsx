@@ -453,13 +453,14 @@ export function ContractDetailClient({
       )}
 
       {stats && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="@container">
+        <div className="grid gap-4 @xl:grid-cols-2 @4xl:grid-cols-4">
           <Card>
             <CardContent className="flex items-center gap-4 pt-6">
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <div className="flex size-10 shrink-0 @4xl:hidden @min-[68.75rem]:flex items-center justify-center rounded-lg bg-primary/10 text-primary">
                 <DollarSign className="size-5" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <p className="inline-flex items-center gap-1 text-sm text-muted-foreground">
                   Contract Value
                   <TooltipProvider>
@@ -517,10 +518,10 @@ export function ContractDetailClient({
 
           <Card>
             <CardContent className="flex items-center gap-4 pt-6">
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-blue-500/10 text-blue-500">
+              <div className="flex size-10 shrink-0 @4xl:hidden @min-[68.75rem]:flex items-center justify-center rounded-lg bg-blue-500/10 text-blue-500">
                 <TrendingUp className="size-5" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <p className="inline-flex items-center gap-1 text-sm text-muted-foreground">
                   Current Spend (Last 12 Months)
                   <TooltipProvider>
@@ -559,10 +560,10 @@ export function ContractDetailClient({
 
           <Card>
             <CardContent className="flex items-center gap-4 pt-6">
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-500">
+              <div className="flex size-10 shrink-0 @4xl:hidden @min-[68.75rem]:flex items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-500">
                 <Percent className="size-5" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <p className="inline-flex items-center gap-1 text-sm text-muted-foreground">
                   Rebates Earned
                   <TooltipProvider>
@@ -647,10 +648,10 @@ export function ContractDetailClient({
 
           <Card>
             <CardContent className="flex items-center gap-4 pt-6">
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-orange-500/10 text-orange-500">
+              <div className="flex size-10 shrink-0 @4xl:hidden @min-[68.75rem]:flex items-center justify-center rounded-lg bg-orange-500/10 text-orange-500">
                 <Calendar className="size-5" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <p className="text-sm text-muted-foreground">
                   Days Until Expiration
                 </p>
@@ -663,6 +664,7 @@ export function ContractDetailClient({
               </div>
             </CardContent>
           </Card>
+        </div>
         </div>
       )}
 

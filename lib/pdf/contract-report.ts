@@ -82,6 +82,7 @@ export async function generateContractReport(contractId: string): Promise<Uint8A
     startY: y,
     body: summaryData,
     theme: "plain",
+    tableWidth: 170,
     styles: { fontSize: 9, cellPadding: 2 },
     columnStyles: {
       0: { fontStyle: "bold", cellWidth: 50, textColor: [100, 100, 100] },
@@ -121,7 +122,7 @@ export async function generateContractReport(contractId: string): Promise<Uint8A
         String(t.tierNumber),
         fmtCurrency(Number(t.spendMin)),
         t.spendMax ? fmtCurrency(Number(t.spendMax)) : "No Cap",
-        t.rebateType,
+        humanizeEnum(t.rebateType),
         formatTierRebateLabel(t.rebateType, Number(t.rebateValue)),
       ])
 

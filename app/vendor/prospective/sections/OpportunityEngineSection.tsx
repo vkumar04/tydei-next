@@ -699,7 +699,11 @@ export const OpportunityEngineSection = forwardRef<
             />
             <MiniStat
               label="Competitive Threat"
-              value={dbData?.competitiveThreat ?? "—"}
+              value={
+                dbData?.competitiveThreat && dbData.topCompetitorSharePct != null
+                  ? `${dbData.competitiveThreat} · ${formatPercent(dbData.topCompetitorSharePct * 100)} share`
+                  : "—"
+              }
             />
             <MiniStat
               label="Recommended Action"

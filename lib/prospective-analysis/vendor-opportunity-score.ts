@@ -4,6 +4,8 @@ import {
   type OpportunityEngineResult,
 } from "./opportunity-engine"
 
+export const TOP_COMPETITOR_LABEL = "Top competitor"
+
 export interface VendorOpportunityScoreInput {
   engine: OpportunityEngineResult
   rebateCostPct: number

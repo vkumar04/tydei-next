@@ -153,6 +153,7 @@ export function generateReportPerformancePDF(
         ["Contract Margin", fmtCurrency(c.marginCanonical)],
       ],
       theme: "plain",
+      tableWidth: 165,
       styles: { fontSize: 9, cellPadding: 1.5 },
       columnStyles: {
         0: { fontStyle: "bold", cellWidth: 45, textColor: [100, 100, 100] },

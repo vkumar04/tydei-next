@@ -110,7 +110,7 @@ describe("getVendorOpportunityData — two-way mode gate on the market/competito
     })
   })
 
-  it("two-way path unchanged: market query runs on the two-way facilities only and derives the real competitor", async () => {
+  it("two-way path unchanged: market query runs on the two-way facilities only and reports the top competitor's share without its name", async () => {
     cogFindManyMock
       .mockResolvedValueOnce(OWN_ROWS)
       .mockResolvedValueOnce([
@@ -143,7 +143,9 @@ describe("getVendorOpportunityData — two-way mode gate on the market/competito
 
     expect(res.addressableSpend).toBe(6000)
     expect(res.currentShare).toBe(0.25)
-    expect(res.competitiveThreat).toBe("Smith & Nephew")
+    expect(res.competitiveThreat).toBe("Top competitor")
+    expect(JSON.stringify(res)).not.toContain("Smith & Nephew")
+    expect(cogFindManyMock.mock.calls[1][0].select).not.toHaveProperty("vendor")
     expect(res.topCompetitorSharePct).toBe(0.75)
   })
 

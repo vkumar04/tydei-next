@@ -102,7 +102,7 @@ function VendorPersonalSettings({
       </section>
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-        <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1 bg-muted/60 p-1">
+        <TabsList className="flex h-auto group-data-[orientation=horizontal]/tabs:h-auto w-full flex-wrap justify-start gap-1 bg-muted/60 p-1">
           <TabsTrigger value="profile" className="gap-2">
             <User className="hidden h-4 w-4 sm:inline" />
             Profile
@@ -254,7 +254,7 @@ function VendorOrgSettings({
       </section>
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-        <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1 bg-muted/60 p-1">
+        <TabsList className="flex h-auto group-data-[orientation=horizontal]/tabs:h-auto w-full flex-wrap justify-start gap-1 bg-muted/60 p-1">
           {tabs.map(({ value, label, Icon }) => (
             <TabsTrigger key={value} value={value} className="gap-2">
               <Icon className="hidden h-4 w-4 sm:inline" />

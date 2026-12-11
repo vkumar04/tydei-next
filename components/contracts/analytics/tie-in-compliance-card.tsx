@@ -28,9 +28,18 @@ import { bundleMinimumMetPctLabel } from "@/lib/contracts/bundle-labels"
 
 export const TIE_IN_COMPLIANCE_BASIS_NOTE: Record<"facility" | "vendor", string> = {
   facility:
-    "Member spend is the contract-tagged purchases in each term's open evaluation period, measured against the annual minimum prorated to that period's length. Projected rebate is the open-period payable on all spend in the terms' scope, the same figure as the rebate optimizer; it is not the earned ledger. Earned to date lives in the contract header (\u201cRebates Earned\u201d).",
+    "Term spend is the contract-tagged purchases in each term's open evaluation period, measured against the annual minimum prorated to that period's length. Projected rebate is the open-period payable on all spend in the terms' scope, the same figure as the rebate optimizer; it is not the earned ledger. Earned to date lives in the contract header (\u201cRebates Earned\u201d).",
   vendor:
-    "Member spend is the contract-tagged purchases in each term's open evaluation period, measured against the annual minimum prorated to that period's length. Projected rebate is the open-period payable on contract-tagged purchases; it is not the earned ledger. Earned to date lives in the contract header (\u201cRebate Earned\u201d).",
+    "Term spend is the contract-tagged purchases in each term's open evaluation period, measured against the annual minimum prorated to that period's length. Projected rebate is the open-period payable on contract-tagged purchases; it is not the earned ledger. Earned to date lives in the contract header (\u201cRebate Earned\u201d).",
+}
+
+export const TIE_IN_TERM_COMMITMENTS_TITLE = "Tie-In Term Commitments"
+
+export const TIE_IN_NO_TERMS_NOTE: Record<"facility" | "vendor", string> = {
+  facility:
+    "This contract has no terms, so there are no term commitments to measure. Bundles that include this contract are on the Overview tab.",
+  vendor:
+    "This contract has no terms, so there are no term commitments to measure.",
 }
 
 const fmtUsd = (n: number) =>
@@ -61,7 +70,7 @@ export function TieInComplianceCard({
       <CardHeader>
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-2">
-            <CardTitle>Tie-In Bundle Compliance</CardTitle>
+            <CardTitle>{TIE_IN_TERM_COMMITMENTS_TITLE}</CardTitle>
             <TooltipProvider>
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -75,38 +84,46 @@ export function TieInComplianceCard({
                 </TooltipTrigger>
                 <TooltipContent className="max-w-sm space-y-2 text-sm">
                   <p>
-                    <strong>All-or-Nothing:</strong> rebate applies only when
-                    every member of the tie-in bundle hits its commitment. Miss
-                    one and the whole rebate is forfeit.
+                    <strong>All-or-Nothing:</strong> the contract counts as
+                    compliant only when every term reaches its commitment.
                   </p>
                   <p>
-                    <strong>Proportional:</strong> each member earns its own
-                    share of the rebate independently — partial compliance
-                    earns partial rebate.
+                    <strong>Proportional:</strong> shows how far each term is
+                    toward its commitment, averaged across terms.
+                  </p>
+                  <p>
+                    This is a view of commitment status. It does not change
+                    the projected rebate.
                   </p>
                 </TooltipContent>
               </Tooltip>
             </TooltipProvider>
           </div>
-          <Select
-            value={mode}
-            onValueChange={(v) =>
-              setMode(v as "all_or_nothing" | "proportional")
-            }
-          >
-            <SelectTrigger className="w-44">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all_or_nothing">All-or-Nothing</SelectItem>
-              <SelectItem value="proportional">Proportional</SelectItem>
-            </SelectContent>
-          </Select>
+          {data?.members.length === 0 ? null : (
+            <Select
+              value={mode}
+              onValueChange={(v) =>
+                setMode(v as "all_or_nothing" | "proportional")
+              }
+            >
+              <SelectTrigger className="w-44">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all_or_nothing">All-or-Nothing</SelectItem>
+                <SelectItem value="proportional">Proportional</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
         </div>
       </CardHeader>
       <CardContent>
         {isLoading || !data ? (
           <Skeleton className="h-48 w-full" />
+        ) : data.members.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            {TIE_IN_NO_TERMS_NOTE[portal]}
+          </p>
         ) : (
           <div className="space-y-6">
             <div className="grid gap-4 sm:grid-cols-3">
@@ -114,18 +131,10 @@ export function TieInComplianceCard({
                 <Stat
                   label="Status"
                   value={
-                    data.members.length === 0
-                      ? "No members"
-                      : data.compliant
-                        ? "Compliant"
-                        : "Not compliant"
+                    data.compliant ? "Compliant" : "Not compliant"
                   }
                   tone={
-                    data.members.length === 0
-                      ? undefined
-                      : data.compliant
-                        ? "positive"
-                        : "negative"
+                    data.compliant ? "positive" : "negative"
                   }
                 />
               ) : (
@@ -135,7 +144,7 @@ export function TieInComplianceCard({
                 />
               )}
               <Stat
-                label="Members at commitment"
+                label="Terms at commitment"
                 value={`${data.membersMet} of ${data.members.length}`}
               />
               <Stat
@@ -149,14 +158,9 @@ export function TieInComplianceCard({
 
             <div className="space-y-3">
               <h4 className="text-sm font-semibold text-muted-foreground">
-                Members
+                Terms
               </h4>
-              {data.members.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  No bundle members configured.
-                </p>
-              ) : (
-                keyedBy(data.members, (m) => m.name).map(({ key, item: m }) => (
+              {keyedBy(data.members, (m) => m.name).map(({ key, item: m }) => (
                   <div key={key}>
                     <div className="mb-1 flex items-center justify-between text-xs">
                       <span className="font-medium">{m.name}</span>
@@ -168,14 +172,13 @@ export function TieInComplianceCard({
                     </div>
                     <Progress value={m.metPct} />
                   </div>
-                ))
-              )}
+                ))}
             </div>
 
             <p className="text-xs text-muted-foreground">
               {mode === "all_or_nothing"
-                ? "All-or-nothing: the bundle is compliant only when every member reaches its minimum."
-                : "Proportional: each member's share of its minimum, capped at 100%, weighted equally."}
+                ? "All-or-nothing: the contract is compliant only when every term reaches its minimum."
+                : "Proportional: each term's share of its minimum, capped at 100%, weighted equally."}
             </p>
           </div>
         )}

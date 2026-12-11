@@ -74,6 +74,7 @@ export async function generateRebateReport(
       ["Number of Rebate Records", String(rebates.length)],
     ],
     theme: "plain",
+    tableWidth: 120,
     styles: { fontSize: 9, cellPadding: 3 },
     columnStyles: {
       0: { fontStyle: "bold", cellWidth: 60, textColor: [100, 100, 100] },
