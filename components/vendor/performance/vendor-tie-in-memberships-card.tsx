@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
 import { Skeleton } from "@/components/ui/skeleton"
 import { CheckCircle2, XCircle } from "lucide-react"
-import { formatCurrency } from "@/lib/formatting"
+import { formatCurrency, formatDate } from "@/lib/formatting"
 import { bundleMinimumMetPctLabel } from "@/lib/contracts/bundle-labels"
 import { vendorPerformanceQueries } from "./performance-queries"
 
@@ -41,15 +41,14 @@ export function VendorTieInMembershipsCard() {
           <div key={bundle.id} className="rounded-lg border p-4 space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h4 className="font-semibold">{bundle.name}</h4>
+                <h4 className="font-semibold">{bundle.title}</h4>
                 <p className="text-xs text-muted-foreground">
-                  Hosted by{" "}
-                  <span className="font-medium">{bundle.facilityName}</span>
-                  {" · "}
-                  Bonus {bundle.facilityBonusRate}% to facility when{" "}
-                  {bundle.facilityBonusRequirement === "all_compliant"
-                    ? "all members hit minimum"
-                    : "criterion met"}
+                  {bundle.facilityBonusRate != null
+                    ? `Bonus ${bundle.facilityBonusRate}% to facility when all members hit minimum`
+                    : "No facility bonus"}
+                  {bundle.effectiveStart && bundle.effectiveEnd
+                    ? ` · ${formatDate(bundle.effectiveStart)} – ${formatDate(bundle.effectiveEnd)}`
+                    : ""}
                 </p>
               </div>
               {bundle.self.compliant ? (

@@ -41,9 +41,6 @@ export function bundleMinimumMetPctLabel(metPct: number, met: boolean): string {
   return `${metPct.toFixed(0)}%`
 }
 
-export function showNoBundlesEmptyState(
-  bundleCount: number,
-  crossVendorTieInCount: number,
-): boolean {
-  return bundleCount === 0 && crossVendorTieInCount === 0
+export function showNoBundlesEmptyState(bundleCount: number): boolean {
+  return bundleCount === 0
 }

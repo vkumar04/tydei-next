@@ -8,7 +8,8 @@ import {
   getVendorPerformanceTiers,
 } from "@/lib/actions/vendor-analytics"
 import { getVendorCustomerConcentration } from "@/lib/actions/analytics/vendor-customer-concentration"
-import { getVendorCrossVendorTieInMemberships } from "@/lib/actions/analytics/cross-vendor-tie-in"
+import { getVendorTieInBundleMemberships } from "@/lib/actions/analytics/vendor-tie-in-memberships"
+import { unwrapActionResult } from "@/lib/action-result"
 import { queryKeys } from "@/lib/query-keys"
 
 export const DEFAULT_PERFORMANCE_RANGE: PeriodRange = "ytd"
@@ -55,7 +56,7 @@ export const vendorPerformanceQueries = {
   tieInMemberships: () =>
     queryOptions({
       queryKey: queryKeys.vendorAnalytics.tieInMemberships(),
-      queryFn: () => getVendorCrossVendorTieInMemberships(),
+      queryFn: async () => unwrapActionResult(await getVendorTieInBundleMemberships()),
       staleTime: 5 * 60_000,
       gcTime: 30 * 60_000,
     }),

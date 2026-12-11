@@ -1,5 +1,4 @@
 import Link from "next/link"
-import { HydrationBoundary, dehydrate } from "@tanstack/react-query"
 import { listBundles } from "@/lib/actions/bundles"
 import {
   Card,
@@ -11,25 +10,14 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { NewBundleButton } from "@/components/contracts/new-bundle-button"
-import { CrossVendorTieInsCard } from "@/components/facility/rebate-optimizer/cross-vendor-tie-ins-card"
 import {
   BUNDLE_MODE_LABELS,
   showNoBundlesEmptyState,
 } from "@/lib/contracts/bundle-labels"
-import { requireFacility } from "@/lib/actions/auth"
-import { getQueryClient } from "@/lib/query/get-query-client"
-import { rebateOptimizerQueries } from "@/hooks/rebate-optimizer-queries"
 
 export default async function BundlesPage() {
-  const { facility } = await requireFacility()
-  const queryClient = getQueryClient()
-  const crossVendorQuery = rebateOptimizerQueries.crossVendorTieIns(facility.id)
-  const [bundles] = await Promise.all([
-    listBundles(),
-    queryClient.prefetchQuery(crossVendorQuery),
-  ])
-  const crossVendorCount = queryClient.getQueryData(crossVendorQuery.queryKey)?.length ?? 0
-  const showEmptyState = showNoBundlesEmptyState(bundles.length, crossVendorCount)
+  const bundles = await listBundles()
+  const showEmptyState = showNoBundlesEmptyState(bundles.length)
 
   return (
     <div className="space-y-6">
@@ -95,10 +83,6 @@ export default async function BundlesPage() {
           ))}
         </div>
       )}
-
-      <HydrationBoundary state={dehydrate(queryClient)}>
-        <CrossVendorTieInsCard facilityId={facility.id} />
-      </HydrationBoundary>
     </div>
   )
 }

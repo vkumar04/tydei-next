@@ -24,10 +24,9 @@ describe("bundle labels", () => {
 })
 
 describe("showNoBundlesEmptyState", () => {
-  it("shows the empty state only when there are no bundles and no cross-vendor tie-ins", () => {
-    expect(showNoBundlesEmptyState(0, 0)).toBe(true)
-    expect(showNoBundlesEmptyState(0, 1)).toBe(false)
-    expect(showNoBundlesEmptyState(2, 0)).toBe(false)
-    expect(showNoBundlesEmptyState(3, 1)).toBe(false)
+  it("shows the empty state only when there are no bundles", () => {
+    expect(showNoBundlesEmptyState(0)).toBe(true)
+    expect(showNoBundlesEmptyState(1)).toBe(false)
+    expect(showNoBundlesEmptyState(3)).toBe(false)
   })
 })
