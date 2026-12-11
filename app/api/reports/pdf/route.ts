@@ -27,8 +27,8 @@ import {
 } from "@/lib/actions/vendor-reports"
 import {
   formatExportDate,
-  formatExportDollars,
-  formatExportPercent,
+  formatPdfDollars,
+  formatPdfPercent,
 } from "@/lib/reports/export-formatters"
 import { outstandingClause, presentOutstanding } from "@/lib/contracts/rebate-outstanding"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
@@ -206,18 +206,18 @@ export async function POST(request: NextRequest) {
           return [
             r.contractName,
             r.facilityName,
-            formatExportDollars(r.earnedThisPeriod),
-            formatExportDollars(r.collectedThisPeriod),
-            formatExportDollars(view.kind === "credit" ? 0 : view.magnitude),
-            formatExportDollars(view.kind === "credit" ? view.magnitude : 0),
+            formatPdfDollars(r.earnedThisPeriod),
+            formatPdfDollars(r.collectedThisPeriod),
+            formatPdfDollars(view.kind === "credit" ? 0 : view.magnitude),
+            formatPdfDollars(view.kind === "credit" ? view.magnitude : 0),
           ]
         })
         numericColumns = [2, 3, 4, 5]
         intro =
           `Across ${plural(data.length, "contract", "contracts")}, ${userVendor.name} earned ` +
-          `${formatExportDollars(sum(data, (r) => r.earnedThisPeriod))} and collected ` +
-          `${formatExportDollars(sum(data, (r) => r.collectedThisPeriod))} in rebates for ${from} → ${to}, ` +
-          `${outstandingClause(sum(data, (r) => r.outstanding), formatExportDollars)}.`
+          `${formatPdfDollars(sum(data, (r) => r.earnedThisPeriod))} and collected ` +
+          `${formatPdfDollars(sum(data, (r) => r.collectedThisPeriod))} in rebates for ${from} to ${to}, ` +
+          `${outstandingClause(sum(data, (r) => r.outstanding), formatPdfDollars)}.`
       } else if (vendorReport === "performance") {
         if (!from || !to) {
           return NextResponse.json({ error: "dateRange is required" }, { status: 400 })
@@ -227,21 +227,21 @@ export async function POST(request: NextRequest) {
         head = ["Facility", "Spend", "Rebate Earned", "Rebate Collected", "Compliance %", `${PERFORMANCE_SUMMARY_SHARE_LABEL} %`]
         rows = data.map((r) => [
           r.facilityName,
-          formatExportDollars(r.spend),
-          formatExportDollars(r.earned),
-          formatExportDollars(r.collected),
-          formatExportPercent(r.compliancePercent),
-          formatExportPercent(r.marketSharePercent),
+          formatPdfDollars(r.spend),
+          formatPdfDollars(r.earned),
+          formatPdfDollars(r.collected),
+          formatPdfPercent(r.compliancePercent),
+          formatPdfPercent(r.marketSharePercent),
         ])
         numericColumns = [1, 2, 3, 4, 5]
         const avgComp = data.length ? sum(data, (r) => r.compliancePercent) / data.length : 0
         const avgShare = data.length ? sum(data, (r) => r.marketSharePercent) / data.length : 0
         intro =
           `Across ${plural(data.length, "facility", "facilities")}, ${userVendor.name} drove ` +
-          `${formatExportDollars(sum(data, (r) => r.spend))} of spend with ` +
-          `${formatExportDollars(sum(data, (r) => r.earned))} earned / ` +
-          `${formatExportDollars(sum(data, (r) => r.collected))} collected — averaging ` +
-          `${formatExportPercent(avgComp)} compliance and ${formatExportPercent(avgShare)} ${PERFORMANCE_SUMMARY_SHARE_LABEL.toLowerCase()} for ${from} → ${to}.`
+          `${formatPdfDollars(sum(data, (r) => r.spend))} of spend with ` +
+          `${formatPdfDollars(sum(data, (r) => r.earned))} earned / ` +
+          `${formatPdfDollars(sum(data, (r) => r.collected))} collected — averaging ` +
+          `${formatPdfPercent(avgComp)} compliance and ${formatPdfPercent(avgShare)} ${PERFORMANCE_SUMMARY_SHARE_LABEL.toLowerCase()} for ${from} to ${to}.`
       } else if (vendorReport === "roster") {
         const data = await getVendorContractRoster()
         title = "Vendor Contract Roster"
@@ -258,15 +258,15 @@ export async function POST(request: NextRequest) {
           formatExportDate(new Date(r.expirationDate)),
           r.rebateMethod,
           r.lastActivity ? formatExportDate(new Date(r.lastActivity)) : "",
-          formatExportDollars(r.rebateEarnedYTD),
-          formatExportDollars(r.rebateEarnedLifetime),
+          formatPdfDollars(r.rebateEarnedYTD),
+          formatPdfDollars(r.rebateEarnedLifetime),
         ])
         numericColumns = [8, 9]
         const active = data.filter((r) => isContractInForce(r)).length
         intro =
           `${userVendor.name} holds ${plural(data.length, "contract", "contracts")} ` +
-          `(${active} active) — ${formatExportDollars(sum(data, (r) => r.rebateEarnedYTD))} earned YTD, ` +
-          `${formatExportDollars(sum(data, (r) => r.rebateEarnedLifetime))} lifetime.`
+          `(${active} active) — ${formatPdfDollars(sum(data, (r) => r.rebateEarnedYTD))} earned YTD, ` +
+          `${formatPdfDollars(sum(data, (r) => r.rebateEarnedLifetime))} lifetime.`
       } else {
         return NextResponse.json({ error: "Invalid vendorReport" }, { status: 400 })
       }

@@ -5,7 +5,8 @@ import {
   contractAccrualFacilityIds,
 } from "@/lib/contracts/contract-facility-scope"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
-import { contractsCoveringVendorsWhere } from "@/lib/contracts/contract-vendor-ids"
+import { contractsCoveringVendorsWhere, contractVendorIds } from "@/lib/contracts/contract-vendor-ids"
+import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 import { endOfDayUTC } from "@/lib/contracts/recompute/accrual-windows"
 import {
   evaluateBundle,
@@ -26,6 +27,72 @@ const facilityLinkSelect = {
   contractFacilities: { select: { facilityId: true } },
 } as const
 
+function startOfDayUTC(d: Date): Date {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
+}
+
+export interface VendorMemberContracts {
+  contractIds: string[]
+  uncontractedVendorIds: ReadonlySet<string>
+}
+
+const NO_VENDOR_MEMBERS: VendorMemberContracts = {
+  contractIds: [],
+  uncontractedVendorIds: new Set(),
+}
+
+export async function loadUncontractedVendorIds(
+  db: PrismaLike,
+  input: {
+    facilityId: string
+    vendorIds: readonly string[]
+    windowStart: Date | null
+    windowEnd: Date | null
+  },
+): Promise<Set<string>> {
+  const vendorIds = [...new Set(input.vendorIds)]
+  if (vendorIds.length === 0) return new Set()
+  const contracts = await db.contract.findMany({
+    where: {
+      AND: [
+        contractsOwnedByFacility(input.facilityId),
+        contractsCoveringVendorsWhere(vendorIds),
+        engineEligibleContractWhere(),
+        ...(input.windowStart ? [{ expirationDate: { gte: startOfDayUTC(input.windowStart) } }] : []),
+        ...(input.windowEnd ? [{ effectiveDate: { lte: endOfDayUTC(input.windowEnd) } }] : []),
+      ],
+    },
+    select: { vendorId: true, additionalVendorIds: true },
+  })
+  const contracted = new Set(contracts.flatMap(contractVendorIds))
+  return new Set(vendorIds.filter((id) => !contracted.has(id)))
+}
+
+async function loadVendorMemberContracts(
+  db: PrismaLike,
+  input: {
+    facilityId: string
+    vendorIds: readonly string[]
+    windowStart: Date | null
+    windowEnd: Date | null
+  },
+): Promise<VendorMemberContracts> {
+  if (input.vendorIds.length === 0) return NO_VENDOR_MEMBERS
+  const [owned, uncontractedVendorIds] = await Promise.all([
+    db.contract.findMany({
+      where: {
+        AND: [
+          contractsOwnedByFacility(input.facilityId),
+          contractsCoveringVendorsWhere(input.vendorIds),
+        ],
+      },
+      select: { id: true },
+    }),
+    loadUncontractedVendorIds(db, input),
+  ])
+  return { contractIds: owned.map((c) => c.id), uncontractedVendorIds }
+}
+
 export function bundleMemberSpendWhere(
   member: {
     contractId: string | null
@@ -36,7 +103,7 @@ export function bundleMemberSpendWhere(
   callerFacilityId: string,
   windowStart: Date | null,
   windowEnd: Date | null,
-  callerOwnedContractIds: readonly string[] = [],
+  vendorMembers: VendorMemberContracts = NO_VENDOR_MEMBERS,
 ): Prisma.COGRecordWhereInput | null {
   const dateWhere: Prisma.COGRecordWhereInput =
     windowStart || windowEnd
@@ -54,10 +121,13 @@ export function bundleMemberSpendWhere(
       ...dateWhere,
     }
   }
+  if (member.vendorId && vendorMembers.uncontractedVendorIds.has(member.vendorId)) {
+    return { vendorId: member.vendorId, facilityId: callerFacilityId, ...dateWhere }
+  }
   if (member.vendorId) {
     return {
       vendorId: member.vendorId,
-      contractId: { in: [...callerOwnedContractIds] },
+      contractId: { in: vendorMembers.contractIds },
       matchStatus: { in: [...ACCRUAL_SPEND_MATCH_STATUSES] },
       ...cogFacilityWhere(contractAccrualFacilityIds(primaryContract, callerFacilityId)),
       ...dateWhere,
@@ -110,20 +180,12 @@ export async function computeBundleStatus(
         })
       : []
   const vendorNameById = new Map(vendors.map((v) => [v.id, v.name]))
-  const callerOwnedContractIds =
-    vendorOnlyIds.length > 0
-      ? (
-          await db.contract.findMany({
-            where: {
-              AND: [
-                contractsOwnedByFacility(facilityId),
-                contractsCoveringVendorsWhere(vendorOnlyIds),
-              ],
-            },
-            select: { id: true },
-          })
-        ).map((c) => c.id)
-      : []
+  const vendorMembers = await loadVendorMemberContracts(db, {
+    facilityId,
+    vendorIds: vendorOnlyIds,
+    windowStart,
+    windowEnd,
+  })
 
   const inputs: BundleMemberInput[] = await Promise.all(
     bundle.members.map(async (m) => {
@@ -133,7 +195,7 @@ export async function computeBundleStatus(
         facilityId,
         windowStart,
         windowEnd,
-        callerOwnedContractIds,
+        vendorMembers,
       )
       const agg = where
         ? await db.cOGRecord.aggregate({ where, _sum: { extendedPrice: true } })
@@ -151,6 +213,8 @@ export async function computeBundleStatus(
         rebateContribution:
           m.rebateContribution != null ? Number(m.rebateContribution) : null,
         currentSpend: Number(agg?._sum.extendedPrice ?? 0),
+        countsAllPurchases:
+          !m.contractId && m.vendorId !== null && vendorMembers.uncontractedVendorIds.has(m.vendorId),
       }
     }),
   )

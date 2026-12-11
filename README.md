@@ -21,7 +21,7 @@ enforces? Read [`AGENTS.md`](AGENTS.md). Directory-specific notes:
 
 | Area | Choice |
 |---|---|
-| Framework | Next.js 16.4 — App Router, Turbopack, Cache Components, React Compiler |
+| Framework | Next.js 16.5 — App Router, Turbopack, Cache Components, React Compiler |
 | UI | React 19.3, Tailwind CSS v4, shadcn/ui, Radix, Lucide, Recharts, Sonner |
 | Language | TypeScript 7 (strict) |
 | Data | PostgreSQL 18, Prisma 7 with the `pg` driver adapter |

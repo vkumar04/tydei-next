@@ -158,6 +158,39 @@ describe("an explicit past asOf is honored end to end", () => {
     expect(open.projected).toBeCloseTo(0.02 * 40_000, 6)
   })
 
+  it("lists each evaluation period in the term's own contract year, with the engine's tier", async () => {
+    const spendTerm = contract.terms[0]!
+    const annual = {
+      ...contract,
+      effectiveDate: new Date("2023-06-07T00:00:00Z"),
+      terms: [
+        {
+          ...spendTerm,
+          evaluationPeriod: "annual",
+          effectiveStart: new Date("2023-06-07T00:00:00Z"),
+          tiers: [tier(1, 10_000, 0.02), tier(2, 100_000, 0.04)],
+        },
+      ],
+    } as unknown as AccrualContract
+    const timeline = await buildAccrualTimelineForContract(annual, "fac-1", {
+      asOf: new Date("2025-07-15T12:00:00Z"),
+      spendBasis: "accrual",
+    })
+    expect(
+      timeline.tierPeriods.map((p) => [
+        p.periodStart.slice(0, 10),
+        p.periodEnd.slice(0, 10),
+        p.tierSpend,
+        p.tierAchieved,
+        p.open,
+      ]),
+    ).toEqual([
+      ["2023-06-01", "2024-05-31", 0, 0, false],
+      ["2024-06-01", "2025-05-31", 40_000, 1, false],
+      ["2025-06-01", "2026-05-31", 90_000, 1, true],
+    ])
+  })
+
   it("scopes the optimizer's in-force contract filter to asOf", async () => {
     await loadFacilityOptimizerContracts("fac-1", { withTieredTerm: true, asOf: AS_OF })
     const where = contractFindManyMock.mock.calls[0]![0].where as {

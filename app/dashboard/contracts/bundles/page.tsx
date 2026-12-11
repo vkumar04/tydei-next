@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { requireFacility } from "@/lib/actions/auth"
 import { listBundles } from "@/lib/actions/bundles"
 import {
   Card,
@@ -16,6 +17,7 @@ import {
 } from "@/lib/contracts/bundle-labels"
 
 export default async function BundlesPage() {
+  await requireFacility()
   const bundles = await listBundles()
   const showEmptyState = showNoBundlesEmptyState(bundles.length)
 

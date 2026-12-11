@@ -60,11 +60,14 @@ beforeEach(() => {
         primaryContract: {
           facilityId: "fac-1",
           facility: { name: "Lighthouse Surgical Center" },
+          contractFacilities: [],
         },
       },
     },
   ])
-  contractFindManyMock.mockResolvedValue([{ id: "c-stryker-1" }])
+  contractFindManyMock.mockResolvedValue([
+    { id: "c-stryker-1", vendorId: "vendor-stryker", additionalVendorIds: [] },
+  ])
   cogAggregateMock.mockResolvedValue({ _sum: { extendedPrice: 80_000 } })
 })
 
@@ -78,8 +81,8 @@ describe("getVendorTieInBundleMemberships — caller's own position only", () =>
         effectiveStart: "2026-01-01T00:00:00.000Z",
         effectiveEnd: "2027-12-31T00:00:00.000Z",
         facilityBonusRate: 1.5,
-        facilityBonusRequirement: "all_compliant",
         membersTotal: 3,
+        countsAllPurchases: false,
         self: {
           vendorId: "vendor-stryker",
           vendorName: "Stryker",
@@ -110,6 +113,7 @@ describe("getVendorTieInBundleMemberships — caller's own position only", () =>
       bundle: { complianceMode: "cross_vendor" },
     })
     expect(Object.keys(args.select.bundle.select.primaryContract.select).sort()).toEqual([
+      "contractFacilities",
       "facility",
       "facilityId",
     ])
@@ -167,7 +171,16 @@ describe("getVendorTieInBundleMemberships — caller's own position only", () =>
     )
   })
 
-  it("a bundle with no facility bonus rate has no bonus requirement", async () => {
+  it("counts every purchase from a caller with no contract at the facility, at that facility and inside the window only", async () => {
+    contractFindManyMock.mockResolvedValue([])
+    const [row] = await load()
+    expect(row).toMatchObject({ countsAllPurchases: true, self: { currentSpend: 80_000 } })
+    const where = cogAggregateMock.mock.calls[0]?.[0]?.where as Record<string, unknown>
+    expect(Object.keys(where).sort()).toEqual(["facilityId", "transactionDate", "vendorId"])
+    expect(where).toMatchObject({ vendorId: "vendor-stryker", facilityId: "fac-1" })
+  })
+
+  it("a bundle with no facility bonus rate or window returns nulls and reads all dates", async () => {
     memberFindManyMock.mockResolvedValue([
       {
         minimumSpend: 100_000,
@@ -178,13 +191,16 @@ describe("getVendorTieInBundleMemberships — caller's own position only", () =>
           effectiveEnd: null,
           facilityBonusRate: null,
           _count: { members: 2 },
-          primaryContract: { facilityId: "fac-1", facility: { name: "Lighthouse Surgical Center" } },
+          primaryContract: {
+            facilityId: "fac-1",
+            facility: { name: "Lighthouse Surgical Center" },
+            contractFacilities: [],
+          },
         },
       },
     ])
     const [row] = await load()
     expect(row.facilityBonusRate).toBeNull()
-    expect(row.facilityBonusRequirement).toBe("none")
     expect(row.effectiveStart).toBeNull()
     const where = cogAggregateMock.mock.calls[0]?.[0]?.where as Record<string, unknown>
     expect(where).not.toHaveProperty("transactionDate")
@@ -228,7 +244,12 @@ describe("VendorTieInMembershipsCard", () => {
     expect(source).toMatch(/\{bundle\.title\}/)
   })
 
-  it("says the bonus depends on every member when the requirement is all_compliant", () => {
+  it("labels the spend basis, matched or all purchases", () => {
+    expect(source).toMatch(/bundle\.countsAllPurchases/)
+    expect(source).toMatch(/Counts contract-tagged purchases only/)
+  })
+
+  it("says the bonus depends on every member when there is a facility bonus", () => {
     expect(source).toMatch(/every member meets its minimum/)
   })
 

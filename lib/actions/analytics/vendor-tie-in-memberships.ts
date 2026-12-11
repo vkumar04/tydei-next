@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db"
 import { requireVendorDivisionScope } from "@/lib/divisions/caller-divisions"
 import { serialize } from "@/lib/serialize"
 import { failAction, type ActionResult } from "@/lib/action-result"
-import { bundleMemberSpendWhere } from "@/lib/contracts/bundle-compute"
+import { bundleMemberSpendWhere, loadUncontractedVendorIds } from "@/lib/contracts/bundle-compute"
 import { contractsPrimaryOwnedByVendor } from "@/lib/actions/contracts-vendor-auth"
 import { contractsOwnedByFacility } from "@/lib/actions/contracts-auth"
 import { withTelemetry } from "@/lib/actions/analytics/_telemetry"
@@ -20,8 +20,8 @@ export interface VendorTieInBundleMembershipRow {
   effectiveStart: string | null
   effectiveEnd: string | null
   facilityBonusRate: number | null
-  facilityBonusRequirement: "all_compliant" | "none"
   membersTotal: number
+  countsAllPurchases: boolean
   self: VendorTieInSelfPosition
 }
 
@@ -62,6 +62,7 @@ async function loadVendorTieInBundleMemberships(): Promise<VendorTieInBundleMemb
             select: {
               facilityId: true,
               facility: { select: { name: true } },
+              contractFacilities: { select: { facilityId: true } },
             },
           },
         },
@@ -75,22 +76,30 @@ async function loadVendorTieInBundleMemberships(): Promise<VendorTieInBundleMemb
       const facilityId = b.primaryContract.facilityId
       const facilityName = b.primaryContract.facility?.name
       if (!facilityId || !facilityName) return null
-      const ownContracts = await prisma.contract.findMany({
-        where: {
-          AND: [
-            contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
-            contractsOwnedByFacility(facilityId),
-          ],
-        },
-        select: { id: true },
-      })
+      const [ownContracts, uncontractedVendorIds] = await Promise.all([
+        prisma.contract.findMany({
+          where: {
+            AND: [
+              contractsPrimaryOwnedByVendor(vendor.id, divisionIds),
+              contractsOwnedByFacility(facilityId),
+            ],
+          },
+          select: { id: true },
+        }),
+        loadUncontractedVendorIds(prisma, {
+          facilityId,
+          vendorIds: [vendor.id],
+          windowStart: b.effectiveStart,
+          windowEnd: b.effectiveEnd,
+        }),
+      ])
       const where = bundleMemberSpendWhere(
         { contractId: null, vendorId: vendor.id, contract: null },
-        { facilityId, contractFacilities: [] },
+        b.primaryContract,
         facilityId,
         b.effectiveStart,
         b.effectiveEnd,
-        ownContracts.map((c) => c.id),
+        { contractIds: ownContracts.map((c) => c.id), uncontractedVendorIds },
       )
       const agg = where
         ? await prisma.cOGRecord.aggregate({ where, _sum: { extendedPrice: true } })
@@ -104,8 +113,8 @@ async function loadVendorTieInBundleMemberships(): Promise<VendorTieInBundleMemb
         effectiveStart: b.effectiveStart?.toISOString() ?? null,
         effectiveEnd: b.effectiveEnd?.toISOString() ?? null,
         facilityBonusRate,
-        facilityBonusRequirement: facilityBonusRate != null ? "all_compliant" : "none",
         membersTotal: b._count.members,
+        countsAllPurchases: uncontractedVendorIds.has(vendor.id),
         self: vendorTieInSelfPosition({
           vendorId: vendor.id,
           vendorName: vendor.name,

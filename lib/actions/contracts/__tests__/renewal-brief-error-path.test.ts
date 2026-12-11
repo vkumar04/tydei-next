@@ -75,6 +75,29 @@ function richContract() {
   }
 }
 
+vi.mock("@/lib/contracts/accrual-timeline/build-timeline", () => ({
+  buildAccrualTimelineForContract: vi.fn(async () => ({
+    tierPeriods: [
+      {
+        termId: "t-1",
+        periodStart: "2024-07-01T00:00:00.000Z",
+        periodEnd: "2025-06-30T00:00:00.000Z",
+        tierSpend: 398_839,
+        tierAchieved: 0,
+        open: false,
+      },
+      {
+        termId: "t-1",
+        periodStart: "2025-07-01T00:00:00.000Z",
+        periodEnd: "2026-06-30T00:00:00.000Z",
+        tierSpend: 510_691,
+        tierAchieved: 0,
+        open: true,
+      },
+    ],
+  })),
+}))
+
 vi.mock("@/lib/db", () => ({
   prisma: {
     contract: {
@@ -151,6 +174,24 @@ describe("generateRenewalBrief — error paths (W1.U-D)", () => {
     ).mock.calls.length
     expect(aiCalls).toBe(0)
     expect(cacheRows).toHaveLength(0)
+  })
+
+  it("logs and names the failure when the contract's spend cannot be loaded", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {})
+    const timeline = await import("@/lib/contracts/accrual-timeline/build-timeline")
+    const cause = new Error("statement timeout")
+    vi.mocked(timeline.buildAccrualTimelineForContract).mockRejectedValueOnce(cause)
+    const { generateRenewalBrief } = await import(
+      "@/lib/actions/contracts/renewal-brief"
+    )
+    await expect(generateRenewalBrief("ctr-rich")).rejects.toThrow(
+      "Renewal brief generation failed (contract spend could not be loaded).",
+    )
+    expect(log).toHaveBeenCalledWith("[generateRenewalBrief]", cause, {
+      facilityId: "fac-1",
+      contractId: "ctr-rich",
+    })
+    log.mockRestore()
   })
 
   it("surfaces a descriptive, field-citing error when the AI returns a payload that fails schema validation", async () => {

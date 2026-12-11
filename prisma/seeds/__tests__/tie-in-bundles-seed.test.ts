@@ -97,7 +97,12 @@ describe("seeded Lighthouse Ortho Bundle", () => {
           { id: VENDOR_IDS.arthrex, name: "Arthrex" },
         ]),
       },
-      contract: { findMany: vi.fn(async () => [{ id: "c-1" }, { id: "c-2" }]) },
+      contract: {
+        findMany: vi.fn(async () => [
+          { id: "c-1", vendorId: VENDOR_IDS.stryker, additionalVendorIds: [] },
+          { id: "c-2", vendorId: VENDOR_IDS.smithNephew, additionalVendorIds: [VENDOR_IDS.arthrex] },
+        ]),
+      },
       cOGRecord: { aggregate },
     }
 
@@ -109,7 +114,7 @@ describe("seeded Lighthouse Ortho Bundle", () => {
     expect(status?.crossVendor?.allCompliant).toBe(false)
     expect(status?.crossVendor?.facilityBonus).toBe(0)
     expect(status?.crossVendor?.vendorRebateTotal).toBeCloseTo(
-      1_600_000 * 0.025 + 650_000 * 0.02 + 300_000 * 0.02,
+      1_600_000 * 0.025 + 650_000 * 0.02,
       2,
     )
     expect(aggregate).toHaveBeenCalledTimes(LIGHTHOUSE_ORTHO_BUNDLE_MEMBERS.length)

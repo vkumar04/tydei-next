@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
 import { Skeleton } from "@/components/ui/skeleton"
 import { CheckCircle2, XCircle } from "lucide-react"
-import { formatCurrency, formatDate } from "@/lib/formatting"
+import { formatCalendarDate, formatCurrency } from "@/lib/formatting"
 import { bundleMinimumMetPctLabel } from "@/lib/contracts/bundle-labels"
 import { vendorPerformanceQueries } from "./performance-queries"
 
@@ -46,8 +46,8 @@ export function VendorTieInMembershipsCard() {
                   {bundle.facilityBonusRate != null
                     ? `Bonus ${bundle.facilityBonusRate}% to facility when all members hit minimum`
                     : "No facility bonus"}
-                  {bundle.effectiveStart && bundle.effectiveEnd
-                    ? ` · ${formatDate(bundle.effectiveStart)} – ${formatDate(bundle.effectiveEnd)}`
+                  {bundle.effectiveStart || bundle.effectiveEnd
+                    ? ` · ${formatCalendarDate(bundle.effectiveStart)} to ${formatCalendarDate(bundle.effectiveEnd)}`
                     : ""}
                 </p>
               </div>
@@ -92,11 +92,16 @@ export function VendorTieInMembershipsCard() {
                       : "[&>div]:bg-red-500"
                 }
               />
+              <p className="mt-2 text-xs text-muted-foreground">
+                {bundle.countsAllPurchases
+                  ? "You have no contract with this facility for these dates, so all its purchases from you count."
+                  : "Counts contract-tagged purchases only."}
+              </p>
             </div>
 
             <p className="text-xs text-muted-foreground">
               {bundle.membersTotal} member vendor{bundle.membersTotal === 1 ? "" : "s"} in this bundle.
-              {bundle.facilityBonusRequirement === "all_compliant"
+              {bundle.facilityBonusRate != null
                 ? " The facility bonus is paid only when every member meets its minimum, so it depends on the other members as well as on you."
                 : ""}
             </p>
