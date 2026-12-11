@@ -89,6 +89,7 @@ export async function generateSurgeonScorecard(
     startY: y,
     body: surgeonScorecardSummaryRows(report),
     theme: "plain",
+    tableWidth: 110,
     styles: { fontSize: 9, cellPadding: 3 },
     columnStyles: {
       0: { fontStyle: "bold", cellWidth: 50, textColor: [100, 100, 100] },

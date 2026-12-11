@@ -222,7 +222,7 @@ export function VendorContractOverview({
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList>
+        <TabsList className="flex-wrap group-data-[orientation=horizontal]/tabs:h-auto [&>[role=tab]]:flex-none">
           <TabsTrigger value="overview">
             <Info className="h-3.5 w-3.5 mr-1" />
             Overview

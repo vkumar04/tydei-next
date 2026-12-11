@@ -141,6 +141,10 @@ never the test.
     (`additionalVendorIds`), filtered to the caller's divisions. A contract the
     vendor is only secondary on is not division-filtered — the division
     belongs to the primary vendor.
+  - **A vendor never sees a competitor's name from a facility's purchase data.**
+    Market and competitor figures read from a facility's COG name no other
+    vendor: `getVendorOpportunityData` returns `TOP_COMPETITOR_LABEL` and the share, never selects the vendor
+    relation on market rows, and the AI commentary prompt forbids naming one.
   - **Grouped secondary vendors get list visibility only**: identifying
     fields such as name, number, status, dates and facility, plus counts.
     Financial detail, money totals, renewals, documents, alerts and free text
