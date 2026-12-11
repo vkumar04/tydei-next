@@ -517,7 +517,6 @@ model Facility {
   payorContracts     PayorContract[]
   rebateInsightCaches RebateInsightCache[]
   rebateInsightFlags  RebateInsightFlag[]
-  crossVendorTieIns  CrossVendorTieIn[]
   vendorNameMappings VendorNameMapping[]
   categoryMappings   CategoryMapping[]
   productCategories  ProductCategory[]
@@ -586,7 +585,6 @@ model Vendor {
   aiCredits          AICredit[]         @relation("VendorAICredits")
   divisions          VendorDivision[]
   productBenchmarks  ProductBenchmark[]
-  crossVendorTieInMembers CrossVendorTieInMember[]
   vendorCogRecords   VendorCogRecord[]
   aliases            VendorAlias[]
   payorVolumeDatasets PayorVolumeDataset[]
@@ -742,45 +740,6 @@ model DividendProposal {
   @@index([vendorId])
   @@index([vendorDivisionId])
   @@map("dividend_proposal")
-}
-
-model CrossVendorTieIn {
-  id                       String   @id @default(cuid())
-  facilityId               String
-  name                     String
-  /** Integer percent (1.0 = 1%). Applied to total spend when bonus criterion is met. */
-  facilityBonusRate        Decimal  @default(0) @db.Decimal(5, 2)
-  /** "all_compliant" or "none". v0 supports more bands; tydei carries the two it actually uses. */
-  facilityBonusRequirement String   @default("all_compliant")
-  status                   String   @default("active")
-  effectiveDate            DateTime
-  expirationDate           DateTime
-  createdAt                DateTime @default(now())
-  updatedAt                DateTime @updatedAt
-
-  facility Facility                 @relation(fields: [facilityId], references: [id])
-  members  CrossVendorTieInMember[]
-
-  @@index([facilityId, status])
-  @@map("cross_vendor_tie_in")
-}
-
-model CrossVendorTieInMember {
-  id                  String  @id @default(cuid())
-  crossVendorTieInId  String
-  vendorId            String
-  /** Annual minimum spend commitment for this vendor in the bundle. */
-  minimumSpend        Decimal @db.Decimal(14, 2)
-  /** Integer percent (2.5 = 2.5%) — vendor's contribution rate when compliant. */
-  rebateContribution  Decimal @db.Decimal(5, 2)
-  createdAt           DateTime @default(now())
-
-  crossVendorTieIn CrossVendorTieIn @relation(fields: [crossVendorTieInId], references: [id], onDelete: Cascade)
-  vendor           Vendor           @relation(fields: [vendorId], references: [id])
-
-  @@index([crossVendorTieInId])
-  @@index([vendorId])
-  @@map("cross_vendor_tie_in_member")
 }
 
 model VendorDivision {
