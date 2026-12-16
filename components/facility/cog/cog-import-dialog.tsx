@@ -4,7 +4,7 @@
 
 import { keyedBy } from "@/lib/utils/keyed-list"
 import { useState, useEffect, useRef, useMemo, useCallback } from "react"
-import { Loader2, Sparkles, AlertTriangle, CheckCircle2 } from "lucide-react"
+import { Loader2, ScanText, AlertTriangle, CheckCircle2 } from "lucide-react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { formatPercent } from "@/lib/formatting"
@@ -299,7 +299,7 @@ export function COGImportDialog({
 
         {importState.step === "mapping" && (
           <div className="space-y-3 py-4 text-center">
-            <Sparkles className="mx-auto h-8 w-8 animate-pulse text-primary" />
+            <ScanText className="mx-auto h-8 w-8 animate-pulse text-primary" />
             <p className="text-sm text-muted-foreground">
               AI is mapping your columns...
             </p>

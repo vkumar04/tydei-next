@@ -329,7 +329,7 @@ export function InvoiceValidationDetail({
       {disputeOpen && invoice.disputeNote && (
         <Card className="border-red-200 bg-red-50/50 dark:border-red-900 dark:bg-red-950/30">
           <CardContent className="p-4 space-y-1">
-            <p className="text-xs font-medium uppercase tracking-wide text-red-700 dark:text-red-300">
+            <p className="text-xs font-medium text-red-700 dark:text-red-300">
               Dispute note
             </p>
             <p className="text-sm whitespace-pre-wrap">{invoice.disputeNote}</p>
@@ -342,7 +342,7 @@ export function InvoiceValidationDetail({
           <CardContent className="p-4 space-y-2">
             {invoice.disputeNote && (
               <div className="space-y-1">
-                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                <p className="text-xs font-medium text-muted-foreground">
                   Dispute note
                 </p>
                 <p className="text-sm whitespace-pre-wrap">{invoice.disputeNote}</p>
@@ -350,7 +350,7 @@ export function InvoiceValidationDetail({
             )}
             {invoice.disputeResolutionNote && (
               <div className="space-y-1">
-                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                <p className="text-xs font-medium text-muted-foreground">
                   Resolution note (facility only)
                 </p>
                 <p className="text-sm whitespace-pre-wrap">{invoice.disputeResolutionNote}</p>

@@ -2,7 +2,7 @@
 
 import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
-import { Loader2, Wand2, Sparkles, CheckCircle2, Info } from "lucide-react"
+import { Loader2, ScanText, CheckCircle2, Info } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
@@ -68,10 +68,10 @@ export function AITextExtract({ onExtracted }: AITextExtractProps) {
   }
 
   return (
-    <Card className="border-primary/20 bg-gradient-to-r from-primary/5 to-transparent">
+    <Card>
       <CardHeader className="pb-3">
         <CardTitle className="text-base flex items-center gap-2">
-          <Sparkles className="h-5 w-5 text-primary" />
+          <ScanText className="h-4 w-4 text-muted-foreground" />
           Describe Your Contract
         </CardTitle>
         <CardDescription>
@@ -94,7 +94,7 @@ export function AITextExtract({ onExtracted }: AITextExtractProps) {
                 disabled={!text.trim()}
                 className="self-end"
               >
-                <Wand2 className="mr-2 h-4 w-4" />
+                <ScanText className="mr-2 h-4 w-4" />
                 Extract
               </Button>
             </div>

@@ -168,7 +168,7 @@ export function ContractAmortizationCard({
               {(
                 <div className="overflow-hidden rounded-md border">
                   <table className="w-full text-xs">
-                    <thead className="bg-muted/40 text-[10px] uppercase tracking-wide text-muted-foreground">
+                    <thead className="bg-muted/40 text-xs text-muted-foreground">
                       <tr>
                         <th className="px-3 py-2 text-left font-medium">Description</th>
                         <th className="px-3 py-2 text-left font-medium">Item / Serial</th>

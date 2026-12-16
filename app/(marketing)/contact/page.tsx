@@ -14,13 +14,12 @@ export default function ContactPage() {
   return (
     <div className="container mx-auto max-w-5xl px-4 py-16 md:py-24">
       <header className="mb-12 max-w-2xl">
-        <h1 className="text-3xl font-bold tracking-tight text-balance md:text-4xl">
+        <h1 className="text-3xl font-medium tracking-tight text-balance md:text-4xl">
           Let&rsquo;s talk
         </h1>
         <p className="mt-4 text-lg text-muted-foreground">
-          Whether you&rsquo;re a facility looking to tame contract administration or
-          a vendor managing rebate programs, we&rsquo;d love to hear from you. Send a
-          note and our team will get back to you within one business day.
+          Tell us about your facility or vendor organization. We reply within one
+          business day.
         </p>
       </header>
 
@@ -31,8 +30,8 @@ export default function ContactPage() {
 
         <aside className="space-y-6">
           <div className="flex items-start gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-              <Mail className="size-5" aria-hidden="true" />
+            <span className="mt-1 shrink-0 text-muted-foreground">
+              <Mail className="size-4" aria-hidden="true" />
             </span>
             <div>
               <h2 className="font-semibold">Email us</h2>
@@ -49,8 +48,8 @@ export default function ContactPage() {
           </div>
 
           <div className="flex items-start gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-              <MessageSquare className="size-5" aria-hidden="true" />
+            <span className="mt-1 shrink-0 text-muted-foreground">
+              <MessageSquare className="size-4" aria-hidden="true" />
             </span>
             <div>
               <h2 className="font-semibold">Support</h2>
@@ -62,14 +61,14 @@ export default function ContactPage() {
           </div>
 
           <div className="flex items-start gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-              <Building2 className="size-5" aria-hidden="true" />
+            <span className="mt-1 shrink-0 text-muted-foreground">
+              <Building2 className="size-4" aria-hidden="true" />
             </span>
             <div>
               <h2 className="font-semibold">Facilities &amp; vendors</h2>
               <p className="text-sm text-muted-foreground">
-                Tell us which side you&rsquo;re on and what you&rsquo;re hoping to
-                streamline so we can point you to the right place.
+                Tell us which side you&rsquo;re on and what you want to
+                fix first, so we can point you to the right place.
               </p>
             </div>
           </div>

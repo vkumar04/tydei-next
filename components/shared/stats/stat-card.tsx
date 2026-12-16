@@ -17,7 +17,7 @@ export function StatCard({
     return (
       <div className="rounded-lg border bg-muted/50 p-3">
         <p className="text-xs text-muted-foreground">{label}</p>
-        <p className={`text-lg font-bold ${accent ?? ""}`}>{value}</p>
+        <p className={`text-lg font-semibold tabular-nums ${accent ?? ""}`}>{value}</p>
       </div>
     )
   }
@@ -25,7 +25,7 @@ export function StatCard({
     <Card>
       <CardContent className="pt-6">
         <p className="text-sm text-muted-foreground">{label}</p>
-        <p className={`text-2xl font-bold ${accent ?? ""}`}>{value}</p>
+        <p className={`text-2xl font-semibold tabular-nums ${accent ?? ""}`}>{value}</p>
       </CardContent>
     </Card>
   )

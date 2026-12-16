@@ -26,7 +26,7 @@ interface FieldProps {
 function Field({ label, value }: FieldProps) {
   return (
     <div className="space-y-1">
-      <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      <div className="text-xs font-medium text-muted-foreground">
         {label}
       </div>
       <div className="text-sm font-semibold">{value}</div>

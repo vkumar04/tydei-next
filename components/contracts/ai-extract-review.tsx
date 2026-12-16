@@ -14,7 +14,7 @@ import {
   Info,
   Loader2,
   Pencil,
-  Sparkles,
+  ScanText,
   Upload,
   X,
 } from "lucide-react"
@@ -211,7 +211,7 @@ export function AIExtractReview({
     <div className="space-y-5 max-h-[65vh] overflow-y-auto pr-1">
       <div className="flex items-center justify-between">
         <Label className="font-medium flex items-center gap-2">
-          <Sparkles className="h-4 w-4 text-primary" />
+          <ScanText className="h-4 w-4 text-primary" />
           Extracted Contract Details
         </Label>
         <Badge className={confidenceColor}>

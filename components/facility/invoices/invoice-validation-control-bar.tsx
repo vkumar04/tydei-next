@@ -61,7 +61,7 @@ export function InvoiceValidationControlBar({
       <div className="flex min-w-[200px] items-center gap-2">
         <Label
           htmlFor="iv-vendor-filter"
-          className="text-xs uppercase tracking-wider text-muted-foreground"
+          className="text-xs text-muted-foreground"
         >
           <Package className="mr-1 inline h-3.5 w-3.5" />
           Vendor
@@ -89,7 +89,7 @@ export function InvoiceValidationControlBar({
       <div className="flex min-w-[180px] items-center gap-2">
         <Label
           htmlFor="iv-dispute-filter"
-          className="text-xs uppercase tracking-wider text-muted-foreground"
+          className="text-xs text-muted-foreground"
         >
           <Flag className="mr-1 inline h-3.5 w-3.5" />
           Dispute

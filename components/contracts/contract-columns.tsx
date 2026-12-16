@@ -4,7 +4,6 @@ import Link from "next/link"
 import type { ColumnDef } from "@/components/shared/tables/table-features"
 import type { Contract, Vendor, ProductCategory, Facility } from "@/lib/generated/prisma/client"
 import {
-  ArrowUpDown,
   HelpCircle,
   Eye,
   Pencil,
@@ -77,15 +76,10 @@ function SortableHeader({
       <button
         type="button"
         onClick={() => column.toggleSorting(sorted === "asc")}
-        className="inline-flex items-center gap-1 text-xs font-medium uppercase tracking-wide text-muted-foreground hover:text-foreground"
+        className="inline-flex items-center font-medium text-muted-foreground hover:text-foreground"
         aria-label={`Sort by ${label}`}
       >
         {label}
-        <ArrowUpDown
-          className={`h-3 w-3 ${
-            sorted ? "text-foreground" : "text-muted-foreground/50"
-          }`}
-        />
       </button>
       {tooltip ? (
         <TooltipProvider>

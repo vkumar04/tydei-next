@@ -2,8 +2,18 @@
 
 import { useState, useRef, useEffect, type FormEvent } from "react"
 import {
-  Bot, Send, Loader2, Sparkles, MessageSquare, TrendingUp,
-  DollarSign, PieChart, Plus, Copy, Clock, Target, Handshake,
+  Bot,
+  Send,
+  Loader2,
+  MessageSquare,
+  TrendingUp,
+  DollarSign,
+  PieChart,
+  Plus,
+  Copy,
+  Clock,
+  Target,
+  Handshake,
 } from "lucide-react"
 import { useChat } from "@ai-sdk/react"
 import { DefaultChatTransport } from "ai"
@@ -148,7 +158,7 @@ export function VendorAIAgentClient({ vendorId: _vendorId }: VendorAIAgentClient
       <section className="rounded-xl border bg-card p-6 shadow-sm sm:p-8">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
-            <div className="flex items-center gap-2 text-[11px] uppercase tracking-wider text-muted-foreground">
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <Bot className="h-3.5 w-3.5" />
               AI Assistant
             </div>
@@ -177,7 +187,7 @@ export function VendorAIAgentClient({ vendorId: _vendorId }: VendorAIAgentClient
               {isEmpty ? (
                 <div className="flex flex-col items-center justify-center h-full py-12">
                   <div className="flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 mb-4">
-                    <Sparkles className="h-8 w-8 text-primary" />
+                    <Bot className="h-8 w-8 text-primary" />
                   </div>
                   <h2 className="text-xl font-semibold mb-2">How can I help you today?</h2>
                   <p className="text-muted-foreground text-center max-w-md mb-8">

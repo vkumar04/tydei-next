@@ -2,7 +2,7 @@
 
 import { clientErrorMessage } from "@/lib/action-result"
 import { keyedStrings, placeholderKeys } from "@/lib/utils/keyed-list"
-import { ChevronDown, Loader2, RefreshCw, Sparkles, X } from "lucide-react"
+import { ChevronDown, Loader2, RefreshCw, Lightbulb, X } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -82,7 +82,7 @@ export function AiInsightsPanel({
                 type="button"
                 className="flex flex-1 items-center gap-2 text-left"
               >
-                <Sparkles className="h-5 w-5 text-primary" />
+                <Lightbulb className="h-5 w-5 text-primary" />
                 <div>
                   <CardTitle className="text-base">
                     Smart Recommendations ({AI_COMMENTARY_LABEL})
@@ -127,7 +127,7 @@ export function AiInsightsPanel({
             {!insightsEnabled && !insightsData && (
               <div className="flex flex-col items-start gap-3 rounded-md border border-dashed p-6 text-center sm:flex-row sm:items-center sm:justify-between sm:text-left">
                 <div className="flex items-center gap-3">
-                  <Sparkles className="h-6 w-6 text-primary" />
+                  <Lightbulb className="h-6 w-6 text-primary" />
                   <div>
                     <p className="text-sm font-medium">
                       Generate AI Smart Recommendations
@@ -139,7 +139,7 @@ export function AiInsightsPanel({
                   </div>
                 </div>
                 <Button onClick={onGenerate} className="gap-1">
-                  <Sparkles className="h-4 w-4" />
+                  <Lightbulb className="h-4 w-4" />
                   Generate Smart Recommendations
                 </Button>
               </div>

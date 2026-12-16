@@ -4,7 +4,7 @@ import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
 import { Building2, CheckCircle, XCircle } from "lucide-react"
 import { TableActionMenu } from "@/components/shared/tables/table-action-menu"
-import { Pencil, Sparkles, Trash2, Users } from "lucide-react"
+import { Pencil, Gauge, Trash2, Users } from "lucide-react"
 import type { AdminFacilityRow } from "@/lib/actions/admin/facilities"
 import { formatDate } from "@/lib/formatting"
 import { FACILITY_STATUS_LABELS, facilityStatusLabel } from "@/lib/validators/admin"
@@ -104,7 +104,7 @@ export function getFacilityColumns(
             { label: "Edit", icon: Pencil, onClick: () => onEdit(row.original) },
             { label: "Manage Users", icon: Users, onClick: () => onManageUsers(row.original) },
             ...(onAICredits
-              ? [{ label: "AI usage tier", icon: Sparkles, onClick: () => onAICredits(row.original) }]
+              ? [{ label: "AI usage tier", icon: Gauge, onClick: () => onAICredits(row.original) }]
               : []),
             { label: "Delete", icon: Trash2, onClick: () => onDelete(row.original), variant: "destructive" },
           ]}

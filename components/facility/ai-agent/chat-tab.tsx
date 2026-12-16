@@ -7,7 +7,6 @@ import {
   Bot,
   Send,
   Loader2,
-  Sparkles,
   MessageSquare,
   Plus,
   Copy,
@@ -192,7 +191,7 @@ export function ChatTab() {
           {isEmpty ? (
             <div className="flex flex-col items-center justify-center h-full py-12">
               <div className="flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 mb-4">
-                <Sparkles className="h-8 w-8 text-primary" />
+                <Bot className="h-8 w-8 text-primary" />
               </div>
               <h2 className="text-xl font-semibold mb-2">
                 How can I help you today?
@@ -204,7 +203,7 @@ export function ChatTab() {
 
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 w-full max-w-3xl">
                 {FACILITY_SUGGESTED_QUESTIONS.map((sq) => {
-                  const Icon = CATEGORY_ICONS[sq.category] ?? Sparkles
+                  const Icon = CATEGORY_ICONS[sq.category] ?? Bot
                   return (
                     <button
                       key={sq.category}

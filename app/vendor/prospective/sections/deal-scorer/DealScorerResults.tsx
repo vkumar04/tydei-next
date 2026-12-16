@@ -9,7 +9,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { AlertTriangle, TrendingUp, Sparkles, DollarSign } from "lucide-react"
+import { AlertTriangle, TrendingUp, Lightbulb, DollarSign } from "lucide-react"
 
 import { formatCurrency, formatPercent } from "@/lib/formatting"
 import type { VendorProspectiveAnalysisResult } from "@/lib/actions/vendor-prospective"
@@ -92,7 +92,7 @@ function ScenarioTable({ result }: { result: VendorProspectiveResult }) {
                     <td className="p-2 font-medium">
                       {s.scenarioName}
                       {isRecommended && (
-                        <Sparkles className="ml-1 inline h-3 w-3 text-emerald-600" />
+                        <Lightbulb className="ml-1 inline h-3 w-3 text-emerald-600" />
                       )}
                     </td>
                     <td className="p-2">{formatCurrency(s.unitPrice)}</td>

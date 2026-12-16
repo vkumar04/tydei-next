@@ -71,7 +71,7 @@ export function VendorInvoiceDetailDialog({
 
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div className="space-y-1">
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                <p className="text-xs font-medium text-muted-foreground">
                   Facility
                 </p>
                 <div className="flex items-center gap-1.5">
@@ -82,7 +82,7 @@ export function VendorInvoiceDetailDialog({
                 </div>
               </div>
               <div className="space-y-1">
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                <p className="text-xs font-medium text-muted-foreground">
                   PO Number
                 </p>
                 <p className="font-medium text-sm font-mono">
@@ -90,7 +90,7 @@ export function VendorInvoiceDetailDialog({
                 </p>
               </div>
               <div className="space-y-1">
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                <p className="text-xs font-medium text-muted-foreground">
                   Invoice Date
                 </p>
                 <div className="flex items-center gap-1.5">
@@ -101,7 +101,7 @@ export function VendorInvoiceDetailDialog({
                 </div>
               </div>
               <div className="space-y-1">
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                <p className="text-xs font-medium text-muted-foreground">
                   Total Amount
                 </p>
                 <p className="text-xl font-bold text-primary">
@@ -116,7 +116,7 @@ export function VendorInvoiceDetailDialog({
               <div className="rounded-lg border p-3 space-y-1">
                 <div className="flex items-center gap-1.5">
                   <Package className="h-3.5 w-3.5 text-muted-foreground" />
-                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                  <p className="text-xs font-medium text-muted-foreground">
                     Line Items
                   </p>
                 </div>
@@ -132,7 +132,7 @@ export function VendorInvoiceDetailDialog({
                     ) : (
                       <TrendingDown className="h-3.5 w-3.5 text-green-500" />
                     )}
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                    <p className="text-xs font-medium text-muted-foreground">
                       Variance
                     </p>
                   </div>
@@ -150,7 +150,7 @@ export function VendorInvoiceDetailDialog({
                 <div className="rounded-lg border p-3 space-y-1">
                   <div className="flex items-center gap-1.5">
                     <Lock className="h-3.5 w-3.5 text-muted-foreground" />
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                    <p className="text-xs font-medium text-muted-foreground">
                       Contract pricing
                     </p>
                   </div>
@@ -167,7 +167,7 @@ export function VendorInvoiceDetailDialog({
                 <div className="rounded-lg border p-3 space-y-1">
                   <div className="flex items-center gap-1.5">
                     <AlertTriangle className="h-3.5 w-3.5 text-orange-500" />
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                    <p className="text-xs font-medium text-muted-foreground">
                       Flagged Items
                     </p>
                   </div>

@@ -1,8 +1,7 @@
 "use client"
 
-import { AlertTriangle, LayoutDashboard } from "lucide-react"
+import { LayoutDashboard } from "lucide-react"
 import { HeroStat } from "@/components/shared/stats/hero-stat"
-import { Badge } from "@/components/ui/badge"
 import { formatCurrency, formatNumber } from "@/lib/formatting"
 import { RebateCapitalBreakdown } from "@/components/shared/stats/rebate-capital-breakdown"
 import type { DashboardRebateSplit } from "@/lib/dashboard/rebate-agg"
@@ -50,29 +49,18 @@ export function DashboardHero({
     <section className="rounded-xl border bg-card p-6 shadow-sm sm:p-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
-          <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-muted-foreground">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <LayoutDashboard className="h-3.5 w-3.5" />
             Facility overview
           </div>
           <h2 className="text-balance text-xl font-semibold leading-tight sm:text-2xl">
-            {formatCurrency(totalSpendYTD)} YTD spend tracked across{" "}
-            {formatNumber(totalContracts)}{" "}
-            {totalContracts === 1 ? "contract" : "contracts"}
-            {" · "}
+            {formatCurrency(totalContractValue)} lifetime value{" "}
             <span className="text-muted-foreground">
-              {formatCurrency(totalContractValue)} lifetime value
+              across {formatNumber(totalContracts)}{" "}
+              {totalContracts === 1 ? "contract" : "contracts"}
             </span>
           </h2>
         </div>
-        {pendingAlerts > 0 && (
-          <Badge
-            variant="secondary"
-            className="gap-1.5 bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100"
-          >
-            <AlertTriangle className="h-3.5 w-3.5" />
-            {pendingAlerts} pending alert{pendingAlerts === 1 ? "" : "s"}
-          </Badge>
-        )}
       </div>
 
       <div className="mt-8 grid gap-6 border-y py-6 sm:grid-cols-2 lg:grid-cols-4">
@@ -80,12 +68,11 @@ export function DashboardHero({
           label="Active Contracts"
           value={formatNumber(activeContracts)}
           sublabel={`of ${formatNumber(totalContracts)} total`}
-          tone="positive"
         />
         <HeroStat
           label="Total Spend"
           value={formatCurrency(totalSpendYTD)}
-          sublabel={`${formatCurrency(onContractSpendYTD)} On Contract · ${onContractPct} YTD spend`}
+          sublabel={`${formatCurrency(onContractSpendYTD)} on contract · ${onContractPct} YTD`}
           tone={
             totalSpendYTD === 0
               ? "muted"

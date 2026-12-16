@@ -1,6 +1,3 @@
-"use client"
-
-import { motion } from "motion/react"
 import Link from "next/link"
 import {
   Card,
@@ -9,7 +6,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import { scaleIn } from "@/lib/animations"
+import { BrandMark } from "@/components/shared/brand-mark"
 
 interface AuthCardProps {
   title: string
@@ -21,24 +18,20 @@ interface AuthCardProps {
 
 export function AuthCard({ title, description, children, footer, showTermsFooter = true }: AuthCardProps) {
   return (
-    <motion.div className="flex flex-col gap-6" variants={scaleIn} initial="hidden" animate="show">
+    <div className="flex animate-fade-in flex-col gap-6">
       <Link
         href="/"
-        className="flex items-center justify-center gap-2 transition-opacity hover:opacity-80"
+        className="mx-auto"
         aria-label="TYDEi home"
       >
-        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-accent shadow-lg">
-          <span className="text-xl font-bold text-primary-foreground">T</span>
-        </div>
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">TYDEi</h1>
-          <p className="text-sm text-muted-foreground">Healthcare Platform</p>
-        </div>
+        <BrandMark />
       </Link>
 
-      <Card className="border-0 shadow-lg">
-        <CardHeader className="text-center">
-          <CardTitle className="text-2xl">{title}</CardTitle>
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            <h1 className="text-2xl font-semibold">{title}</h1>
+          </CardTitle>
           {description && <CardDescription>{description}</CardDescription>}
         </CardHeader>
         <CardContent>{children}</CardContent>
@@ -51,6 +44,6 @@ export function AuthCard({ title, description, children, footer, showTermsFooter
       )}
 
       {footer}
-    </motion.div>
+    </div>
   )
 }

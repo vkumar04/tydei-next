@@ -54,7 +54,7 @@ test.describe("facility dashboard home", () => {
     }
 
     await expect(
-      content(page).getByText(/YTD spend tracked across/i),
+      content(page).getByText(/lifetime value across/i),
     ).toBeVisible({ timeout: LOAD })
 
     for (const tab of ["Overview", "Spend", "Alerts"]) {

@@ -4,7 +4,7 @@ import type { ColumnDef } from "@/components/shared/tables/table-features"
 import { Badge } from "@/components/ui/badge"
 import { Building2, CheckCircle, XCircle } from "lucide-react"
 import { TableActionMenu } from "@/components/shared/tables/table-action-menu"
-import { Layers, Pencil, RefreshCw, Sparkles, Trash2, Users } from "lucide-react"
+import { Layers, Pencil, RefreshCw, Gauge, Trash2, Users } from "lucide-react"
 import type { AdminVendorRow } from "@/lib/actions/admin/vendors"
 import { formatDate } from "@/lib/formatting"
 
@@ -136,7 +136,7 @@ export function getAdminVendorColumns(
                 ]
               : []),
             ...(onAICredits
-              ? [{ label: "AI usage tier", icon: Sparkles, onClick: () => onAICredits(row.original) }]
+              ? [{ label: "AI usage tier", icon: Gauge, onClick: () => onAICredits(row.original) }]
               : []),
             { label: "Delete", icon: Trash2, onClick: () => onDelete(row.original), variant: "destructive" },
           ]}

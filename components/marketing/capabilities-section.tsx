@@ -1,112 +1,73 @@
-"use client"
-
-import { Users, LineChart, Zap } from "lucide-react"
-import { motion } from "motion/react"
-import { Badge } from "@/components/ui/badge"
-import { staggerContainer, fadeInUp } from "@/lib/animations"
-
 const capabilities = [
   {
-    icon: Users,
-    title: "Surgeon Scorecards",
+    title: "Surgeon scorecards",
     description:
-      "Track payor mix, BMI, age, spend, and time scores per surgeon and CPT code",
+      "Payor mix, BMI, age, spend and OR time scored for each surgeon",
   },
   {
-    icon: LineChart,
-    title: "True Margin Analysis",
+    title: "True margin analysis",
     description:
-      "Calculate margins with rebate contributions and tier discount savings",
+      "Case margin after supply cost, with the rebate each case helped earn",
   },
   {
-    icon: Zap,
-    title: "Real-time Compliance",
+    title: "Purchase compliance",
     description:
-      "Instant alerts for off-contract purchases and pricing discrepancies",
+      "Off-contract purchases and price differences flagged for review",
   },
 ]
 
-const metrics = [
-  { label: "Rebates Earned", value: "$156,420", change: "+12.5%", positive: true },
-  { label: "Compliance Rate", value: "94.2%", change: "+2.3%", positive: true },
-  { label: "Active Contracts", value: "47", change: "+5", positive: true },
-  { label: "Pending Alerts", value: "3", change: "-8", positive: true },
+const caseLines = [
+  { label: "Payor reimbursement", value: "$14,200" },
+  { label: "Implants and supplies", value: "−$6,380" },
+  { label: "Rebate share at 3%", value: "+$191" },
 ]
 
 export function CapabilitiesSection() {
   return (
-    <section id="capabilities" className="border-y bg-muted/30">
-      <div className="container mx-auto px-4 py-20">
-        <motion.div
-          className="grid gap-12 lg:grid-cols-2 lg:gap-16 items-center"
-          variants={staggerContainer}
-          initial="hidden"
-          whileInView="show"
-          viewport={{ once: true }}
-        >
-          <motion.div variants={fadeInUp}>
-            <Badge variant="outline" className="mb-4">
-              Capabilities
-            </Badge>
-            <h2 className="mb-6 text-3xl font-bold text-foreground md:text-4xl">
-              Built for Healthcare Contract Complexity
-            </h2>
-            <p className="mb-8 text-lg text-muted-foreground">
-              From surgeon scorecards to true margin analysis, our platform handles
-              the unique challenges of healthcare supply chain management.
-            </p>
-
-            <div className="space-y-6">
-              {capabilities.map((item) => (
-                <div key={item.title} className="flex gap-4">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
-                    <item.icon className="h-5 w-5 text-primary" />
-                  </div>
-                  <div>
-                    <h3 className="font-semibold text-foreground">
-                      {item.title}
-                    </h3>
-                    <p className="text-sm text-muted-foreground">
-                      {item.description}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </motion.div>
-
-          <motion.div variants={fadeInUp} className="relative">
-            <div className="rounded-2xl border bg-card p-6 shadow-xl">
-              <div className="mb-4 flex items-center justify-between">
-                <h3 className="font-semibold">Contract Performance</h3>
-                <Badge variant="secondary">Live Data</Badge>
+    <section id="capabilities" className="border-y bg-card">
+      <div className="mx-auto grid w-full max-w-7xl items-center gap-12 px-4 py-20 sm:px-6 lg:grid-cols-[5fr_4fr] lg:gap-20">
+        <div>
+          <h2 className="text-3xl font-medium tracking-tight text-balance md:text-4xl">
+            See what each case earned after supplies and rebates
+          </h2>
+          <p className="mt-4 max-w-xl text-lg leading-7 text-muted-foreground">
+            Contract prices, payor rates and rebates meet at the case, so a
+            margin can be checked line by line.
+          </p>
+          <dl className="mt-8 max-w-xl">
+            {capabilities.map((item) => (
+              <div key={item.title} className="border-t py-4">
+                <dt className="font-medium">{item.title}</dt>
+                <dd className="mt-1 text-muted-foreground">{item.description}</dd>
               </div>
-              <div className="space-y-4">
-                {metrics.map((metric) => (
-                  <div
-                    key={metric.label}
-                    className="flex items-center justify-between py-2 border-b last:border-0"
-                  >
-                    <span className="text-sm text-muted-foreground">
-                      {metric.label}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold">{metric.value}</span>
-                      <Badge
-                        variant={metric.positive ? "default" : "destructive"}
-                        className="text-xs"
-                      >
-                        {metric.change}
-                      </Badge>
-                    </div>
-                  </div>
-                ))}
-              </div>
+            ))}
+          </dl>
+        </div>
+
+        <figure className="rounded-2xl border bg-background p-5 sm:p-8">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="font-medium">Total knee replacement</p>
+              <p className="text-sm text-muted-foreground">CPT 27447</p>
             </div>
-            <div className="absolute -top-4 -right-4 h-24 w-24 rounded-full bg-primary/20 blur-3xl" />
-            <div className="absolute -bottom-4 -left-4 h-32 w-32 rounded-full bg-accent/20 blur-3xl" />
-          </motion.div>
-        </motion.div>
+            <p className="shrink-0 text-sm text-muted-foreground">Sample data</p>
+          </div>
+          <dl className="mt-6">
+            {caseLines.map((line) => (
+              <div key={line.label} className="flex justify-between gap-4 border-t py-3">
+                <dt className="text-muted-foreground">{line.label}</dt>
+                <dd className="tabular-nums">{line.value}</dd>
+              </div>
+            ))}
+            <div className="flex items-baseline justify-between gap-4 border-t border-foreground/40 pt-4">
+              <dt className="font-medium">Case margin</dt>
+              <dd className="text-3xl font-semibold tabular-nums">$8,011</dd>
+            </div>
+          </dl>
+          <figcaption className="mt-2 text-right text-sm text-muted-foreground">
+            56.4% of reimbursement, before staff and overhead
+          </figcaption>
+        </figure>
       </div>
     </section>
   )

@@ -545,7 +545,7 @@ export function CaseImportDialog({
       await queryClient.invalidateQueries({ queryKey: queryKeys.cases.all })
 
       setProcessingProgress(100)
-      setProcessingStep("Done!")
+      setProcessingStep("Done")
       await new Promise((resolve) => setTimeout(resolve, 400))
 
       setUploadedFiles({

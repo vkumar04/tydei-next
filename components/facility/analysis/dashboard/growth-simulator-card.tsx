@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Wand2 } from "lucide-react"
+import { SlidersHorizontal } from "lucide-react"
 import {
   computeGrowthSimulation,
   ZERO_GROWTH_LEVERS,
@@ -56,7 +56,7 @@ export function GrowthSimulatorCard({
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Wand2 className="h-4 w-4" />
+          <SlidersHorizontal className="h-4 w-4" />
           AI Growth Simulator
         </CardTitle>
         <p className="text-sm text-muted-foreground">

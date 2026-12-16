@@ -14,7 +14,7 @@ export function VendorReportsHero({ reportTypeCount }: VendorReportsHeroProps) {
   return (
     <section className="rounded-xl border bg-card p-6 shadow-sm sm:p-8">
       <div className="space-y-1">
-        <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-muted-foreground">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <FileText className="h-3.5 w-3.5" />
           Reports
         </div>

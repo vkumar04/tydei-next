@@ -199,7 +199,7 @@ export function buildMajorLineNotice(input: {
 export function buildMajorLineEmptyMessage(input: {
   majorLines: number
 }): string {
-  if (input.majorLines <= 0) return "No major-severity lines detected. Good news!"
+  if (input.majorLines <= 0) return "No major-severity lines detected."
   return (
     `All ${formatNumber(input.majorLines)} major-severity lines carry no ` +
     `dollar figure — their savings amount was suppressed as untrustworthy ` +

@@ -19,7 +19,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
-import { Plus, Sparkles } from "lucide-react"
+import { Plus, Lightbulb } from "lucide-react"
 import { formatCurrency } from "@/lib/formatting"
 import { nextTierRebateLabel } from "@/lib/rebate-optimizer/what-if"
 import type { RebateOpportunity } from "@/lib/actions/rebate-optimizer-engine"
@@ -109,7 +109,7 @@ export function ScenarioBuilder({
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Sparkles className="h-5 w-5 text-primary" />
+          <Lightbulb className="h-5 w-5 text-primary" />
           Scenario Builder
         </CardTitle>
         <CardDescription>

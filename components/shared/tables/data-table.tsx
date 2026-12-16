@@ -56,7 +56,7 @@ export function DataTable<TData extends RowData>({
   columns,
   data,
   searchKey,
-  searchPlaceholder = "Search...",
+  searchPlaceholder = "Search",
   filterComponent,
   pagination = true,
   pageSize = 20,
@@ -227,7 +227,6 @@ export function DataTable<TData extends RowData>({
                   onClick={rowClick ? () => rowClick(row.original) : undefined}
                   aria-disabled={onRowClick && !rowClick ? true : undefined}
                   className={cn(
-                    "transition-[color,background-color,border-color,scale] duration-150 hover:scale-[1.005]",
                     rowClick && "cursor-pointer",
                   )}
                 >

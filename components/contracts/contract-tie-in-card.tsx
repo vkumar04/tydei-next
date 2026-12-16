@@ -107,7 +107,7 @@ export function ContractTieInCard({ contractId }: ContractTieInCardProps) {
         </div>
 
         <div className="space-y-2">
-          <div className="text-xs font-medium text-muted-foreground uppercase">
+          <div className="text-xs font-medium text-muted-foreground">
             Bundle Members
           </div>
           <table className="w-full text-sm">

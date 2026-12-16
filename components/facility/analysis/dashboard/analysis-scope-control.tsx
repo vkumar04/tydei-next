@@ -208,7 +208,7 @@ export function AnalysisScopeControl({
                   </span>
                   {customCategories.includes(name) &&
                     !availableCategories.includes(name) && (
-                      <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                      <span className="text-xs text-muted-foreground">
                         added
                       </span>
                     )}

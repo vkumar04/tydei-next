@@ -128,7 +128,7 @@ export function POTable({
             </TableCell>
             <TableCell>
               {po.isOffContract ? (
-                <span className="text-xs uppercase tracking-wider text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   Off-contract
                 </span>
               ) : (

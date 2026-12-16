@@ -17,7 +17,7 @@ import {
   Pencil,
   Percent,
   Plus,
-  Sparkles,
+  FileText,
   Trash2,
   TrendingUp,
 } from "lucide-react"
@@ -413,7 +413,7 @@ export function ContractDetailClient({
               variant="outline"
               onClick={() => setShowRenewalBrief(true)}
             >
-              <Sparkles className="mr-2 size-4" /> Generate Renewal Brief
+              <FileText className="mr-2 size-4" /> Generate Renewal Brief
             </Button>
           )}
           <Button onClick={() => void handleExportPdf()} disabled={exportingPdf}>
@@ -516,7 +516,7 @@ export function ContractDetailClient({
                   contract.contractType !== "tie_in" &&
                   contract.contractType !== "capital" && (
                     <p className="mt-0.5 text-xs font-medium text-amber-500">
-                      ⚠ Contract Value is lower than the last 12 months of
+                      Contract Value is lower than the last 12 months of
                       spend ({formatCurrency(stats.totalSpend)}). It may have
                       been entered as an annual figure or mis-keyed — check it.
                     </p>

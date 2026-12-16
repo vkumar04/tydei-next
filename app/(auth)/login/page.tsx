@@ -10,15 +10,15 @@ export default function LoginPage() {
 
   return (
     <AuthCard
-      title="Welcome back"
-      description="Sign in to access your contract management dashboard"
+      title="Sign in"
+      description="Contracts, rebates and case costs for your organization"
       footer={
         <div className="text-center">
           <Link
             href="/admin"
             className="text-xs text-muted-foreground hover:text-primary transition-colors"
           >
-            Operator/Admin Portal
+            Operator or admin portal
           </Link>
         </div>
       }

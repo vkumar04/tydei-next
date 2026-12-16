@@ -12,7 +12,7 @@ import {
   AlertTriangle,
   Clock,
   ChevronRight,
-  Sparkles,
+  Lightbulb,
   Trash2,
   MoreHorizontal,
   Upload,
@@ -436,11 +436,11 @@ export function DocumentsTab({ facilityId, contracts }: DocumentsTabProps) {
         <CardContent className="pt-6">
           <div className="flex items-start gap-3">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 shrink-0">
-              <Sparkles className="h-4 w-4 text-primary" />
+              <Lightbulb className="h-4 w-4 text-primary" />
             </div>
             <div>
               <h4 className="text-sm font-medium mb-1">
-                AI-Powered Search Tips
+                Search tips
               </h4>
               <ul className="text-xs text-muted-foreground space-y-1">
                 <li className="flex items-center gap-1.5">

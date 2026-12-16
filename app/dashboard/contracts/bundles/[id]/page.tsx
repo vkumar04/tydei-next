@@ -39,7 +39,7 @@ export default async function BundleDetailPage({
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <p className="text-xs uppercase tracking-wider text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             Tie-in bundle
           </p>
           <h1 className="text-2xl font-semibold">

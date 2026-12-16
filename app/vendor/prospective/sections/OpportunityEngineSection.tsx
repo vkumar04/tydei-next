@@ -22,13 +22,12 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import {
-  Rocket,
+  Target,
   TrendingUp,
   Boxes,
   MapPin,
   Cpu,
-  Sparkles,
-  Target,
+  Lightbulb,
   Info,
 } from "lucide-react"
 import {
@@ -490,7 +489,7 @@ export const OpportunityEngineSection = forwardRef<
     <div className="space-y-4">
       <div className="space-y-1">
         <h2 className="flex items-center gap-2 text-lg font-semibold">
-          <Rocket className="h-5 w-5 text-primary" />
+          <Target className="h-5 w-5 text-primary" />
           Opportunity Engine
         </h2>
         <p className="max-w-3xl text-sm text-muted-foreground">
@@ -741,8 +740,8 @@ export const OpportunityEngineSection = forwardRef<
               className="space-y-3 rounded-md border border-dashed p-4 text-sm"
               data-testid="opportunity-ai-commentary"
             >
-              <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                <Sparkles className="h-3.5 w-3.5" />
+              <p className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+                <Lightbulb className="h-3.5 w-3.5" />
                 {AI_COMMENTARY_LABEL}
               </p>
               {ai.fitRead && <p>{ai.fitRead}</p>}
@@ -948,7 +947,7 @@ function SourceBadge({ source }: { source: OpportunityLeverSource }) {
   return (
     <span
       className={cn(
-        "rounded border px-1 py-px text-[9px] font-medium uppercase leading-none tracking-wide",
+        "inline-block rounded border px-1 py-0.5 text-[10px] font-medium leading-none first-letter:uppercase",
         SOURCE_BADGE_CLASS[source],
       )}
     >

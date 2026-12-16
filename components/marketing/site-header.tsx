@@ -4,6 +4,7 @@ import Link from "next/link"
 import { useState } from "react"
 import { Menu, X, LayoutDashboard } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { BrandMark } from "@/components/shared/brand-mark"
 import { ThemeToggle } from "@/components/shared/theme-toggle"
 import { useSession } from "@/lib/auth"
 
@@ -13,22 +14,13 @@ export function SiteHeader() {
   const isLoggedIn = !!session?.user
 
   return (
-    <header className="sticky top-0 z-50 border-b bg-background/80 backdrop-blur-lg">
-      <div className="container mx-auto flex h-16 items-center justify-between px-4">
+    <header className="sticky top-0 z-50 border-b bg-background">
+      <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between px-4 sm:px-6">
         <Link
           href="/"
-          className="flex items-center gap-3 transition-opacity hover:opacity-80"
           aria-label="TYDEi home"
         >
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-accent shadow-lg">
-            <span className="text-lg font-bold text-primary-foreground">T</span>
-          </div>
-          <div className="flex flex-col">
-            <span className="text-lg font-bold text-foreground">TYDEi</span>
-            <span className="text-xs text-muted-foreground -mt-0.5">
-              Healthcare Platform
-            </span>
-          </div>
+          <BrandMark />
         </Link>
 
         <div className="hidden items-center gap-2 md:flex">
@@ -43,10 +35,10 @@ export function SiteHeader() {
           ) : (
             <>
               <Button variant="ghost" size="sm" asChild>
-                <Link href="/login">Sign In</Link>
+                <Link href="/login">Sign in</Link>
               </Button>
               <Button size="sm" asChild>
-                <Link href="/contact">Request Access</Link>
+                <Link href="/contact">Request access</Link>
               </Button>
             </>
           )}
@@ -65,7 +57,7 @@ export function SiteHeader() {
       </div>
 
       {mobileOpen && (
-        <div className="border-t bg-background/95 backdrop-blur-lg md:hidden">
+        <div className="border-t bg-background md:hidden">
           <div className="flex flex-col gap-2 px-4 py-4">
             <div className="flex items-center gap-2 pt-2">
               <ThemeToggle />
@@ -76,10 +68,10 @@ export function SiteHeader() {
               ) : (
                 <>
                   <Button variant="ghost" size="sm" asChild className="flex-1">
-                    <Link href="/login">Sign In</Link>
+                    <Link href="/login">Sign in</Link>
                   </Button>
                   <Button size="sm" asChild className="flex-1">
-                    <Link href="/contact">Request Access</Link>
+                    <Link href="/contact">Request access</Link>
                   </Button>
                 </>
               )}

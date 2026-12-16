@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { formatDistanceToNow } from "date-fns"
-import { AlertTriangleIcon, ArrowRightIcon, CheckCircleIcon } from "lucide-react"
+import { AlertTriangleIcon, ArrowRightIcon } from "lucide-react"
 import {
   Card,
   CardContent,
@@ -54,9 +54,8 @@ export function DashboardTopAlerts({
       <CardContent>
         {alerts.length === 0 ? (
           <div className="flex h-[240px] flex-col items-center justify-center gap-2 text-muted-foreground">
-            <CheckCircleIcon className="h-10 w-10 text-emerald-500 opacity-80" />
             <p className="font-medium">No alerts</p>
-            <p className="text-xs">You&apos;re all caught up!</p>
+            <p className="text-xs">New alerts will show up here</p>
           </div>
         ) : (
           <ul className="flex flex-col gap-3">

@@ -76,7 +76,7 @@ export function SidebarNavList({
   return (
     <nav className="flex flex-col gap-1">
       <div className="flex flex-col gap-1">
-        {items.map((item, index) => {
+        {items.map((item) => {
           const isActive =
             pathname !== null &&
             (pathname === item.href ||
@@ -94,19 +94,19 @@ export function SidebarNavList({
           return (
             <div
               key={item.href}
-              className="animate-fade-in-up"
-              style={{ animationDelay: `${index * 70}ms` }}
             >
               <Link
                 href={item.href}
                 className={cn(
                   "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
                   isActive
-                    ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                    : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                    ? "bg-sidebar-foreground/8 text-sidebar-foreground"
+                    : "text-sidebar-foreground/80 hover:bg-sidebar-foreground/5 hover:text-sidebar-foreground"
                 )}
               >
-                {IconComponent && <IconComponent className="h-4 w-4" />}
+                {IconComponent && <IconComponent
+                    className={cn("size-4 shrink-0", isActive && "text-sidebar-primary")}
+                  />}
                 <span className="flex-1">{item.label}</span>
                 {badgeCount != null && badgeCount > 0 && (
                   <Badge className="ml-auto h-5 min-w-5 justify-center bg-destructive text-destructive-foreground text-xs">

@@ -97,7 +97,7 @@ export function VendorPurchaseLeakageCard({ vendorId }: { vendorId: string }) {
         ) : data.totalRows === 0 ? (
           <p className="py-8 text-center text-sm text-muted-foreground">
             Nothing leaking in the selected window — every purchase of your
-            product was on-contract and at-price. 🎉
+            product was on-contract and at-price.
           </p>
         ) : (
           <div className="space-y-4">
