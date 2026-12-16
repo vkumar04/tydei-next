@@ -45,7 +45,7 @@ export function ReferenceNumberList({
         <div className="flex flex-wrap gap-1">
           {values.map((ref) => (
             <Badge key={ref} variant="secondary" className="pr-1">
-              <span className="text-xs font-mono">{ref}</span>
+              <span className="text-xs tabular-nums">{ref}</span>
               <button
                 type="button"
                 className="ml-1 rounded px-1 hover:bg-accent"

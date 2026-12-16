@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect } from "react"
+import { sans } from "./fonts"
 
 export default function GlobalError({
   error,
@@ -16,13 +17,13 @@ export default function GlobalError({
   return (
     <html lang="en">
       <body
+        className={sans.className}
         style={{
           margin: 0,
           minHeight: "100vh",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          fontFamily: "system-ui, sans-serif",
           background: "#0a0a0f",
           color: "#e5e7eb",
         }}

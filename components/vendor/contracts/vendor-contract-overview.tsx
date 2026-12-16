@@ -126,7 +126,7 @@ export function VendorContractOverview({
                 />
               </div>
               {contractNumber && (
-                <p className="text-sm font-mono text-muted-foreground">{contractNumber}</p>
+                <p className="text-sm tabular-nums text-muted-foreground">{contractNumber}</p>
               )}
               <div className="flex flex-wrap items-center gap-4 pt-1 text-sm text-muted-foreground">
                 {contract.vendor && (

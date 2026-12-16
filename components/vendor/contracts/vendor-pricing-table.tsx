@@ -70,7 +70,7 @@ export function VendorPricingTable({ contractId }: { contractId: string }) {
               <tbody>
                 {rows.slice(0, 500).map((r) => (
                   <tr key={r.id} className="border-b last:border-0">
-                    <td className="py-1.5 font-mono text-xs">{r.vendorItemNo}</td>
+                    <td className="py-1.5 tabular-nums text-xs">{r.vendorItemNo}</td>
                     <td className="max-w-[280px] truncate py-1.5" title={r.description ?? undefined}>
                       {r.description ?? "—"}
                     </td>

@@ -76,7 +76,7 @@ export function CptCodeList({
                 key={code}
                 type="button"
                 onClick={() => addCode(code)}
-                className="rounded border border-dashed px-2 py-0.5 text-xs font-mono text-muted-foreground hover:border-primary hover:text-primary"
+                className="rounded border border-dashed px-2 py-0.5 text-xs tabular-nums text-muted-foreground hover:border-primary hover:text-primary"
               >
                 + {code}
               </button>
@@ -88,7 +88,7 @@ export function CptCodeList({
         <div className="flex flex-wrap gap-1">
           {values.map((code) => (
             <Badge key={code} variant="secondary" className="pr-1">
-              <span className="text-xs font-mono">{code}</span>
+              <span className="text-xs tabular-nums">{code}</span>
               <button
                 type="button"
                 className="ml-1 rounded hover:bg-accent px-1"

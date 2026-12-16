@@ -196,7 +196,7 @@ export function ProductAddMethods({
                         onClick={() => onSelectResult(result)}
                       >
                         <div className="flex-1 min-w-0">
-                          <div className="font-mono text-sm truncate">
+                          <div className="tabular-nums text-sm truncate">
                             {result.vendorItemNo}
                           </div>
                           <div className="text-sm text-muted-foreground truncate">
@@ -268,7 +268,7 @@ export function ProductAddMethods({
               <div className="flex items-center justify-between p-2 bg-muted rounded-lg text-sm">
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="h-4 w-4 text-green-600 dark:text-green-400" />
-                  <span className="font-mono">{selectedResult.vendorItemNo}</span>
+                  <span className="tabular-nums">{selectedResult.vendorItemNo}</span>
                   <span className="text-muted-foreground truncate max-w-[200px]">
                     {selectedResult.description}
                   </span>

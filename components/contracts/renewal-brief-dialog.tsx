@@ -187,7 +187,7 @@ function BriefBody({ brief }: { brief: RenewalBrief }) {
               <TableBody>
                 {keyedBy(brief.performanceSummary.missedTiers, (m) => `${m.quarter}-${m.tierMissed}`).map(({ key, item: m }) => (
                   <TableRow key={key}>
-                    <TableCell className="font-mono text-xs">
+                    <TableCell className="tabular-nums text-xs">
                       {m.quarter}
                     </TableCell>
                     <TableCell>Tier {m.tierMissed}</TableCell>

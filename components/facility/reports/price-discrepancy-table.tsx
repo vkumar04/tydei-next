@@ -351,7 +351,7 @@ function buildColumns(): ColumnDef<
       cell: ({ row }) => {
         const v = row.original.contractPrice
         return v != null ? (
-          <span className="font-mono text-sm">{formatCurrency(v, true)}</span>
+          <span className="tabular-nums text-sm">{formatCurrency(v, true)}</span>
         ) : (
           <span className="text-muted-foreground">--</span>
         )
@@ -367,7 +367,7 @@ function buildColumns(): ColumnDef<
         return (
           <span
             className={cn(
-              "font-mono text-sm font-medium",
+              "tabular-nums text-sm font-medium",
               type === "overcharge" && "text-red-600 dark:text-red-400",
               type === "undercharge" && "text-green-600 dark:text-green-400"
             )}
@@ -390,7 +390,7 @@ function buildColumns(): ColumnDef<
         return (
           <span
             className={cn(
-              "font-mono text-sm font-medium",
+              "tabular-nums text-sm font-medium",
               isPositive
                 ? "text-red-600 dark:text-red-400"
                 : "text-green-600 dark:text-green-400"
@@ -428,7 +428,7 @@ function buildColumns(): ColumnDef<
           <Badge
             variant="outline"
             className={cn(
-              "font-mono",
+              "tabular-nums",
               isPositive
                 ? "border-red-200 text-red-700 dark:border-red-800 dark:text-red-400"
                 : "border-green-200 text-green-700 dark:border-green-800 dark:text-green-400"

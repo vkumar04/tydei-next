@@ -109,7 +109,7 @@ export function VendorInvoiceList({ vendorId }: VendorInvoiceListProps) {
       cell: ({ row }) => (
         <div className="flex items-center gap-2">
           <Building2 className="h-4 w-4 text-muted-foreground" />
-          <span className="truncate max-w-[180px]">
+          <span className="truncate max-w-[200px]">
             {row.original.facility?.name ?? "N/A"}
           </span>
         </div>

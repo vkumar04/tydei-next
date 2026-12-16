@@ -219,7 +219,7 @@ function VendorDivisionsPanel({ vendor }: { vendor: { id: string; name: string }
                     </span>
                   )}
                 </TableCell>
-                <TableCell className="font-mono text-sm">{d.code}</TableCell>
+                <TableCell className="tabular-nums text-sm">{d.code}</TableCell>
                 <TableCell className="text-right tabular-nums">{d.memberCount}</TableCell>
                 <TableCell className="text-right tabular-nums">{d.contractCount}</TableCell>
                 <TableCell>

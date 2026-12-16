@@ -202,7 +202,7 @@ function CptRateImportForm({
               <TableBody>
                 {keyedBy(preview.rates.slice(0, PREVIEW_ROWS), (r) => `${r.cptCode}|${r.effectiveDate ?? ""}`).map(({ key, item: r }) => (
                   <TableRow key={key}>
-                    <TableCell className="font-mono">{r.cptCode}</TableCell>
+                    <TableCell className="tabular-nums">{r.cptCode}</TableCell>
                     <TableCell>{r.description ?? "—"}</TableCell>
                     <TableCell className="text-right">{formatCurrency(r.rate, true)}</TableCell>
                     <TableCell>{formatCalendarDate(r.effectiveDate)}</TableCell>

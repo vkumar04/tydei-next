@@ -266,11 +266,11 @@ export function AuditLogClient() {
                       <TableCell className="whitespace-nowrap text-sm">
                         {WHEN_FORMAT.format(new Date(r.createdAt))}
                       </TableCell>
-                      <TableCell className="font-mono text-sm">{r.action}</TableCell>
+                      <TableCell className="tabular-nums text-sm">{r.action}</TableCell>
                       <TableCell className="text-sm">
                         <span className="block">{normalizeAuditEntityType(r.entityType)}</span>
                         {r.entityId && (
-                          <span className="block font-mono text-xs text-muted-foreground">
+                          <span className="block tabular-nums text-xs text-muted-foreground">
                             {r.entityId}
                           </span>
                         )}

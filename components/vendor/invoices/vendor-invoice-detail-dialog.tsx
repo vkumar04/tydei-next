@@ -85,7 +85,7 @@ export function VendorInvoiceDetailDialog({
                 <p className="text-xs font-medium text-muted-foreground">
                   PO Number
                 </p>
-                <p className="font-medium text-sm font-mono">
+                <p className="font-medium text-sm tabular-nums">
                   {invoice.purchaseOrder?.poNumber ?? "-"}
                 </p>
               </div>

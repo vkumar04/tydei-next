@@ -1351,6 +1351,11 @@ never the test.
   deleting a row reuses the wrong row's UI state. (`react/no-array-index-key`
   is on; only `app/**/loading.tsx` skeletons are exempt.)
 
+- **One font.** `app/fonts.ts` loads Chivo (`--font-sans`) and the root layout
+  applies it to every page; don't load or set another family in a layout or
+  component. Figures, SKUs and codes use `tabular-nums`, not `font-mono`;
+  `font-mono` (Geist Mono) is only for literal `<code>` / `<pre>` blocks.
+
 ### Lint
 
 oxlint reads `.oxlintrc.json` (that exact name — other names are silently

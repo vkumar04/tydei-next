@@ -188,7 +188,7 @@ export function ProductsSection({
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
                           {product.refNumber && (
-                            <span className="text-xs font-mono bg-muted px-1.5 py-0.5 rounded">{product.refNumber}</span>
+                            <span className="text-xs tabular-nums bg-muted px-1.5 py-0.5 rounded">{product.refNumber}</span>
                           )}
                           <p className="font-medium text-sm truncate">{product.productName}</p>
                         </div>

@@ -899,7 +899,7 @@ function ExplainPopover({
         {explains.map((ex) => (
           <div key={ex.key} className="space-y-1.5">
             <p className="font-medium">{ex.title}</p>
-            <p className="rounded bg-muted/50 px-1.5 py-1 font-mono text-[10px] text-muted-foreground">
+            <p className="rounded bg-muted/50 px-1.5 py-1 tabular-nums text-[10px] text-muted-foreground">
               {ex.formula}
             </p>
             <div className="space-y-1">

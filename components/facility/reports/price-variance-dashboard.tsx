@@ -536,14 +536,14 @@ export function PriceVarianceDashboard({
                           {row.variancePercent == null ? (
                             <span className="text-muted-foreground">—</span>
                           ) : (
-                            <span className={`font-mono ${money}`}>
+                            <span className={`tabular-nums ${money}`}>
                               {row.variancePercent > 0 ? "+" : ""}
                               {formatPercent(row.variancePercent)}
                             </span>
                           )}
                         </TableCell>
                         <TableCell
-                          className={`text-right font-mono ${money}`}
+                          className={`text-right tabular-nums ${money}`}
                         >
                           {overcharged ? "+" : ""}
                           {formatCurrency(row.dollarImpact, true)}

@@ -16,7 +16,7 @@ export const procedureAnalysisColumns: ColumnDef<ProcedureAnalysisRow>[] = [
     header: "CPT Code",
     meta: { filterVariant: "text", filterLabel: "CPT Code" },
     cell: ({ row }) => (
-      <span className="font-medium font-mono">{row.original.code}</span>
+      <span className="font-medium tabular-nums">{row.original.code}</span>
     ),
   },
   {

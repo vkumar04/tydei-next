@@ -104,7 +104,7 @@ export function RebateTypeInfo({ type }: { type: string }) {
           <p className="font-medium text-sm">{def.label}</p>
           <p className="text-xs text-muted-foreground mt-1">{def.description}</p>
           {def.formula && (
-            <p className="text-xs font-mono bg-muted/50 rounded px-2 py-1 mt-1">
+            <p className="text-xs tabular-nums bg-muted/50 rounded px-2 py-1 mt-1">
               {def.formula}
             </p>
           )}

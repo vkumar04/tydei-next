@@ -12,7 +12,7 @@ export const complianceColumns: ColumnDef<CaseComplianceWithNumber>[] = [
     header: "Case",
     meta: { filterVariant: "text", filterLabel: "Case" },
     cell: ({ row }) => (
-      <span className="font-mono text-xs">{row.original.caseNumber}</span>
+      <span className="tabular-nums text-xs">{row.original.caseNumber}</span>
     ),
   },
   {

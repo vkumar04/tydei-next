@@ -63,7 +63,7 @@ export function SpecificItemsPicker({
           <ul className="space-y-1">
             {selected.map((no) => (
               <li key={no} className="flex items-center gap-2 px-2 py-1">
-                <span className="font-mono text-xs">{no}</span>
+                <span className="tabular-nums text-xs">{no}</span>
                 {descByNo.get(no) && (
                   <span className="truncate text-xs text-muted-foreground">
                     {descByNo.get(no)}
@@ -110,7 +110,7 @@ export function SpecificItemsPicker({
                   checked={selected.includes(item.vendorItemNo)}
                   onCheckedChange={() => toggle(item.vendorItemNo)}
                 />
-              <span className="font-mono text-xs">{item.vendorItemNo}</span>
+              <span className="tabular-nums text-xs">{item.vendorItemNo}</span>
               {item.description && (
                 <span className="truncate text-xs text-muted-foreground">
                   {item.description}
