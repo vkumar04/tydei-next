@@ -1,6 +1,7 @@
 "use client"
 
-import { useState, useTransition } from "react"
+import { Suspense, useState, useTransition } from "react"
+import { useSearchParams } from "next/navigation"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Loader2, CheckCircle2 } from "lucide-react"
@@ -12,7 +13,25 @@ import { Textarea } from "@/components/ui/textarea"
 import { contactSchema, type ContactInput } from "@/lib/validators"
 import { submitContactForm } from "@/lib/actions/contact"
 
+const ACCESS_MESSAGES: Record<string, string> = {
+  facility: "We are a surgical facility and would like access to TYDEi.",
+  vendor: "We are a device vendor and would like access to TYDEi.",
+}
+
 export function ContactForm() {
+  return (
+    <Suspense fallback={<ContactFormFields />}>
+      <ContactFormFromLink />
+    </Suspense>
+  )
+}
+
+function ContactFormFromLink() {
+  const audience = useSearchParams().get("for") ?? ""
+  return <ContactFormFields key={audience} message={ACCESS_MESSAGES[audience]} />
+}
+
+function ContactFormFields({ message = "" }: { message?: string }) {
   const [isPending, startTransition] = useTransition()
   const [sent, setSent] = useState(false)
 
@@ -23,6 +42,7 @@ export function ContactForm() {
     formState: { errors },
   } = useForm<ContactInput>({
     resolver: zodResolver(contactSchema),
+    defaultValues: { name: "", email: "", company: "", message },
   })
 
   function onSubmit(data: ContactInput) {
