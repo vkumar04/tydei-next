@@ -270,7 +270,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-in,
-  .animate-fade-in-up {
+  .animate-fade-in-up,
+  .animate-join-left,
+  .animate-join-right {
     animation: none;
   }
   ::view-transition-group(*),
