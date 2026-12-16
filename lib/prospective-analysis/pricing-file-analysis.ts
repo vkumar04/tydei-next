@@ -20,6 +20,7 @@ export interface PricingFileSummary {
   avgVariancePercent: number
   totalProposedAnnualSpend: number
   totalCurrentAnnualSpend: number
+  unmatchedProposedAnnualSpend: number
   potentialSavings: number
   itemsBelowCOG: number
   itemsAboveCOG: number
@@ -76,6 +77,7 @@ export function analyzePricingFile(
   let itemsWithoutCOGMatch = 0
   let totalProposedAnnualSpend = 0
   let totalCurrentAnnualSpend = 0
+  let unmatchedProposedAnnualSpend = 0
   let potentialSavings = 0
   let itemsBelowCOG = 0
   let itemsAboveCOG = 0
@@ -88,14 +90,14 @@ export function analyzePricingFile(
         ? 0
         : line.estimatedAnnualQty
 
-    totalProposedAnnualSpend += line.proposedPrice * qty
-
     if (line.currentPrice === null) {
       itemsWithoutCOGMatch++
+      unmatchedProposedAnnualSpend += line.proposedPrice * qty
       continue
     }
 
     itemsWithCOGMatch++
+    totalProposedAnnualSpend += line.proposedPrice * qty
     totalCurrentAnnualSpend += line.currentPrice * qty
 
     if (line.variancePercent !== null) {
@@ -124,6 +126,7 @@ export function analyzePricingFile(
       avgVariancePercent,
       totalProposedAnnualSpend,
       totalCurrentAnnualSpend,
+      unmatchedProposedAnnualSpend,
       potentialSavings,
       itemsBelowCOG,
       itemsAboveCOG,

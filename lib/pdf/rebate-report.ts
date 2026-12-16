@@ -11,6 +11,7 @@ import {
   sumEarnedRebatesInWindow,
 } from "@/lib/contracts/rebate-earned-filter"
 import { reportEarnedWindow } from "@/lib/reports/report-data-core"
+import { engineEligibleContractWhere } from "@/lib/contracts/lifecycle-status"
 import { addFooter, addHeader, fmtCurrency, fmtDate, getFinalY } from "./shared"
 
 export async function generateRebateReport(
@@ -32,6 +33,7 @@ export async function generateRebateReport(
     where: {
       facilityId,
       payPeriodEnd: { gte: rangeStart, lte: asOf },
+      contract: engineEligibleContractWhere(),
     },
     include: {
       contract: {

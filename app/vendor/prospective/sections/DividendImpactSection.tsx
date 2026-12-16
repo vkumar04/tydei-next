@@ -33,7 +33,7 @@ import {
   DollarSign,
   Landmark,
   Minus,
-  Sparkles,
+  Lightbulb,
   Timer,
   TrendingDown,
   TrendingUp,
@@ -515,7 +515,7 @@ export function DividendImpactSection({
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div>
           <h3 className="flex items-center gap-2 text-lg font-semibold">
-            <Sparkles className="h-5 w-5 text-muted-foreground" />
+            <Lightbulb className="h-5 w-5 text-muted-foreground" />
             Dividend &amp; DCF Impact Report
             {currentProposalName ? (
               <Badge variant="secondary" className="font-normal">
@@ -1193,7 +1193,7 @@ export function DividendImpactSection({
               <div className="overflow-x-auto">
                 <Table>
                   <TableBody>
-                    <TableRow className="text-xs uppercase text-muted-foreground">
+                    <TableRow className="text-xs text-muted-foreground">
                       <TableCell>Line</TableCell>
                       <TableCell className="text-right">Before</TableCell>
                       <TableCell className="text-right">After</TableCell>

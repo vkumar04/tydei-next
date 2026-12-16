@@ -4,7 +4,7 @@
 
 import { useId, useMemo, useState } from "react"
 import Link from "next/link"
-import { Sparkles, Zap } from "lucide-react"
+import { Lightbulb, Zap } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/shared/empty-state"
@@ -236,7 +236,7 @@ export function RebateOptimizerClient({ facilityId }: OptimizerClientProps) {
         <Skeleton className="h-[480px] rounded-xl" />
       ) : !hasContracts && !hasScenarios && !hasOpportunities ? (
         <EmptyState
-          icon={Sparkles}
+          icon={Lightbulb}
           title={
             vendorFilter === "all"
               ? "No optimizable contracts"

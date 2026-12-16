@@ -147,12 +147,12 @@ describe("each surface keeps its own pre-Dec-1 price-variance threshold", () => 
     expect(SEVERITY_META.minor.label).toBe("Minor (<2%)")
   })
 
-  it("vendor purchase leakage flags a price variance strictly over the violation constant", () => {
+  it("vendor purchase leakage flags a price variance at or over the violation constant, as before Dec 1", () => {
     const src = readFileSync(
       path.resolve(__dirname, "../../actions/analytics/vendor-purchase-leakage.ts"),
       "utf8",
     )
     expect(src).not.toMatch(/>=\s*0\.05|variance_pct\s*[<>]=?\s*-?5\b/)
-    expect(src.match(/> \$\{PRICE_VARIANCE_VIOLATION_PCT \/ 100\}/g)).toHaveLength(2)
+    expect(src.match(/>= \$\{PRICE_VARIANCE_VIOLATION_PCT \/ 100\}/g)).toHaveLength(2)
   })
 })

@@ -10,7 +10,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { Bot, FileText, Sparkles, TrendingUp } from "lucide-react"
+import { Bot, FileText, Gauge, TrendingUp } from "lucide-react"
 import { AI_CREDIT_COSTS } from "@/lib/ai/config"
 import { creditPlanLabel, monthlyCreditAllowanceLabel } from "@/lib/ai/credit-tiers"
 import { aiActionLabel, aiCreditTotalsByAction } from "@/lib/ai/action-labels"
@@ -152,7 +152,7 @@ export function AICreditsTab({
                 >
                   <div className="flex items-center gap-3">
                     <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10">
-                      <Sparkles className="h-4 w-4 text-primary" />
+                      <Gauge className="h-4 w-4 text-primary" />
                     </div>
                     <div>
                       <p className="text-sm font-medium">{record.description}</p>

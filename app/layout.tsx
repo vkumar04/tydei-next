@@ -44,7 +44,7 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     siteName: "TYDEi Platform",
-    title: "TYDEi — Turn Healthcare Contracts Into Earnings",
+    title: "TYDEi — Know every rebate your vendor contracts owe you",
     description:
       "Automate rebate tracking, cost every case, extract contract terms with AI, and let vendors manage their own data — one platform for the whole contract lifecycle.",
     url: siteUrl,

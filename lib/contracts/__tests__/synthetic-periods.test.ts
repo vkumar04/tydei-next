@@ -159,6 +159,70 @@ describe("computeSyntheticContractPeriods", () => {
     expect(rows[0].tierAchieved).toBe(2)
   })
 
+  it("restarts the tier spend at each annual evaluation period of the term", async () => {
+    cogFindMany.mockResolvedValue([
+      { transactionDate: d("2025-12-10"), extendedPrice: 600 },
+      { transactionDate: d("2026-01-10"), extendedPrice: 300 },
+      { transactionDate: d("2026-02-10"), extendedPrice: 800 },
+    ])
+    cogAggregate.mockResolvedValue({ _sum: { extendedPrice: 5_000 } })
+    const rows = await computeSyntheticContractPeriods(
+      contract({
+        effectiveDate: d("2024-01-01"),
+        terms: [
+          {
+            evaluationPeriod: "annual",
+            effectiveStart: d("2024-01-01"),
+            appliesTo: "all_products",
+            categories: [],
+            tiers: [
+              { tierNumber: 1, spendMin: 0, spendMax: null, rebateValue: 0.01, rebateType: "percent_of_spend" },
+              { tierNumber: 2, spendMin: 1_000, spendMax: null, rebateValue: 0.02, rebateType: "percent_of_spend" },
+            ],
+          },
+        ] as unknown as PeriodsContract["terms"],
+      }),
+      "fac-1",
+      { start: d("2025-12-01"), end: d("2026-02-28") },
+    )
+    const seed = cogAggregate.mock.calls[0][0] as {
+      where: { transactionDate: { gte: Date; lt: Date } }
+    }
+    expect(seed.where.transactionDate.gte).toEqual(d("2025-01-01"))
+    expect(rows.map((r) => r.tierAchieved)).toEqual([2, 1, 2])
+  })
+
+  it("starts the evaluation periods at the term's own effective start", async () => {
+    cogFindMany.mockResolvedValue([
+      { transactionDate: d("2026-06-10"), extendedPrice: 500 },
+    ])
+    cogAggregate.mockResolvedValue({ _sum: { extendedPrice: 600 } })
+    const rows = await computeSyntheticContractPeriods(
+      contract({
+        effectiveDate: d("2024-01-01"),
+        terms: [
+          {
+            evaluationPeriod: "quarterly",
+            effectiveStart: d("2024-02-01"),
+            appliesTo: "all_products",
+            categories: [],
+            tiers: [
+              { tierNumber: 1, spendMin: 0, spendMax: null, rebateValue: 0.01, rebateType: "percent_of_spend" },
+              { tierNumber: 2, spendMin: 1_000, spendMax: null, rebateValue: 0.02, rebateType: "percent_of_spend" },
+            ],
+          },
+        ] as unknown as PeriodsContract["terms"],
+      }),
+      "fac-1",
+      { start: d("2026-06-01"), end: d("2026-06-30") },
+    )
+    const seed = cogAggregate.mock.calls[0][0] as {
+      where: { transactionDate: { gte: Date; lt: Date } }
+    }
+    expect(seed.where.transactionDate.gte).toEqual(d("2026-05-01"))
+    expect(rows[0].tierAchieved).toBe(2)
+  })
+
   it("still returns a zero-spend row per month of the report window when nothing is matched", async () => {
     cogFindMany.mockResolvedValue([])
     const rows = await computeSyntheticContractPeriods(contract(), "fac-1", {

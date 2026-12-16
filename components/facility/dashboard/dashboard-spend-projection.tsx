@@ -50,7 +50,8 @@ export function DashboardSpendProjection({
           <div>
             <CardTitle>Projected Annual Spend</CardTitle>
             <CardDescription>
-              Based on trailing 3-month run rate + month-to-date
+              Spend so far this year plus the trailing 3-month average for
+              the rest of the year
             </CardDescription>
           </div>
         </div>
@@ -81,9 +82,13 @@ export function DashboardSpendProjection({
             </dd>
           </div>
           <div className="flex flex-col gap-0.5 col-span-2">
-            <dt className="text-muted-foreground">Remaining months this year</dt>
+            <dt className="text-muted-foreground">
+              Projected at the 3-mo avg
+            </dt>
             <dd className="font-semibold tabular-nums">
-              {projection.remainingMonthsInYear}
+              {projection.remainingDaysInMonth} days left this month +{" "}
+              {projection.remainingMonthsInYear}{" "}
+              {projection.remainingMonthsInYear === 1 ? "month" : "months"}
             </dd>
           </div>
         </dl>

@@ -4,7 +4,7 @@ import { clientErrorMessage } from "@/lib/action-result"
 import { keyedStrings } from "@/lib/utils/keyed-list"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Sparkles, Loader2, AlertTriangle } from "lucide-react"
+import { Lightbulb, Loader2, AlertTriangle } from "lucide-react"
 import type { FacilityAnalysisInsights } from "@/lib/ai/analysis-insight-schemas"
 
 interface AiInsightsPanelProps {
@@ -25,7 +25,7 @@ export function AiInsightsPanel({
       <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <CardTitle className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-primary" />
+            <Lightbulb className="h-4 w-4 text-primary" />
             AI Insights
           </CardTitle>
           <p className="text-sm text-muted-foreground">

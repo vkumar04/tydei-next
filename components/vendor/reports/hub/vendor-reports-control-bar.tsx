@@ -64,7 +64,7 @@ export function VendorReportsControlBar({
   return (
     <section className="rounded-xl border bg-card p-4 shadow-sm sm:p-5">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2 text-[11px] uppercase tracking-wider text-muted-foreground">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <Filter className="h-3.5 w-3.5" />
           Filters
         </div>

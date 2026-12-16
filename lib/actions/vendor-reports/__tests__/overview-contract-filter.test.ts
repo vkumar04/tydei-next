@@ -179,3 +179,49 @@ describe("vendor Reports Overview contract filter", () => {
     expect(spendOf(data.monthlyTrend)).toBe(9_000)
   })
 })
+
+describe("vendor Reports Overview without a range", () => {
+  it("stops the spend trend at today", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date("2026-12-11T12:00:00Z"))
+    const extra: Row[] = [
+      { vendorId: "v-a", facilityId: "fac-1", contractId: "c-1", matchStatus: "on_contract", transactionDate: new Date("2026-12-05T00:00:00Z"), extendedPrice: 1_000 },
+      { vendorId: "v-a", facilityId: "fac-1", contractId: "c-1", matchStatus: "on_contract", transactionDate: new Date("2026-12-28T00:00:00Z"), extendedPrice: 50_000 },
+    ]
+    COG.push(...extra)
+    try {
+      const all = await getVendorReportsOverview()
+      expect(all.monthlyTrend.at(-1)?.spend).toBe(1_000)
+      const picked = await getVendorReportsOverview({ contractId: "c-1" })
+      expect(picked.monthlyTrend.at(-1)?.spend).toBe(1_000)
+    } finally {
+      COG.splice(COG.length - extra.length, extra.length)
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe("vendor Reports Overview with a range ending after today", () => {
+  it("leaves out purchases dated after today inside the range", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date("2026-12-11T12:00:00Z"))
+    const extra: Row[] = [
+      { vendorId: "v-a", facilityId: "fac-1", contractId: "c-1", matchStatus: "on_contract", transactionDate: new Date("2026-12-05T00:00:00Z"), extendedPrice: 1_000 },
+      { vendorId: "v-a", facilityId: "fac-1", contractId: "c-1", matchStatus: "on_contract", transactionDate: new Date("2026-12-28T00:00:00Z"), extendedPrice: 50_000 },
+    ]
+    COG.push(...extra)
+    try {
+      const window = {
+        dateFrom: new Date("2026-12-01T00:00:00Z"),
+        dateTo: new Date("2026-12-31T00:00:00Z"),
+      }
+      const all = await getVendorReportsOverview(window)
+      expect(spendOf(all.monthlyTrend)).toBe(1_000)
+      const picked = await getVendorReportsOverview({ ...window, contractId: "c-1" })
+      expect(spendOf(picked.monthlyTrend)).toBe(1_000)
+    } finally {
+      COG.splice(COG.length - extra.length, extra.length)
+      vi.useRealTimers()
+    }
+  })
+})

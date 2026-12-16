@@ -2,7 +2,7 @@
 
 import { clientErrorMessage } from "@/lib/action-result"
 import { useState, useRef, useEffect, useCallback } from "react"
-import { Upload, Loader2, Sparkles, FileText, Cpu, ChevronDown, AlertTriangle } from "lucide-react"
+import { Upload, Loader2, ScanText, FileText, Cpu, ChevronDown, AlertTriangle } from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -294,7 +294,7 @@ export function AIExtractDialog({
       <DialogContent className="max-w-4xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Sparkles className="size-5" /> AI Contract Extraction
+            <ScanText className="size-5" /> AI Contract Extraction
           </DialogTitle>
           <DialogDescription>
             Upload a PDF to auto-fill the contract fields.

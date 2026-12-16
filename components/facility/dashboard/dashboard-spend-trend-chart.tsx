@@ -98,17 +98,14 @@ export function DashboardSpendTrendChart({
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <TrendingUpIcon className="h-5 w-5 text-muted-foreground" />
-            <div>
+        <div className="flex items-start justify-between gap-4">
+            <div className="space-y-2">
               <CardTitle>Monthly Spend & Rebate</CardTitle>
               <CardDescription>
-                Rolling 12-month spend alongside rebate earned. The current
-                month is month to date; the trend compares complete months.
+                Last 12 months. The current month is month to date; the trend
+                compares complete months.
               </CardDescription>
             </div>
-          </div>
           {hasData ? trendBadge : null}
         </div>
       </CardHeader>
@@ -116,17 +113,19 @@ export function DashboardSpendTrendChart({
         {hasData ? (
           <ResponsiveContainer width="100%" height={320}>
             <BarChart data={data} margin={{ top: 12, right: 12, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+              <CartesianGrid vertical={false} />
               <XAxis
                 dataKey="month"
                 tickFormatter={(value: string) =>
                   value === partialMonth ? `${formatMonthLabel(value)}*` : formatMonthLabel(value)
                 }
-                className="text-xs"
+                tickLine={false}
+                axisLine={false}
               />
               <YAxis
                 tickFormatter={(value) => formatCompactCurrency(Number(value))}
-                className="text-xs"
+                tickLine={false}
+                axisLine={false}
                 width={60}
               />
               <Tooltip
@@ -145,7 +144,7 @@ export function DashboardSpendTrendChart({
                 iconType="circle"
                 wrapperStyle={{ fontSize: "0.75rem" }}
               />
-              <Bar dataKey="spend" name="Spend" fill="var(--chart-1)" radius={[4, 4, 0, 0]}>
+              <Bar dataKey="spend" name="Spend" fill="var(--chart-neutral)" radius={[4, 4, 0, 0]}>
                 {data.map((p) => (
                   <Cell
                     key={p.month}
@@ -156,7 +155,7 @@ export function DashboardSpendTrendChart({
               <Bar
                 dataKey="rebate"
                 name="Rebate"
-                fill="var(--chart-2)"
+                fill="var(--primary)"
                 radius={[4, 4, 0, 0]}
               >
                 {data.map((p) => (

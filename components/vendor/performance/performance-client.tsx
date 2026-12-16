@@ -143,13 +143,9 @@ export function PerformanceClient({ vendorId }: PerformanceClientProps) {
       if (facilityContracts.length === 1) {
         return facilityContracts[0].rebateTiers
       }
-      return aggregateTiersByName(
-        facilityContracts.flatMap((c) => c.rebateTiers),
-      )
+      return aggregateTiersByName(facilityContracts)
     }
-    return aggregateTiersByName(
-      contractPerformance.flatMap((c) => c.rebateTiers),
-    )
+    return aggregateTiersByName(contractPerformance)
   }, [tierRows, contractPerformance, rebateContractFilter, rebateFacilityFilter])
 
   const summary = useMemo(

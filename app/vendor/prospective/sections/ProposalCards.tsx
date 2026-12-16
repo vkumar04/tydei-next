@@ -36,7 +36,7 @@ import {
   Package,
   Calendar,
   Building2,
-  Rocket,
+  Target,
 } from "lucide-react"
 import { formatCurrency, formatDate } from "@/lib/formatting"
 import type { DividendProposalListItem } from "@/lib/actions/dividend-proposals"
@@ -156,7 +156,7 @@ export function ProposalCards({
                   {d.recomputed ? (
                     <>
                       <div>
-                        <div className="text-[10px] uppercase text-muted-foreground">
+                        <div className="text-xs text-muted-foreground">
                           Dividend / yr
                         </div>
                         <div className="text-sm font-semibold tabular-nums">
@@ -165,7 +165,7 @@ export function ProposalCards({
                         </div>
                       </div>
                       <div>
-                        <div className="text-[10px] uppercase text-muted-foreground">
+                        <div className="text-xs text-muted-foreground">
                           NPV
                         </div>
                         <div className="text-sm font-semibold tabular-nums">
@@ -290,7 +290,7 @@ export function ProposalCards({
                         }
                         title="Pre-fill the Opportunity Engine with this scored deal"
                       >
-                        <Rocket className="mr-2 h-4 w-4" />
+                        <Target className="mr-2 h-4 w-4" />
                         Opportunity Engine
                       </Button>
                     )}

@@ -19,6 +19,7 @@ import {
   type RenewalBriefInput,
 } from "@/lib/ai/renewal-brief-schemas"
 import { displayContractNumber } from "@/lib/contracts/contract-number"
+import { formatTierRebateLabel } from "@/lib/contracts/tier-rebate-label"
 
 const MODEL_ID = claudeModel.modelId
 const CACHE_TTL_MS = 60 * 60 * 1000
@@ -42,7 +43,7 @@ Rules:
 - Evaluation and payment frequency are each term's evaluationPeriod and paymentTiming.
 - Label a missed tier by its own period: "2025-Q2" for a quarter, "Jun 2023-May 2024" for a year.
 - captureRate is earned rebate / maximum-possible rebate (settled periods' qualifyingSpend at the top tier's rate), expressed as a 0-1 fraction.
-- tierValue units: tier rebateValue is stored as a fraction (e.g., 0.02 = 2%). Interpret accordingly.
+- Tier rebate units depend on rebateType: rebateValue is a fraction of spend only for percent_of_spend (0.02 = 2%); for every other rebateType it is a dollar amount. Quote a tier's rebate from its rebateLabel, which is already in the right unit.
 - Rank primary asks so rank 1 has the highest expected value.
 - Keep the executive summary to 2-3 sentences.
 - Keep the rationale for each ask to 2-4 sentences with specific historical citations (quarters, tier numbers, dollar figures).
@@ -146,6 +147,10 @@ export async function generateRenewalBrief(
         spendMax: tier.spendMax != null ? Number(tier.spendMax) : null,
         rebateType: String(tier.rebateType),
         rebateValue: Number(tier.rebateValue ?? 0),
+        rebateLabel: formatTierRebateLabel(
+          tier.rebateType,
+          Number(tier.rebateValue ?? 0),
+        ),
       })),
     })),
     rebateHistory: contract.rebates.map((r) => ({

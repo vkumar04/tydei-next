@@ -21,7 +21,7 @@ import {
   ChevronDown,
   ChevronUp,
   Flag,
-  Sparkles,
+  Lightbulb,
   Calculator,
 } from "lucide-react"
 import { useCanMutate } from "@/components/shared/auth/access-context"
@@ -128,7 +128,7 @@ export function RebateInsightCard({
 
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <Badge variant="outline" className="gap-1">
-            <Sparkles className="h-3 w-3" />
+            <Lightbulb className="h-3 w-3" />
             {ACTION_LABEL[insight.actionType]}
           </Badge>
           {onOpenInScenarioBuilder && (

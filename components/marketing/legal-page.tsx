@@ -11,7 +11,7 @@ export function LegalPage({ title, lastUpdated, intro, children }: LegalPageProp
   return (
     <article className="container mx-auto max-w-3xl px-4 py-16 md:py-24">
       <header className="mb-10 border-b pb-8">
-        <h1 className="text-3xl font-bold tracking-tight text-balance md:text-4xl">
+        <h1 className="text-3xl font-medium tracking-tight text-balance md:text-4xl">
           {title}
         </h1>
         <p className="mt-3 text-sm text-muted-foreground">Last updated {lastUpdated}</p>

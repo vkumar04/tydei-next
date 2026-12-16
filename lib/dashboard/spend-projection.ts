@@ -7,6 +7,7 @@ export interface SpendProjection {
   projectedAnnualSpend: number
   trailing3MonthAvg: number
   currentMonthToDate: number
+  remainingDaysInMonth: number
   remainingMonthsInYear: number
   trend: "UP" | "DOWN" | "FLAT"
 }
@@ -60,6 +61,12 @@ export function projectAnnualSpend(
     12 - referenceDate.getUTCMonth() - 1,
   )
 
+  const daysInMonth = new Date(
+    Date.UTC(currentYear, referenceDate.getUTCMonth() + 1, 0),
+  ).getUTCDate()
+  const remainingDaysInMonth = Math.max(0, daysInMonth - referenceDate.getUTCDate())
+  const restOfCurrentMonth = (remainingDaysInMonth / daysInMonth) * trailing3MonthAvg
+
   const yearPrefix = `${currentYear.toString().padStart(4, "0")}-`
   const fullMonthsThisYearSpend = fullMonths
     .filter((o) => o.month.startsWith(yearPrefix))
@@ -68,12 +75,14 @@ export function projectAnnualSpend(
   const projectedAnnualSpend =
     fullMonthsThisYearSpend +
     currentMonthToDate +
+    restOfCurrentMonth +
     remainingMonthsInYear * trailing3MonthAvg
 
   return {
     projectedAnnualSpend,
     trailing3MonthAvg,
     currentMonthToDate,
+    remainingDaysInMonth,
     remainingMonthsInYear,
     trend,
   }

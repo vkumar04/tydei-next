@@ -7,7 +7,6 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import {
   ShoppingCart,
   Bot,
-  Sparkles,
   Stethoscope,
   UserCog,
   AlertTriangle,
@@ -79,7 +78,7 @@ export function FeaturesTab({
                       AI Agent
                     </Label>
                     <p className="text-sm text-muted-foreground">
-                      Enable the AI-powered assistant for contract analysis,
+                      Turn on the AI assistant for contract analysis,
                       recommendations, and insights.
                     </p>
                   </div>
@@ -98,7 +97,7 @@ export function FeaturesTab({
               <div className="flex items-center justify-between rounded-lg border p-4">
                 <div className="flex items-start gap-4">
                   <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-100 dark:bg-amber-900/30">
-                    <Sparkles className="h-5 w-5 text-amber-600 dark:text-amber-400" />
+                    <Bot className="h-5 w-5 text-amber-600 dark:text-amber-400" />
                   </div>
                   <div className="space-y-1">
                     <Label className="text-base font-medium">
@@ -155,7 +154,7 @@ export function FeaturesTab({
                 <div className="flex items-center gap-2 mb-4">
                   <Badge
                     variant="secondary"
-                    className="bg-gradient-to-r from-amber-500/20 to-orange-500/20 text-amber-700 dark:text-amber-400 border-amber-300 dark:border-amber-700"
+                    className="font-normal"
                   >
                     Premium Add-Ons
                   </Badge>
@@ -164,10 +163,10 @@ export function FeaturesTab({
                   </p>
                 </div>
 
-                <div className="flex items-center justify-between rounded-lg border p-4 mb-4 bg-gradient-to-r from-teal-50/50 to-cyan-50/50 dark:from-teal-950/20 dark:to-cyan-950/20 border-teal-200 dark:border-teal-800">
+                <div className="flex items-center justify-between rounded-lg border p-4 mb-4">
                   <div className="flex items-start gap-4">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-teal-100 dark:bg-teal-900/30">
-                      <Stethoscope className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted">
+                      <Stethoscope className="h-5 w-5 text-muted-foreground" />
                     </div>
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
@@ -176,7 +175,7 @@ export function FeaturesTab({
                         </Label>
                         <Badge
                           variant="outline"
-                          className="text-xs bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/30 dark:text-amber-400 dark:border-amber-700"
+                          className="text-xs font-normal text-muted-foreground"
                         >
                           Paid Add-On
                         </Badge>
@@ -200,10 +199,10 @@ export function FeaturesTab({
                   />
                 </div>
 
-                <div className="flex items-center justify-between rounded-lg border p-4 bg-gradient-to-r from-blue-50/50 to-indigo-50/50 dark:from-blue-950/20 dark:to-indigo-950/20 border-blue-200 dark:border-blue-800">
+                <div className="flex items-center justify-between rounded-lg border p-4">
                   <div className="flex items-start gap-4">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-100 dark:bg-blue-900/30">
-                      <UserCog className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted">
+                      <UserCog className="h-5 w-5 text-muted-foreground" />
                     </div>
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
@@ -212,7 +211,7 @@ export function FeaturesTab({
                         </Label>
                         <Badge
                           variant="outline"
-                          className="text-xs bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/30 dark:text-amber-400 dark:border-amber-700"
+                          className="text-xs font-normal text-muted-foreground"
                         >
                           Paid Add-On
                         </Badge>

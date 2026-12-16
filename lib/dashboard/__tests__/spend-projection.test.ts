@@ -31,7 +31,7 @@ describe("projectAnnualSpend", () => {
     })
     expect(p.trailing3MonthAvg).toBe(900)
     expect(p.currentMonthToDate).toBe(100)
-    expect(p.projectedAnnualSpend).toBe(8200)
+    expect(p.projectedAnnualSpend).toBe(8650)
     expect(p.trend).toBe("FLAT")
   })
 
@@ -47,7 +47,7 @@ describe("projectAnnualSpend", () => {
       referenceDate: ref,
     })
     expect(p.trailing3MonthAvg).toBe(1500)
-    expect(p.projectedAnnualSpend).toBe(17000)
+    expect(p.projectedAnnualSpend).toBe(17750)
     expect(p.trend).toBe("FLAT")
   })
 
@@ -184,5 +184,31 @@ describe("projectAnnualSpend", () => {
       referenceDate: new Date("2026-12-15T00:00:00Z"),
     })
     expect(dec.remainingMonthsInYear).toBe(0)
+  })
+
+  it("projects the rest of the current month from the trailing average", () => {
+    const history: MonthlySpendObservation[] = [
+      { month: "2026-09", spend: 3100 },
+      { month: "2026-10", spend: 3100 },
+      { month: "2026-11", spend: 3100 },
+    ]
+    const p = projectAnnualSpend({
+      history,
+      currentMonthToDate: 1000,
+      referenceDate: new Date("2026-12-11T15:00:00Z"),
+    })
+    expect(p.remainingMonthsInYear).toBe(0)
+    expect(p.remainingDaysInMonth).toBe(20)
+    expect(p.projectedAnnualSpend).toBeCloseTo(9300 + 1000 + (20 / 31) * 3100, 6)
+  })
+
+  it("adds nothing for the current month on its last day", () => {
+    const p = projectAnnualSpend({
+      history: [{ month: "2026-11", spend: 3000 }],
+      currentMonthToDate: 500,
+      referenceDate: new Date("2026-12-31T10:00:00Z"),
+    })
+    expect(p.remainingDaysInMonth).toBe(0)
+    expect(p.projectedAnnualSpend).toBe(3500)
   })
 })

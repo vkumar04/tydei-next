@@ -219,6 +219,7 @@ describe("renewalBriefInputSchema", () => {
               spendMax: 500_000,
               rebateType: "percent_of_spend",
               rebateValue: 0.01,
+              rebateLabel: "1.0%",
             },
           ],
         },

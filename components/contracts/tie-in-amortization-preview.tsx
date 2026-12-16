@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { formatCurrency } from "@/lib/formatting"
 import { buildScheduleForTerm } from "@/lib/contracts/tie-in-schedule"
+import { capitalItemsScheduleProblem } from "@/lib/contracts/custom-capital-schedule"
 
 interface CustomRow {
   periodNumber: number
@@ -28,6 +29,7 @@ interface TieInAmortizationPreviewProps {
   amortizationShape: "symmetrical" | "custom"
   customRows?: CustomRow[]
   onCustomRowsChange: (rows: CustomRow[]) => void
+  hideBalanceProblem?: boolean
 }
 
 function monthsPerPeriod(
@@ -75,6 +77,7 @@ export function TieInAmortizationPreview({
   amortizationShape,
   customRows,
   onCustomRowsChange,
+  hideBalanceProblem = false,
 }: TieInAmortizationPreviewProps) {
   const [open, setOpen] = useState(true)
   const cadence = paymentCadence ?? "monthly"
@@ -163,18 +166,24 @@ export function TieInAmortizationPreview({
     mountTime,
   ])
 
-  const targetTotal = useMemo(
-    () => symmetricalSchedule.reduce((a, r) => a + r.amortizationDue, 0),
-    [symmetricalSchedule],
-  )
-  const customTotal = useMemo(
-    () => customDisplayRows.reduce((a, r) => a + r.amortizationDue, 0),
-    [customDisplayRows],
-  )
-  const mismatch =
+  const balanceProblem =
     amortizationShape === "custom" &&
-    symmetricalSchedule.length > 0 &&
-    Math.abs(customTotal - targetTotal) > 0.5
+    !hideBalanceProblem &&
+    customDisplayRows.length > 0
+      ? capitalItemsScheduleProblem([
+          {
+            contractTotal: Number(capitalCost ?? 0),
+            initialSales: Number(downPayment ?? 0),
+            interestRate: Number(interestRate ?? 0),
+            paymentCadence: cadence,
+            paymentType: "variable",
+            customRows: customDisplayRows.map((r) => ({
+              periodNumber: r.periodNumber,
+              amortizationDue: r.amortizationDue,
+            })),
+          },
+        ])
+      : null
 
   function updateCustomRow(periodNumber: number, amount: number) {
     const next: CustomRow[] = customDisplayRows.map((r) => ({
@@ -268,11 +277,12 @@ export function TieInAmortizationPreview({
             </div>
           ) : (
             <div className="space-y-2">
-              {mismatch && (
-                <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">
-                  Sum of custom amortization due ({formatCurrency(customTotal)})
-                  differs from the engine target ({formatCurrency(targetTotal)}) by{" "}
-                  {formatCurrency(Math.abs(customTotal - targetTotal))}.
+              {balanceProblem && (
+                <div
+                  data-testid="amortization-preview-balance-problem"
+                  className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900"
+                >
+                  {balanceProblem}
                 </div>
               )}
               <div className="overflow-x-auto">

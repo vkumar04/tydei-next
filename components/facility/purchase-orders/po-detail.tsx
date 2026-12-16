@@ -147,7 +147,7 @@ export function PODetailView({ order }: PODetailViewProps) {
             order.departmentCode || order.glCode || order.paymentTerms ||
             order.billToAddress || order.specialInstructions || order.notes) && (
             <div className="space-y-2 border-t pt-2">
-              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              <p className="text-xs font-medium text-muted-foreground">
                 Order details
               </p>
               {order.procedureDate && (

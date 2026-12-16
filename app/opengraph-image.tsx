@@ -15,8 +15,7 @@ export default function OgImage() {
           flexDirection: "column",
           justifyContent: "center",
           padding: "80px",
-          background:
-            "radial-gradient(1000px 500px at 75% 0%, rgba(249,115,22,0.18), transparent), #0a0a0f",
+          background: "#161b20",
           color: "#e5e7eb",
           fontFamily: "sans-serif",
         }}
@@ -29,7 +28,7 @@ export default function OgImage() {
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              background: "linear-gradient(135deg, #c2410c 0%, #f97316 100%)",
+              background: "#cc3a1f",
               color: "#ffffff",
               fontSize: 56,
               fontWeight: 700,
@@ -42,9 +41,6 @@ export default function OgImage() {
             <span style={{ fontSize: 44, fontWeight: 700, color: "#ffffff" }}>
               TYDEi
             </span>
-            <span style={{ fontSize: 24, color: "#9ca3af" }}>
-              Healthcare Platform
-            </span>
           </div>
         </div>
 
@@ -52,14 +48,14 @@ export default function OgImage() {
           style={{
             display: "flex",
             fontSize: 72,
-            fontWeight: 700,
+            fontWeight: 500,
             color: "#ffffff",
             marginTop: 56,
             lineHeight: 1.1,
             maxWidth: 900,
           }}
         >
-          Turn Healthcare Contracts Into Earnings
+          Know every rebate your vendor contracts owe you
         </div>
         <div
           style={{
@@ -70,7 +66,7 @@ export default function OgImage() {
             maxWidth: 920,
           }}
         >
-          Automated rebate tracking · per-case margins · AI contract extraction
+          Rebate tracking, case margins and contract terms for surgical facilities
         </div>
       </div>
     ),

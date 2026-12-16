@@ -14,7 +14,7 @@ import {
 import { getContractStats } from "@/lib/actions/contracts/stats"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DashboardHero } from "./dashboard-hero"
-import { DashboardLifecyclePie } from "./dashboard-lifecycle-pie"
+import { DashboardLifecycleCard } from "./dashboard-lifecycle-card"
 import { DashboardSpendTrendChart } from "./dashboard-spend-trend-chart"
 import { DashboardTopAlerts } from "./dashboard-top-alerts"
 import { DashboardBundleShortfallsCard } from "./dashboard-bundle-shortfalls-card"
@@ -111,7 +111,7 @@ export function DashboardClient({
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-bold tracking-tight text-balance">
+        <h1 className="text-2xl font-semibold tracking-tight text-balance">
           Dashboard
         </h1>
         <p className="text-muted-foreground">
@@ -144,7 +144,7 @@ export function DashboardClient({
             <div className="lg:col-span-2">
               <DashboardSpendTrendChart data={charts.monthlyTrend} trend={charts.spendTrend} />
             </div>
-            <DashboardLifecyclePie lifecycle={charts.lifecycle} />
+            <DashboardLifecycleCard lifecycle={charts.lifecycle} />
           </div>
         </TabsContent>
 

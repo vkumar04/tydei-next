@@ -6,7 +6,6 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import Link from "next/link"
 import { Loader2 } from "lucide-react"
 import { toast } from "sonner"
-import { motion } from "motion/react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -15,7 +14,6 @@ import { resendVerificationEmail } from "@/lib/actions/auth"
 import { loginSchema, type LoginInput } from "@/lib/validators"
 import { DemoLoginButtons } from "./demo-login-buttons"
 import type { DemoAccount } from "@/lib/auth/demo-accounts"
-import { staggerContainer, fadeInUp } from "@/lib/animations"
 import { loginReasonMessage } from "@/lib/auth/login-reason"
 
 function subscribeToNothing() {
@@ -113,25 +111,21 @@ export function LoginForm({ demoAccounts }: LoginFormProps) {
   }
 
   return (
-    <motion.form
+    <form
       onSubmit={handleSubmit(onSubmit)}
       method="post"
       className="space-y-4"
-      variants={staggerContainer}
-      initial="hidden"
-      animate="show"
     >
       {reasonMessage && (
-        <motion.div
-          variants={fadeInUp}
+        <div
           role="alert"
           className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-foreground"
         >
           {reasonMessage}
-        </motion.div>
+        </div>
       )}
 
-      <motion.div variants={fadeInUp} className="space-y-2">
+      <div className="space-y-2">
         <Label htmlFor="email">Email</Label>
         <Input
           id="email"
@@ -142,9 +136,9 @@ export function LoginForm({ demoAccounts }: LoginFormProps) {
         {errors.email && (
           <p className="text-xs text-destructive">{errors.email.message}</p>
         )}
-      </motion.div>
+      </div>
 
-      <motion.div variants={fadeInUp} className="space-y-2">
+      <div className="space-y-2">
         <div className="flex items-center justify-between">
           <Label htmlFor="password">Password</Label>
           <Link
@@ -162,20 +156,19 @@ export function LoginForm({ demoAccounts }: LoginFormProps) {
         {errors.password && (
           <p className="text-xs text-destructive">{errors.password.message}</p>
         )}
-      </motion.div>
+      </div>
 
-      <motion.div variants={fadeInUp}>
+      <div>
         <Button type="submit" className="w-full" disabled={!hydrated || isPending}>
           {(isPending || !hydrated) && (
             <Loader2 className="mr-2 size-4 animate-spin" />
           )}
           Sign in
         </Button>
-      </motion.div>
+      </div>
 
       {unverifiedEmail && (
-        <motion.div
-          variants={fadeInUp}
+        <div
           className="rounded-lg border border-border bg-muted/50 p-3 text-sm"
         >
           <p className="text-muted-foreground">
@@ -195,25 +188,25 @@ export function LoginForm({ demoAccounts }: LoginFormProps) {
             {isResending && <Loader2 className="mr-2 size-3 animate-spin" />}
             Send another verification email
           </Button>
-        </motion.div>
+        </div>
       )}
 
       {demoAccounts && demoAccounts.length > 0 && (
-        <motion.div variants={fadeInUp}>
+        <div>
           <DemoLoginButtons
             accounts={demoAccounts}
             onFill={handleDemoFill}
             isLoading={isPending}
           />
-        </motion.div>
+        </div>
       )}
 
-      <motion.p variants={fadeInUp} className="text-center text-sm text-muted-foreground">
+      <p className="text-center text-sm text-muted-foreground">
         Accounts are invitation-only. Got an invitation?{" "}
         <Link href="/sign-up" className="font-medium text-primary hover:underline">
           Create your account
         </Link>
-      </motion.p>
-    </motion.form>
+      </p>
+    </form>
   )
 }

@@ -39,7 +39,7 @@ import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical"
 import { hasSpendDollarTierLadder } from "@/lib/contracts/tier-metric"
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window"
 import { effectiveStatusWhere, inForceContractWhere } from "@/lib/contracts/lifecycle-status"
-import { isTierAchieved } from "@/lib/vendor/performance-tiers"
+import { isTierAchieved, performanceTierLabel } from "@/lib/vendor/performance-tiers"
 import {
   computeVendorCompliance,
   computeContractCompliance,
@@ -467,6 +467,7 @@ export async function getVendorPerformanceTiers(
       facility: { select: { name: true } },
       terms: {
         select: {
+          termName: true,
           termType: true,
           tiers: {
             orderBy: { tierNumber: "asc" },
@@ -491,15 +492,15 @@ export async function getVendorPerformanceTiers(
   const out: VendorPerformanceTier[] = []
   for (const c of contracts) {
     const current = spendMap.get(c.id) ?? 0
-    for (const term of c.terms) {
-      if (!hasSpendDollarTierLadder(term)) continue
+    const ladderTerms = c.terms.filter((term) => hasSpendDollarTierLadder(term))
+    for (const term of ladderTerms) {
       for (const t of term.tiers) {
         const threshold = Number(t.spendMin ?? 0)
         out.push({
           contractId: c.id,
           contractName: c.name,
           facilityName: c.facility?.name ?? null,
-          tier: t.tierName ?? `Tier ${t.tierNumber}`,
+          tier: performanceTierLabel(t, term.termName, ladderTerms.length),
           threshold,
           current,
           rebateRate: scaleRebateValueForEngine(t.rebateValue ?? 0, t.rebateType),

@@ -2,7 +2,7 @@
 
 import { keyedBy } from "@/lib/utils/keyed-list"
 import { useState, useEffect, useRef } from "react"
-import { Loader2, Sparkles } from "lucide-react"
+import { Loader2, ScanText } from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -130,7 +130,7 @@ export function PricingImportDialog({
 
           {importState.step === "mapping" && (
             <div className="space-y-3 py-4 text-center">
-              <Sparkles className="mx-auto h-8 w-8 animate-pulse text-primary" />
+              <ScanText className="mx-auto h-8 w-8 animate-pulse text-primary" />
               <p className="text-sm text-muted-foreground">
                 AI is mapping your columns...
               </p>

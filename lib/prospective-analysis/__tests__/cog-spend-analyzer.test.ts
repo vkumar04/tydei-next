@@ -36,7 +36,7 @@ describe("analyzeCOGSpendPatterns", () => {
     expect(result.monthlyStdevPct).toBe(0);
     expect(result.seasonalityFlag).toBe(false);
     expect(result.top5ItemsBySpend).toEqual([]);
-    expect(result.priceDriftVsPricingFile).toBe(0);
+    expect(result.priceDriftVsPricingFile).toBeNull();
     expect(result.categoryMarketShare).toBe(0);
     expect(result.tieInRiskFlag).toBe(false);
   });
@@ -135,7 +135,7 @@ describe("analyzeCOGSpendPatterns", () => {
     expect(result.priceDriftVsPricingFile).toBeCloseTo(10, 6);
   });
 
-  it("price drift zero when no pricing-file matches", () => {
+  it("price drift is null when no pricing-file matches", () => {
     const referenceDate = new Date(Date.UTC(2026, 3, 15));
     const purchases: CogPurchase[] = [
       purchase(2026, 2, 1, 110, { vendorItemNo: "A" }),
@@ -151,7 +151,76 @@ describe("analyzeCOGSpendPatterns", () => {
       referenceDate,
     });
 
-    expect(result.priceDriftVsPricingFile).toBe(0);
+    expect(result.priceDriftVsPricingFile).toBeNull();
+  });
+
+  it("price drift averages price per unit, not per line, and matches normalized SKUs", () => {
+    const referenceDate = new Date(Date.UTC(2026, 3, 15));
+    const purchases: CogPurchase[] = [
+      purchase(2026, 2, 1, 330, { vendorItemNo: "abc-1", quantity: 3 }),
+      purchase(2026, 2, 2, 110, { vendorItemNo: "ABC-1 ", quantity: 1 }),
+    ];
+    const pricingFile: PricingFileRow[] = [
+      { vendorItemNo: "ABC-1", contractPrice: 100 },
+    ];
+
+    const result = analyzeCOGSpendPatterns({
+      vendorId: "V1",
+      purchases,
+      pricingFile,
+      referenceDate,
+    });
+
+    expect(result.priceDriftVsPricingFile).toBeCloseTo(10, 6);
+  });
+
+  it("monthly mean is taken over the same 12 buckets as the stdev", () => {
+    const referenceDate = new Date(Date.UTC(2026, 11, 11));
+    const purchases: CogPurchase[] = [
+      purchase(2025, 12, 20, 120_000),
+    ];
+    for (let m = 1; m <= 12; m += 1) {
+      purchases.push(purchase(2026, m, 5, 10_000));
+    }
+
+    const result = analyzeCOGSpendPatterns({
+      vendorId: "V1",
+      purchases,
+      pricingFile: [],
+      referenceDate,
+    });
+
+    expect(result.totalSpend12Mo).toBe(240_000);
+    expect(result.monthlyStdevPct).toBe(0);
+    expect(result.seasonalityFlag).toBe(false);
+  });
+
+  it("category market share counts only categorized vendor spend and never exceeds 100%", () => {
+    const referenceDate = new Date(Date.UTC(2026, 3, 15));
+    const purchases: CogPurchase[] = [
+      purchase(2026, 2, 1, 300_000),
+      purchase(2026, 2, 2, 700_000, { productCategory: null }),
+    ];
+
+    const result = analyzeCOGSpendPatterns({
+      vendorId: "V1",
+      purchases,
+      pricingFile: [],
+      categoryTotalSpend12Mo: 1_000_000,
+      referenceDate,
+    });
+    expect(result.categoryMarketShare).toBeCloseTo(0.3, 6);
+    expect(result.tieInRiskFlag).toBe(false);
+
+    const explicit = analyzeCOGSpendPatterns({
+      vendorId: "V1",
+      purchases,
+      pricingFile: [],
+      categoryVendorSpend12Mo: 1_500_000,
+      categoryTotalSpend12Mo: 1_000_000,
+      referenceDate,
+    });
+    expect(explicit.categoryMarketShare).toBe(1);
   });
 
   it("tieInRiskFlag true when market share > 40%", () => {

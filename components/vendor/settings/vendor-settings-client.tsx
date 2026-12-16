@@ -12,7 +12,7 @@ import {
   Building2,
   Link2,
   FileText,
-  Sparkles,
+  Gauge,
   SlidersHorizontal,
   Send,
   CreditCard,
@@ -87,7 +87,7 @@ function VendorPersonalSettings({
     <div className="flex flex-col gap-6">
       <section className="rounded-xl border bg-card p-6 shadow-sm">
         <div className="space-y-1">
-          <div className="flex items-center gap-2 text-[11px] uppercase tracking-wider text-muted-foreground">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <SlidersHorizontal className="h-3.5 w-3.5" />
             Your settings
           </div>
@@ -209,7 +209,7 @@ function VendorOrgSettings({
     { value: "cogs", label: "COGS", Icon: Boxes },
     { value: "alerts", label: "Alerts", Icon: BellRing },
     { value: "billing", label: "Billing", Icon: FileText },
-    { value: "ai-credits", label: "AI Credits", Icon: Sparkles },
+    { value: "ai-credits", label: "AI Credits", Icon: Gauge },
   ]
 
   return (
@@ -217,7 +217,7 @@ function VendorOrgSettings({
       <section className="rounded-xl border bg-card p-6 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
-            <div className="flex items-center gap-2 text-[11px] uppercase tracking-wider text-muted-foreground">
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <SlidersHorizontal className="h-3.5 w-3.5" />
               Vendor workspace
             </div>

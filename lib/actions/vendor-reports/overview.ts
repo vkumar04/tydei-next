@@ -12,6 +12,7 @@ import { loadContractsMatchedDailySpend } from "@/lib/contracts/contract-matched
 import type { Prisma } from "@/lib/generated/prisma/client"
 import { serialize } from "@/lib/serialize"
 import { buildReportOverview } from "@/lib/reports/overview-core"
+import { reportAsOf } from "@/lib/reports/rebate-period-buckets"
 import type { ReportsOverviewPayload } from "@/lib/actions/reports/overview"
 
 export async function getVendorReportsOverview(input?: {
@@ -22,6 +23,7 @@ export async function getVendorReportsOverview(input?: {
 }): Promise<ReportsOverviewPayload> {
   const { vendor, divisionIds } = await requireVendorDivisionScope()
   const referenceDate = input?.dateTo ?? new Date()
+  const cogAsOf = reportAsOf(input?.dateTo ?? null)
   const contractId =
     input?.contractId && input.contractId !== "all" ? input.contractId : undefined
   const contractScope = scopeContractWhereToFacility(
@@ -46,15 +48,13 @@ export async function getVendorReportsOverview(input?: {
   const cogWhere: Prisma.COGRecordWhereInput = { vendorId: vendor.id }
   if (input?.facilityId && input.facilityId !== "all")
     cogWhere.facilityId = input.facilityId
-  if (input?.dateFrom || input?.dateTo) {
-    cogWhere.transactionDate = {
-      ...(input?.dateFrom ? { gte: input.dateFrom } : {}),
-      ...(input?.dateTo ? { lte: input.dateTo } : {}),
-    }
+  cogWhere.transactionDate = {
+    ...(input?.dateFrom ? { gte: input.dateFrom } : {}),
+    lte: cogAsOf,
   }
 
   const cogRows = contractId
-    ? await pickedContractSpendRows(contractRows, input?.dateFrom, input?.dateTo)
+    ? await pickedContractSpendRows(contractRows, input?.dateFrom, cogAsOf)
     : await prisma.cOGRecord.findMany({
         where: cogWhere,
         select: { transactionDate: true, extendedPrice: true },
@@ -86,7 +86,7 @@ export async function getVendorReportsOverview(input?: {
 async function pickedContractSpendRows(
   contracts: { id: string; facilityId: string | null; contractFacilities: { facilityId: string }[] }[],
   from: Date | undefined,
-  to: Date | undefined,
+  to: Date,
 ): Promise<{ transactionDate: Date; extendedPrice: number }[]> {
   if (contracts.length === 0) return []
   const daily = await loadContractsMatchedDailySpend(contracts, { from, to })

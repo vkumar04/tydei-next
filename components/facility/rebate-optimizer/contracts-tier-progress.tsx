@@ -2,10 +2,10 @@
 
 import { keyedBy } from "@/lib/utils/keyed-list"
 import Link from "next/link"
-import { Calculator, ChevronRight, Sparkles } from "lucide-react"
+import { Calculator, ChevronRight, Target } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Progress } from "@/components/ui/progress"
+import { TierTrack } from "@/components/shared/stats/tier-track"
 import { formatCurrency } from "@/lib/formatting"
 import type { RebateOpportunity } from "@/lib/actions/rebate-optimizer"
 import {
@@ -72,7 +72,7 @@ export function ContractsTierProgress({
                 </p>
               </div>
               <div className="text-right">
-                <p className="text-xs uppercase tracking-wider text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Current Rebate
                 </p>
                 <p className="text-lg font-semibold tabular-nums">
@@ -117,9 +117,13 @@ export function ContractsTierProgress({
               </div>
 
               {!note && (
-                <Progress
-                  value={atTopTier ? 100 : Math.min(progressToNext, 100)}
-                  className="h-3"
+                <TierTrack
+                  percent={atTopTier ? 100 : progressToNext}
+                  label={
+                    atTopTier
+                      ? "Top tier reached"
+                      : `Progress to Tier ${contract.nextTier}`
+                  }
                 />
               )}
 
@@ -151,7 +155,7 @@ export function ContractsTierProgress({
                 <div className="mt-4 p-3 rounded-lg border bg-muted/40">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2 min-w-0">
-                      <Sparkles className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
+                      <Target className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
                       <span className="text-sm font-medium truncate">
                         {gapText} more to unlock{" "}
                         {opportunityTierRateLabel(

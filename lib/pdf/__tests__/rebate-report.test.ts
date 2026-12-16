@@ -45,6 +45,17 @@ describe("rebate PDF uses the collected-on-earned basis (g-fb-rep-rebate-pdf-oth
     expect(where.payPeriodStart).toBeUndefined()
   })
 
+  it("leaves out the rebates of draft and pending contracts", async () => {
+    findMany.mockResolvedValue([])
+    await generateRebateReport(
+      "fac-1",
+      { from: "2026-01-01", to: "2026-12-31" },
+      new Date("2026-12-04T12:00:00Z"),
+    )
+    const where = findMany.mock.calls[0]![0].where
+    expect(where.contract).toEqual({ status: { in: ["active", "expiring", "expired"] } })
+  })
+
   it("earned, collected on earned and outstanding come from the same rows", async () => {
     findMany.mockResolvedValue([
       row("2026-01-01", "2026-03-31", 1_000, 1_000),

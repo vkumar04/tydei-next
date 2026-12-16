@@ -8,7 +8,7 @@ import {
 } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
-import { Sparkles, TrendingUp, Target, Clock, ShieldCheck } from "lucide-react"
+import { Lightbulb, TrendingUp, Target, Clock, ShieldCheck } from "lucide-react"
 
 import { usdCompact, usdDelta } from "@/components/facility/analysis/dashboard/format"
 import { formatCurrency, formatPercent } from "@/lib/formatting"
@@ -34,7 +34,7 @@ export function OpportunityScoreCard({
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
-          <Sparkles className="h-4 w-4 text-primary" />
+          <Lightbulb className="h-4 w-4 text-primary" />
           Contract Opportunity Score
         </CardTitle>
       </CardHeader>

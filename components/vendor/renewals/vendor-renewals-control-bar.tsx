@@ -45,7 +45,7 @@ export function VendorRenewalsControlBar({
       <div className="flex items-center gap-2">
         <Label
           htmlFor="vendor-renewal-stage"
-          className="text-xs uppercase tracking-wider text-muted-foreground"
+          className="text-xs text-muted-foreground"
         >
           Status
         </Label>
@@ -75,7 +75,7 @@ export function VendorRenewalsControlBar({
       <div className="flex items-center gap-2">
         <Label
           htmlFor="vendor-renewal-facility"
-          className="text-xs uppercase tracking-wider text-muted-foreground"
+          className="text-xs text-muted-foreground"
         >
           Facility
         </Label>

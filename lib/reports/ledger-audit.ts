@@ -92,6 +92,27 @@ export interface LedgerRebateCalcAudit extends RebateCalcAudit {
   }
 }
 
+const DAY_MS = 86_400_000
+
+export function auditLineDateRange(input: {
+  openPeriod: Pick<AuditOpenPeriod, "periodStart" | "periodEnd"> | null
+  effectiveDate: Date
+  expirationDate: Date
+  asOf: Date
+}): { gte: Date; lte: Date } {
+  const start = input.openPeriod
+    ? new Date(input.openPeriod.periodStart)
+    : input.effectiveDate
+  const end = input.openPeriod
+    ? new Date(input.openPeriod.periodEnd)
+    : input.expirationDate
+  const endOfWindow = new Date(end.getTime() + DAY_MS - 1)
+  return {
+    gte: start,
+    lte: endOfWindow < input.asOf ? endOfWindow : input.asOf,
+  }
+}
+
 export function classifyAuditCogLine(
   line: AuditCogLine,
   contractId: string,
@@ -103,11 +124,21 @@ export function classifyAuditCogLine(
     date: line.transactionDate,
     amount: Number(line.extendedPrice ?? 0),
   }
-  const counted = accrualScope
-    ? isAccrualSpendRow(line, { id: contractId, vendorIds: accrualScope.vendorIds }) &&
-      (accrualScope.categories === null || accrualScope.categories.has(line.category ?? ""))
+  const vendorCounted = accrualScope
+    ? isAccrualSpendRow(line, { id: contractId, vendorIds: accrualScope.vendorIds })
     : isContractTaggedSpendRow(line, contractId)
-  if (counted) {
+  const inCategoryScope =
+    !accrualScope ||
+    accrualScope.categories === null ||
+    accrualScope.categories.has(line.category ?? "")
+  if (vendorCounted && !inCategoryScope) {
+    return {
+      ...base,
+      exclusionReason: "Outside the contract's category scope",
+      exclusionCategory: "out_of_scope",
+    }
+  }
+  if (vendorCounted) {
     if (isCarvedOutSpendRow(line, carveOut)) {
       return {
         ...base,

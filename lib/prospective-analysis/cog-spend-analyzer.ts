@@ -1,8 +1,11 @@
 import { getTrailing12MonthWindow } from "@/lib/dates/trailing-window";
+import { normalizeSku } from "@/lib/contracts/normalize-sku";
+import { canonicalizeCategoryName } from "@/lib/contracts/category-canonical";
 
 export interface CogPurchase {
   transactionDate: Date;
   extendedPrice: number;
+  quantity?: number | null;
   vendorId: string;
   vendorItemNo?: string | null;
   productDescription?: string | null;
@@ -24,7 +27,7 @@ export interface SpendPatternAnalysis {
     description: string;
     spend: number;
   }>;
-  priceDriftVsPricingFile: number;
+  priceDriftVsPricingFile: number | null;
   categoryMarketShare: number;
   tieInRiskFlag: boolean;
 }
@@ -33,6 +36,7 @@ export interface AnalyzeCOGSpendPatternsInput {
   vendorId: string;
   purchases: CogPurchase[];
   pricingFile: PricingFileRow[];
+  categoryVendorSpend12Mo?: number;
   categoryTotalSpend12Mo?: number;
   referenceDate?: Date;
 }
@@ -105,7 +109,7 @@ export function analyzeCOGSpendPatterns(
     }
   }
   const monthly = monthKeys.map((k) => monthlyTotals.get(k) ?? 0);
-  const monthlyMean = totalSpend12Mo / 12;
+  const monthlyMean = monthly.reduce((acc, m) => acc + m, 0) / 12;
   const variance =
     monthly.reduce((acc, m) => acc + (m - monthlyMean) ** 2, 0) / 12;
   const monthlyStdev = Math.sqrt(variance);
@@ -142,22 +146,44 @@ export function analyzeCOGSpendPatterns(
     .sort((a, b) => b.spend - a.spend)
     .slice(0, TOP_ITEM_COUNT);
 
+  const unitAgg = new Map<string, { spend: number; units: number }>();
+  for (const p of inWindow) {
+    const key = normalizeSku(p.vendorItemNo);
+    if (!key) continue;
+    const units = p.quantity && p.quantity > 0 ? p.quantity : 1;
+    const existing = unitAgg.get(key) ?? { spend: 0, units: 0 };
+    existing.spend += p.extendedPrice;
+    existing.units += units;
+    unitAgg.set(key, existing);
+  }
+
   let driftSum = 0;
   let driftMatches = 0;
+  const seenPricingSkus = new Set<string>();
   for (const row of pricingFile) {
-    const agg = itemAgg.get(row.vendorItemNo);
-    if (!agg || agg.count === 0 || row.contractPrice <= 0) continue;
-    const avgPurchasePrice = agg.spend / agg.count;
+    const sku = normalizeSku(row.vendorItemNo);
+    if (!sku || seenPricingSkus.has(sku)) continue;
+    const agg = unitAgg.get(sku);
+    if (!agg || agg.units <= 0 || row.contractPrice <= 0) continue;
+    seenPricingSkus.add(sku);
+    const avgPurchasePrice = agg.spend / agg.units;
     const drift =
       ((avgPurchasePrice - row.contractPrice) / row.contractPrice) * 100;
     driftSum += drift;
     driftMatches += 1;
   }
   const priceDriftVsPricingFile =
-    driftMatches > 0 ? driftSum / driftMatches : 0;
+    driftMatches > 0 ? driftSum / driftMatches : null;
 
+  const categoryVendorSpend12Mo =
+    input.categoryVendorSpend12Mo ??
+    inWindow
+      .filter((p) => canonicalizeCategoryName(p.productCategory) !== "")
+      .reduce((acc, p) => acc + p.extendedPrice, 0);
   const categoryMarketShare =
-    categoryTotalSpend12Mo > 0 ? totalSpend12Mo / categoryTotalSpend12Mo : 0;
+    categoryTotalSpend12Mo > 0
+      ? Math.min(1, Math.max(0, categoryVendorSpend12Mo / categoryTotalSpend12Mo))
+      : 0;
   const tieInRiskFlag = categoryMarketShare > TIE_IN_SHARE_THRESHOLD;
 
   return {

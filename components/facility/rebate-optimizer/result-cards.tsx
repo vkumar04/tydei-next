@@ -11,7 +11,7 @@ import {
   ArrowUpRight,
   DollarSign,
   Layers,
-  Sparkles,
+  Lightbulb,
   Target,
 } from "lucide-react"
 import { formatCurrency } from "@/lib/formatting"
@@ -115,7 +115,7 @@ export function ResultCards({
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center justify-between text-sm font-medium text-muted-foreground">
             Optimal Scenario
-            <Sparkles className="h-4 w-4 text-muted-foreground" />
+            <Lightbulb className="h-4 w-4 text-muted-foreground" />
           </CardTitle>
         </CardHeader>
         <CardContent>

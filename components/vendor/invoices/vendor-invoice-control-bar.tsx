@@ -54,7 +54,7 @@ export function VendorInvoiceControlBar({
       <div className="flex min-w-[220px] items-center gap-2">
         <Label
           htmlFor="vi-facility-filter"
-          className="text-xs uppercase tracking-wider text-muted-foreground"
+          className="text-xs text-muted-foreground"
         >
           <Building2 className="mr-1 inline h-3.5 w-3.5" />
           Facility

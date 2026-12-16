@@ -263,6 +263,40 @@ describe("getVendorContractDetail — spendToDate cOG fallback (Bug 3)", () => {
   })
 })
 
+describe("getVendorContractDetail — lifetime spend stops at today", () => {
+  it("leaves COG dated after today out of the lifetime spend", async () => {
+    contractRow = {
+      id: "c-1",
+      vendorId: "v-stryker",
+      facilityId: "f-1",
+      contractFacilities: [],
+      totalValue: 0,
+      vendor: { id: "v-stryker", name: "Stryker", logoUrl: null },
+      facility: { id: "f-1", name: "Lighthouse" },
+      productCategory: null,
+      terms: [],
+      documents: [],
+      periods: [],
+      changeProposals: [],
+    }
+    const before = Date.now()
+    const { getVendorContractDetail } = await import(
+      "@/lib/actions/vendor-contracts"
+    )
+    await getVendorContractDetail("c-1")
+    const { prisma } = (await import("@/lib/db")) as unknown as {
+      prisma: { cOGRecord: { groupBy: ReturnType<typeof vi.fn> } }
+    }
+    const call = prisma.cOGRecord.groupBy.mock.lastCall![0] as {
+      where: { transactionDate?: { lte?: Date } }
+    }
+    const lte = call.where.transactionDate?.lte
+    expect(lte).toBeInstanceOf(Date)
+    expect(lte!.getTime()).toBeGreaterThanOrEqual(before)
+    expect(lte!.getTime()).toBeLessThanOrEqual(Date.now())
+  })
+})
+
 describe("getVendorMarketShareByCategory — rich empty-state shape (Bug 5)", () => {
   it("returns {rows, uncategorizedSpend, totalVendorSpend} when ALL spend is uncategorized", async () => {
     cogFindMany = [{ facilityId: "f-1", extendedPrice: 0 }]

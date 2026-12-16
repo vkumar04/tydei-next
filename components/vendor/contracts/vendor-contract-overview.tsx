@@ -346,7 +346,7 @@ export function VendorContractOverview({
 
                       {term.termType !== "carve_out" && term.tiers && term.tiers.length > 0 && (
                         <div className="space-y-2">
-                          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Tiers</p>
+                          <p className="text-xs font-medium text-muted-foreground">Tiers</p>
                           {term.tiers.map((tier) => (
                             <div key={tier.id} className="flex items-center gap-3 rounded-md border p-2.5 bg-muted/30">
                               <Badge variant="outline" className="shrink-0 text-xs">

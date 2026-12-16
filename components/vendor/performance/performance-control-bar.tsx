@@ -68,7 +68,7 @@ export function PerformanceControlBar({
       <div className="flex min-w-[220px] items-center gap-2">
         <Label
           htmlFor="perf-time-range"
-          className="text-xs uppercase tracking-wider text-muted-foreground"
+          className="text-xs text-muted-foreground"
         >
           <Calendar className="mr-1 inline h-3.5 w-3.5" />
           Range
@@ -99,7 +99,7 @@ export function PerformanceControlBar({
 
       <div className="flex items-center gap-6">
         <div className="flex flex-col">
-          <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             Contracts
           </span>
           <span className="text-sm font-semibold tabular-nums">
@@ -107,7 +107,7 @@ export function PerformanceControlBar({
           </span>
         </div>
         <div className="flex flex-col">
-          <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             Facilities
           </span>
           <span className="text-sm font-semibold tabular-nums">
