@@ -1,8 +1,9 @@
 import { HeroSection } from "@/components/marketing/hero-section"
-import { ValueProps } from "@/components/marketing/value-props"
-import { FeaturesGrid } from "@/components/marketing/features-grid"
-import { CapabilitiesSection } from "@/components/marketing/capabilities-section"
-import { CtaSection } from "@/components/marketing/cta-section"
+import { SharedContractSection } from "@/components/marketing/shared-contract-section"
+import { FacilitySection } from "@/components/marketing/facility-section"
+import { VendorSection } from "@/components/marketing/vendor-section"
+import { AccessSection } from "@/components/marketing/access-section"
+import { ClosingSection } from "@/components/marketing/closing-section"
 import { siteUrl } from "@/lib/site-url"
 
 const jsonLd = {
@@ -39,10 +40,11 @@ export default function LandingPage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
       <HeroSection />
-      <ValueProps />
-      <FeaturesGrid />
-      <CapabilitiesSection />
-      <CtaSection />
+      <SharedContractSection />
+      <FacilitySection />
+      <VendorSection />
+      <AccessSection />
+      <ClosingSection />
     </>
   )
 }

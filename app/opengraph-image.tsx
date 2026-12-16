@@ -55,7 +55,7 @@ export default function OgImage() {
             maxWidth: 900,
           }}
         >
-          Know every rebate your vendor contracts owe you
+          Contract software for surgical facilities and device vendors
         </div>
         <div
           style={{

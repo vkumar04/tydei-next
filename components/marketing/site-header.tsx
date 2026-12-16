@@ -8,6 +8,12 @@ import { BrandMark } from "@/components/shared/brand-mark"
 import { ThemeToggle } from "@/components/shared/theme-toggle"
 import { useSession } from "@/lib/auth"
 
+const SECTIONS = [
+  { href: "/#facilities", label: "For facilities" },
+  { href: "/#vendors", label: "For vendors" },
+  { href: "/#access", label: "Who sees what" },
+]
+
 export function SiteHeader() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const { data: session } = useSession()
@@ -22,6 +28,14 @@ export function SiteHeader() {
         >
           <BrandMark />
         </Link>
+
+        <nav aria-label="Main" className="hidden items-center gap-1 md:flex">
+          {SECTIONS.map((section) => (
+            <Button key={section.href} variant="ghost" size="sm" asChild>
+              <Link href={section.href}>{section.label}</Link>
+            </Button>
+          ))}
+        </nav>
 
         <div className="hidden items-center gap-2 md:flex">
           <ThemeToggle />
@@ -59,6 +73,18 @@ export function SiteHeader() {
       {mobileOpen && (
         <div className="border-t bg-background md:hidden">
           <div className="flex flex-col gap-2 px-4 py-4">
+            <nav aria-label="Main" className="flex flex-col">
+              {SECTIONS.map((section) => (
+                <Link
+                  key={section.href}
+                  href={section.href}
+                  onClick={() => setMobileOpen(false)}
+                  className="flex h-11 items-center text-lg"
+                >
+                  {section.label}
+                </Link>
+              ))}
+            </nav>
             <div className="flex items-center gap-2 pt-2">
               <ThemeToggle />
               {isLoggedIn ? (
