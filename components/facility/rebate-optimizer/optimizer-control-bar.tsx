@@ -31,7 +31,7 @@ export function RebateOptimizerControlBar({
       <div className="flex min-w-[240px] flex-1 items-center gap-2">
         <Label
           htmlFor="vendor-filter"
-          className="text-xs uppercase tracking-wider text-muted-foreground"
+          className="text-xs text-muted-foreground"
         >
           Vendor
         </Label>
@@ -57,7 +57,7 @@ export function RebateOptimizerControlBar({
 
       <div className="flex items-center gap-6">
         <div className="flex flex-col">
-          <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             Contracts
           </span>
           <span className="text-sm font-semibold tabular-nums">

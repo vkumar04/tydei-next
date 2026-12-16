@@ -101,7 +101,7 @@ export function OverviewTab({
               }
             >
               <span className="font-medium">
-                {billImmediately ? "⚠ Shortfall handling: " : "ℹ Shortfall handling: "}
+                Shortfall handling:{" "}
               </span>
               {billImmediately
                 ? "Bill immediately — vendor invoices the shortfall at period close."

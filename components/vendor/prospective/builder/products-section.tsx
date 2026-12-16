@@ -61,7 +61,7 @@ export function ProductsSection({
           </div>
           <div className="w-full bg-muted rounded-full h-2 mb-2">
             <div
-              className="bg-primary h-2 rounded-full transition-all duration-300"
+              className="bg-primary h-2 rounded-full"
               style={{ width: `${fileUploadProgress.progress}%` }}
             />
           </div>

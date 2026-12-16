@@ -3,7 +3,7 @@
 import { clientErrorMessage } from "@/lib/action-result"
 import { useState } from "react"
 import type { ContractDocument } from "@/lib/generated/prisma/client"
-import { Download, FileText, Loader2, Sparkles, Trash2, Upload } from "lucide-react"
+import { Download, FileText, Loader2, ScanText, Trash2, Upload } from "lucide-react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { deleteContractDocument } from "@/lib/actions/contracts/document-attach"
@@ -197,7 +197,7 @@ export function ContractDocumentsList({
                       {reindexingId === doc.id ? (
                         <Loader2 className="mr-2 h-3 w-3 animate-spin" />
                       ) : (
-                        <Sparkles className="mr-2 h-3 w-3" />
+                        <ScanText className="mr-2 h-3 w-3" />
                       )}
                       Re-index for AI
                     </Button>

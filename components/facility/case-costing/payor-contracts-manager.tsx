@@ -45,7 +45,7 @@ import {
   Trash2,
   Eye,
   Plus,
-  Sparkles,
+  ScanText,
   Loader2,
   CheckCircle2,
   Building2,
@@ -530,7 +530,7 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
 
               <div className="space-y-2">
                 <Label className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-primary" />
+                  <ScanText className="h-4 w-4 text-primary" />
                   Upload Contract PDF (AI Extraction)
                 </Label>
                 <div
@@ -598,7 +598,7 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
                 />
                 {selectedFile && !extractionDone && !isExtracting && (
                   <Button onClick={handleExtract} className="w-full">
-                    <Sparkles className="mr-2 h-4 w-4" />
+                    <ScanText className="mr-2 h-4 w-4" />
                     Extract Rates with AI
                   </Button>
                 )}
@@ -661,7 +661,7 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
 
               <div className="space-y-2">
                 <Label className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-primary" />
+                  <ScanText className="h-4 w-4 text-primary" />
                   Upload Rate Schedule (optional)
                 </Label>
                 <div
@@ -699,7 +699,7 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
                 />
                 {selectedFile && !extractionDone && !isExtracting && (
                   <Button onClick={handleExtract} size="sm" variant="outline" className="w-full">
-                    <Sparkles className="mr-2 h-4 w-4" />
+                    <ScanText className="mr-2 h-4 w-4" />
                     Extract Rates
                   </Button>
                 )}

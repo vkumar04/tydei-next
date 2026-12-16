@@ -21,7 +21,7 @@ export function HeroStat({
 }: HeroStatProps) {
   return (
     <div className="space-y-1">
-      <p className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-muted-foreground">
+      <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
         {icon}
         {label}
       </p>
@@ -29,9 +29,7 @@ export function HeroStat({
         skeleton
       ) : (
         <p
-          className={`text-3xl font-semibold tabular-nums tracking-tight sm:text-4xl ${toneValueClass(
-            tone,
-          )}`}
+          className={`text-3xl font-semibold tabular-nums tracking-tight sm:text-4xl ${sublabel === undefined ? toneValueClass(tone) : ""}`}
         >
           {value ?? "—"}
         </p>

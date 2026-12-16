@@ -1,9 +1,7 @@
 "use client"
 
-import { motion } from "motion/react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-import { staggerContainer, fadeInUp } from "@/lib/animations"
 import type { DemoAccount } from "@/lib/auth/demo-accounts"
 
 interface DemoLoginButtonsProps {
@@ -26,20 +24,17 @@ export function DemoLoginButtons({ accounts, onFill, isLoading }: DemoLoginButto
         <div className="absolute inset-0 flex items-center">
           <span className="w-full border-t" />
         </div>
-        <div className="relative flex justify-center text-xs uppercase">
+        <div className="relative flex justify-center text-xs">
           <span className="bg-card px-2 text-muted-foreground">Demo logins</span>
         </div>
       </div>
 
-      <motion.div
+      <div
         className="space-y-2"
-        variants={staggerContainer}
-        initial="hidden"
-        animate="show"
       >
         {groups.map(({ group, items }) => (
-          <motion.div key={group} variants={fadeInUp} className="space-y-1">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          <div key={group} className="space-y-1">
+            <p className="text-xs font-medium text-muted-foreground">
               {group}
             </p>
             <div
@@ -63,9 +58,9 @@ export function DemoLoginButtons({ accounts, onFill, isLoading }: DemoLoginButto
                 </Button>
               ))}
             </div>
-          </motion.div>
+          </div>
         ))}
-      </motion.div>
+      </div>
     </div>
   )
 }

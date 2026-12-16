@@ -107,7 +107,7 @@ export function TermTypeSelect({ term, onUpdate }: TermTypeSelectProps) {
                   <div>
                     {tt.label}
                     {tt.disabled && (
-                      <span className="ml-2 text-[10px] uppercase tracking-wide text-amber-600">
+                      <span className="ml-2 text-xs text-amber-600">
                         Engine pending
                       </span>
                     )}

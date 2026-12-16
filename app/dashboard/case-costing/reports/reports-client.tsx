@@ -73,7 +73,7 @@ import {
   User,
   Activity,
   BarChart3,
-  Sparkles,
+  Lightbulb,
   Store,
 } from "lucide-react"
 
@@ -562,7 +562,7 @@ export function CaseCostingReportsClient({ facilityId }: CaseCostingReportsClien
             Rebate Contribution
           </TabsTrigger>
           <TabsTrigger value="true-margin" className="gap-2">
-            <Sparkles className="h-4 w-4" />
+            <Lightbulb className="h-4 w-4" />
             True Margin
           </TabsTrigger>
           <TabsTrigger value="surgeon-vendor-spend" className="gap-2">

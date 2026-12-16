@@ -20,8 +20,9 @@
   --destructive: oklch(0.565 0.2199 25.0358);
   --destructive-foreground: oklch(1 0 0);
   --border: oklch(0.9209 0.0035 247.8607);
-  --input: oklch(0.9659 0.0025 228.7842);
+  --input: oklch(0.86 0.008 248);
   --ring: oklch(0.6802 0.1902 32.0008);
+  --chart-neutral: oklch(0.78 0.015 250);
   --chart-1: oklch(0.7011 0.1193 239.6974);
   --chart-2: oklch(0.7449 0.1558 32.2982);
   --chart-3: oklch(0.765 0.177 163.223);
@@ -87,6 +88,7 @@
   --border: oklch(0.3408 0.0192 251.4559);
   --input: oklch(0.3408 0.0192 251.4559);
   --ring: oklch(0.6802 0.1902 32.0008);
+  --chart-neutral: oklch(0.5 0.02 254);
   --chart-1: oklch(0.7011 0.1193 239.6974);
   --chart-2: oklch(0.7449 0.1558 32.2982);
   --chart-3: oklch(0.765 0.177 163.223);
@@ -131,8 +133,8 @@
 }
 
 @theme {
-  --animate-fade-in: fade-in 0.3s ease-out both;
-  --animate-fade-in-up: fade-in-up 0.4s ease-out both;
+  --animate-fade-in: fade-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-fade-in-up: fade-in-up 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
 
   @keyframes fade-in {
     from {
@@ -143,7 +145,7 @@
   @keyframes fade-in-up {
     from {
       opacity: 0;
-      transform: translateY(20px);
+      transform: translateY(8px);
     }
   }
 }
@@ -208,6 +210,22 @@
   body {
     @apply bg-background text-foreground;
   }
+  .recharts-cartesian-axis-tick-value {
+    fill: var(--muted-foreground);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .recharts-cartesian-axis-line,
+  .recharts-cartesian-axis-tick-line,
+  .recharts-cartesian-grid line {
+    stroke: var(--border);
+  }
+  .recharts-default-legend {
+    font-size: 12px;
+  }
+  .recharts-legend-item-text {
+    color: var(--muted-foreground) !important;
+  }
 }
 
 @media print {
@@ -236,6 +254,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .animate-fade-in,
+  .animate-fade-in-up {
+    animation: none;
+  }
   ::view-transition-group(*),
   ::view-transition-old(root),
   ::view-transition-new(root) {

@@ -65,7 +65,7 @@ export function VendorDashboardHero({
     <section className="rounded-xl border bg-card p-6 shadow-sm sm:p-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
-          <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-muted-foreground">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Building2 className="h-3.5 w-3.5" />
             Vendor overview
           </div>
@@ -100,7 +100,6 @@ export function VendorDashboardHero({
           label="Active Contracts"
           value={isLoading ? null : formatNumber(activeContracts)}
           sublabel={activeContractsSublabel(totalContracts, submittedForReview)}
-          tone="positive"
           skeleton={<Skeleton className="h-9 w-28" />}
         />
         <HeroStat
@@ -124,7 +123,6 @@ export function VendorDashboardHero({
           label={totalRebatesSplit ? "Rebates Earned (cash + capital)" : "Rebates Earned"}
           value={isLoading ? null : formatCurrency(totalRebates)}
           sublabel="Lifetime across facilities"
-          tone="positive"
           skeleton={<Skeleton className="h-9 w-28" />}
         />
       </div>

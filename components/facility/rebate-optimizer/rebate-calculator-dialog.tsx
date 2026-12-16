@@ -147,7 +147,7 @@ export function RebateCalculatorDialog({
 
             {result && (
               <div className="p-4 rounded-lg border bg-muted/40">
-                <h4 className="text-xs uppercase tracking-wider text-muted-foreground mb-3">
+                <h4 className="text-xs text-muted-foreground mb-3">
                   Projected Result
                 </h4>
                 <div className="grid grid-cols-2 gap-4 text-sm">

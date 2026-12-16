@@ -75,7 +75,7 @@ export function CompareTab({
                     key={contract.id}
                     onClick={() => onToggle(contract.id)}
                     disabled={disabled}
-                    className={`rounded-lg border-2 p-4 text-left transition-all ${
+                    className={`rounded-lg border-2 p-4 text-left transition-colors ${
                       isSelected
                         ? "border-primary bg-primary/5"
                         : "border-border hover:border-primary/50"
@@ -270,7 +270,7 @@ function CompareOverviewCard({ contracts }: { contracts: ContractRow[] }) {
       description="Side-by-side comparison of key attributes"
     >
       <div
-        className="grid border-b pb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+        className="grid border-b pb-3 text-xs font-semibold text-muted-foreground"
         style={style}
       >
         <div>Attribute</div>
@@ -421,7 +421,7 @@ function CompareFinancialCard({ contracts }: { contracts: ContractRow[] }) {
       description="Trailing 12-month spend, rebates, and the earned rate"
     >
       <div
-        className="grid border-b pb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+        className="grid border-b pb-3 text-xs font-semibold text-muted-foreground"
         style={style}
       >
         <div>Metric</div>
@@ -498,7 +498,7 @@ function ComparePricingItemsCard({ contracts }: { contracts: ContractRow[] }) {
       description="Category coverage and pricing footprint"
     >
       <div
-        className="grid border-b pb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+        className="grid border-b pb-3 text-xs font-semibold text-muted-foreground"
         style={style}
       >
         <div>Metric</div>
@@ -557,7 +557,7 @@ function CompareContractTermsCard({ contracts }: { contracts: ContractRow[] }) {
       description="Duration, commitments, and scope"
     >
       <div
-        className="grid border-b pb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+        className="grid border-b pb-3 text-xs font-semibold text-muted-foreground"
         style={style}
       >
         <div>Metric</div>

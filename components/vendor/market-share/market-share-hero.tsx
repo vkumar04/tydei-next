@@ -68,7 +68,7 @@ export function MarketShareHero({ stats, categoryRows }: MarketShareHeroProps) {
     <section className="rounded-xl border bg-card p-6 shadow-sm sm:p-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
-          <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-muted-foreground">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <PieChartIcon className="h-3.5 w-3.5" />
             Market Share
           </div>
@@ -139,7 +139,7 @@ export function MarketShareHero({ stats, categoryRows }: MarketShareHeroProps) {
         </ul>
 
         <div className="rounded-lg border bg-muted/40 p-4">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
             <ArrowRight className="h-3.5 w-3.5" />
             Widest competitor gap
           </div>

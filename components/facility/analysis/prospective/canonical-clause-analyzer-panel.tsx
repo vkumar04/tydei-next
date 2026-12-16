@@ -16,7 +16,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { AlertTriangle, ShieldAlert, ShieldCheck, Sparkles } from "lucide-react"
+import { AlertTriangle, ShieldAlert, ShieldCheck, ScanText } from "lucide-react"
 import type {
   PDFContractAnalysisResult,
   RiskLevel,
@@ -168,7 +168,7 @@ export function CanonicalClauseAnalyzerPanel({
         {result.negotiationPriorities.length > 0 ? (
           <div className="rounded-md border bg-muted/30 p-3">
             <p className="flex items-center gap-2 text-sm font-medium">
-              <Sparkles className="h-4 w-4" />
+              <ScanText className="h-4 w-4" />
               Top negotiation priorities
             </p>
             <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-sm">

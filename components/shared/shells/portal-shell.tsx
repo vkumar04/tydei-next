@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/sidebar"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { ThemeToggle } from "@/components/shared/theme-toggle"
+import { BrandMark } from "@/components/shared/brand-mark"
 import { CommandSearch } from "@/components/shared/shells/command-search"
 import { NotificationBell, NotificationBellPlaceholder } from "@/components/shared/notification-bell"
 
@@ -41,18 +42,8 @@ export function PortalShell({
       <Sidebar>
         <SidebarHeader className="p-0">
           <div className="flex h-16 items-center gap-2 border-b border-sidebar-border px-4">
-            <Link href="/" className="flex items-center gap-2 hover:opacity-80 transition-opacity">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-accent shadow-lg">
-                <span className="text-base font-bold text-primary-foreground">T</span>
-              </div>
-              <div className="flex flex-col">
-                <span className="text-sm font-semibold text-sidebar-foreground">
-                  TYDEi
-                </span>
-                <span className="text-xs text-sidebar-foreground/70">
-                  Healthcare Platform
-                </span>
-              </div>
+            <Link href="/" aria-label="TYDEi home">
+              <BrandMark wordmarkClassName="text-sidebar-foreground" />
             </Link>
           </div>
           {(sidebarHeader || portal === "admin") && (

@@ -97,7 +97,7 @@ export function ContactForm() {
         <Textarea
           id="contact-message"
           rows={6}
-          placeholder="Tell us about your contracts, rebate programs, or what you're hoping to streamline."
+          placeholder="Tell us about your contracts, rebate programs, or what you want to fix first."
           {...register("message")}
         />
         {errors.message && (

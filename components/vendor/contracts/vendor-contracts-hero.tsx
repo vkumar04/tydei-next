@@ -31,7 +31,7 @@ export function VendorContractsHero({
     <section className="rounded-xl border bg-card p-6 shadow-sm sm:p-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
-          <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-muted-foreground">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <FileText className="h-3.5 w-3.5" />
             Vendor contract portfolio
           </div>
@@ -85,7 +85,6 @@ export function VendorContractsHero({
           label="Active"
           value={isLoading ? null : String(activeCount)}
           sublabel="Currently in effect"
-          tone="positive"
           skeleton={<Skeleton className="h-9 w-28" />}
         />
         <HeroStat

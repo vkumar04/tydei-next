@@ -20,7 +20,7 @@ test.describe("Charles bug fixes", () => {
       portalContent(page).getByText("Active Contracts", { exact: true }),
     ).toBeVisible({ timeout: 15_000 })
     await expect(
-      page.getByRole("heading", { name: /tracked across \d+ contracts?/i }),
+      page.getByRole("heading", { name: /lifetime value across \d+ contracts?/i }),
     ).toBeVisible({ timeout: 15_000 })
     const activeContractsStat = heroStatValue(page, "Active Contracts")
     await expect(activeContractsStat).toHaveText(/^[\d,]+$/, {

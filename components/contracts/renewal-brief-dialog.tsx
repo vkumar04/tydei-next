@@ -4,7 +4,7 @@ import { clientErrorMessage } from "@/lib/action-result"
 import { keyedBy } from "@/lib/utils/keyed-list"
 import { useEffect, useRef } from "react"
 import { toast } from "sonner"
-import { Copy, RefreshCw, Sparkles } from "lucide-react"
+import { Copy, RefreshCw, FileText } from "lucide-react"
 
 import {
   Dialog,
@@ -93,7 +93,7 @@ export function RenewalBriefDialog({
       <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Sparkles className="size-5 text-primary" aria-hidden />
+            <FileText className="size-5 text-primary" aria-hidden />
             Renewal Brief — {contractName}
           </DialogTitle>
         </DialogHeader>
@@ -273,7 +273,7 @@ function BriefBody({ brief }: { brief: RenewalBrief }) {
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      <div className="text-xs font-medium text-muted-foreground">
         {label}
       </div>
       <div className="text-sm font-semibold">{value}</div>

@@ -46,7 +46,7 @@ export function RebateCapitalBreakdown({
       data-testid="rebate-capital-breakdown"
     >
       <table className="w-full text-sm">
-        <caption className="mb-2 text-left text-[11px] uppercase tracking-wider text-muted-foreground">
+        <caption className="mb-2 text-left text-sm text-muted-foreground">
           Rebate breakdown
         </caption>
         <thead>

@@ -15,7 +15,7 @@ import {
   Upload,
   FileText,
   FileSpreadsheet,
-  Sparkles,
+  ScanText,
   CheckCircle2,
   Trash2,
   Plus,
@@ -75,7 +75,7 @@ export function EntryModeTabs({
     >
       <TabsList className="grid w-full max-w-lg grid-cols-3">
         <TabsTrigger value="ai" className="flex items-center gap-2">
-          <Sparkles className="h-4 w-4" />
+          <ScanText className="h-4 w-4" />
           AI Assistant
         </TabsTrigger>
         <TabsTrigger value="pdf" className="flex items-center gap-2">
@@ -149,7 +149,7 @@ export function EntryModeTabs({
                 </div>
               ) : (
                 <>
-                  <Sparkles className="h-10 w-10 mx-auto text-primary mb-3" />
+                  <ScanText className="h-10 w-10 mx-auto text-primary mb-3" />
                   <p className="text-lg font-medium mb-1">
                     Drop your contract PDF here
                   </p>
@@ -317,7 +317,7 @@ function AIAssistantTabContent({
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5" />
+            <ScanText className="h-5 w-5" />
             AI Contract Extraction
           </CardTitle>
           <CardDescription>
@@ -331,7 +331,7 @@ function AIAssistantTabContent({
             details.
           </p>
           <Button onClick={() => setAiExtractOpen(true)}>
-            <Sparkles className="mr-2 h-4 w-4" />
+            <ScanText className="mr-2 h-4 w-4" />
             Start AI Extraction
           </Button>
         </CardContent>

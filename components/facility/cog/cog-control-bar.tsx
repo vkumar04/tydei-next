@@ -66,7 +66,7 @@ export function CogControlBar({
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card px-4 py-3 shadow-xs">
       <div className="flex items-center gap-2">
-        <span className="text-[11px] uppercase tracking-wider text-muted-foreground">
+        <span className="text-xs text-muted-foreground">
           Date range
         </span>
         <Popover>

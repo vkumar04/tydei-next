@@ -44,7 +44,7 @@ export function AIAgentClient({
           <div>
             <h1 className="text-2xl font-bold tracking-tight">AI Assistant</h1>
             <p className="text-sm text-muted-foreground">
-              AI-powered contract analysis
+              Ask questions about your contracts and documents
             </p>
           </div>
         </div>
