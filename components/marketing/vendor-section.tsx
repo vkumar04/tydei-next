@@ -41,7 +41,7 @@ export function VendorSection() {
         </div>
 
         <dl className="mt-14 lg:mt-20">
-          {SHARES.map((row) => (
+          {SHARES.map((row, index) => (
             <div
               key={row.category}
               className="grid grid-cols-[1fr_auto] items-end gap-x-6 gap-y-3 border-t py-5 lg:grid-cols-[14rem_1fr_7rem] lg:items-center"
@@ -60,7 +60,11 @@ export function VendorSection() {
                 aria-hidden="true"
               >
                 <span
-                  className="block h-full bg-primary"
+                  className={
+                    index === 0
+                      ? "block h-full bg-primary"
+                      : "block h-full bg-(--chart-neutral)"
+                  }
                   style={{ width: `${row.share}%` }}
                 />
               </dd>
@@ -72,7 +76,7 @@ export function VendorSection() {
           {FEATURES.map((feature) => (
             <div key={feature.title}>
               <dt className="text-lg font-medium">{feature.title}</dt>
-              <dd className="mt-1.5 text-muted-foreground">{feature.text}</dd>
+              <dd className="mt-2 text-muted-foreground">{feature.text}</dd>
             </div>
           ))}
         </dl>

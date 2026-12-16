@@ -19,9 +19,6 @@ export function SiteFooter() {
             </Link>
           </div>
         </div>
-        <p className="mt-8 text-center text-sm text-muted-foreground md:text-left">
-          Implant photograph: NASA, via the U.S. National Archives
-        </p>
       </div>
     </footer>
   )

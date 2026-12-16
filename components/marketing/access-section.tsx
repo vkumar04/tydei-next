@@ -103,7 +103,7 @@ export function AccessSection() {
               </span>
               <div>
                 <h4 className="text-xl font-medium">{step.title}</h4>
-                <p className="mt-1.5 max-w-xs text-muted-foreground">{step.text}</p>
+                <p className="mt-2 max-w-xs text-muted-foreground">{step.text}</p>
               </div>
             </li>
           ))}
