@@ -136,6 +136,21 @@
   --animate-fade-in: fade-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-fade-in-up: fade-in-up 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
 
+  --animate-join-left: join-left 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-join-right: join-right 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+
+  @keyframes join-left {
+    from {
+      transform: translateX(-5%);
+    }
+  }
+
+  @keyframes join-right {
+    from {
+      transform: translateX(5%);
+    }
+  }
+
   @keyframes fade-in {
     from {
       opacity: 0;
