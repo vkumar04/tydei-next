@@ -479,6 +479,7 @@ describe("getRebateOpportunities (engine-wired)", () => {
     ]
     cogAggRows = [{ vendorId: "v-p", _sum: { extendedPrice: 60_000 } }]
     setOpenPeriodStart(new Date(Date.now() - 30 * day).toISOString())
+    setOpenPeriodEnd(new Date(Date.now() + 60 * day).toISOString())
 
     const fast = await getRebateOpportunities()
     expect(fast.rankedAlerts.map((a) => a.kind)).not.toContain("missed_tier_opportunity")

@@ -36,7 +36,7 @@ export function FacilitySection() {
             {FEATURES.map((feature) => (
               <div key={feature.title}>
                 <dt className="text-xl font-medium">{feature.title}</dt>
-                <dd className="mt-1.5 leading-7 text-muted-foreground">
+                <dd className="mt-2 leading-7 text-muted-foreground">
                   {feature.text}
                 </dd>
               </div>
