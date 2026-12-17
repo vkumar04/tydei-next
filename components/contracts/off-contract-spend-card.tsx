@@ -60,7 +60,7 @@ function BucketDrilldown({
           <TableBody>
             {items.map((i) => (
               <TableRow key={`${keyPrefix}-${i.vendorItemNo}`}>
-                <TableCell className="font-mono text-xs">
+                <TableCell className="tabular-nums text-xs">
                   {i.vendorItemNo}
                 </TableCell>
                 <TableCell className="text-right">

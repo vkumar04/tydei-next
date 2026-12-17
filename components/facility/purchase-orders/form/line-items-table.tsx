@@ -47,7 +47,7 @@ export function LineItemsTable({
         <TableBody>
           {lineItems.map((item) => (
             <TableRow key={item._id}>
-              <TableCell className="font-mono text-sm">
+              <TableCell className="tabular-nums text-sm">
                 {item.vendorItemNo ?? ""}
               </TableCell>
               <TableCell

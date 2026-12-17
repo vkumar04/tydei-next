@@ -829,7 +829,7 @@ export function InvoiceImportDialog({
                           <TableBody>
                             {keyedBy(inv.lineItems, (li) => JSON.stringify(li)).map(({ key: lineKey, item: li }) => (
                               <TableRow key={lineKey}>
-                                <TableCell className="font-mono text-sm">
+                                <TableCell className="tabular-nums text-sm">
                                   {li.vendorItemNo ?? "-"}
                                 </TableCell>
                                 <TableCell className="text-sm">
@@ -980,7 +980,7 @@ export function InvoiceImportDialog({
                           {manualInvoice.lineItems.map((item, idx) => (
                             <TableRow key={item._uid}>
                               <TableCell>{item.lineNumber}</TableCell>
-                              <TableCell className="font-mono text-sm">
+                              <TableCell className="tabular-nums text-sm">
                                 {item.itemNumber}
                               </TableCell>
                               <TableCell className="text-sm">
@@ -1125,7 +1125,7 @@ export function InvoiceImportDialog({
                     <div className="space-y-3">
                       <div className="flex justify-between items-center">
                         <Label>Subtotal</Label>
-                        <span className="font-mono">
+                        <span className="tabular-nums">
                           $
                           {parseFloat(manualInvoice.subtotal || "0").toFixed(2)}
                         </span>

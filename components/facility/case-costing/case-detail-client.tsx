@@ -146,7 +146,7 @@ function CaseDetailView({ detail }: { detail: CaseDetail }) {
               <TableBody>
                 {detail.procedures.map((p) => (
                   <TableRow key={p.id}>
-                    <TableCell className="font-mono">{p.cptCode}</TableCell>
+                    <TableCell className="tabular-nums">{p.cptCode}</TableCell>
                     <TableCell>{p.description ?? "—"}</TableCell>
                   </TableRow>
                 ))}
@@ -179,7 +179,7 @@ function CaseDetailView({ detail }: { detail: CaseDetail }) {
                 {detail.supplies.map((s) => (
                   <TableRow key={s.id}>
                     <TableCell>{s.materialName}</TableCell>
-                    <TableCell className="font-mono">{s.vendorItemNo ?? "—"}</TableCell>
+                    <TableCell className="tabular-nums">{s.vendorItemNo ?? "—"}</TableCell>
                     <TableCell className="text-right tabular-nums">
                       {formatCurrency(s.usedCost)}
                     </TableCell>

@@ -61,7 +61,7 @@ export function PricingImportHistoryCard({ facilityId }: { facilityId: string })
           <TableBody>
             {data.map((r) => (
               <TableRow key={r.id}>
-                <TableCell className="font-mono text-xs">
+                <TableCell className="tabular-nums text-xs">
                   {r.fileName}
                 </TableCell>
                 <TableCell>

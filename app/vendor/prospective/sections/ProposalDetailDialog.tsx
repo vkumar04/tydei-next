@@ -213,7 +213,7 @@ function PricingTab({
         header: "Item / Description",
         cell: ({ row }) => (
           <div className="min-w-0">
-            <div className="font-mono text-xs text-muted-foreground">
+            <div className="tabular-nums text-xs text-muted-foreground">
               {row.original.vendorItemNo}
             </div>
             {row.original.description && (

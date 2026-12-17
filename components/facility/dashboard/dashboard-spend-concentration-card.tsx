@@ -62,7 +62,7 @@ export function DashboardSpendConcentrationCard({
                     </span>
                   ) : null}
                 </span>
-                <span className="font-mono">
+                <span className="tabular-nums">
                   {data.topVendorSharePct.toFixed(1)}%
                 </span>
               </div>
@@ -71,7 +71,7 @@ export function DashboardSpendConcentrationCard({
             <div>
               <div className="mb-1 flex items-center justify-between text-xs">
                 <span className="text-muted-foreground">Top-3 share</span>
-                <span className="font-mono">
+                <span className="tabular-nums">
                   {data.top3SharePct.toFixed(1)}%
                 </span>
               </div>
@@ -85,7 +85,7 @@ export function DashboardSpendConcentrationCard({
                     className="flex items-center justify-between gap-2 text-xs"
                   >
                     <span className="truncate font-medium">{v.vendorName}</span>
-                    <span className="shrink-0 font-mono text-muted-foreground">
+                    <span className="shrink-0 tabular-nums text-muted-foreground">
                       {v.pct.toFixed(1)}%
                     </span>
                   </li>

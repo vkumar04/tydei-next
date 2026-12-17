@@ -282,7 +282,7 @@ export function VendorInvoiceSubmitDialog({
                   <TableBody>
                     {form.lines.map((li) => (
                       <TableRow key={li.key}>
-                        <TableCell className="font-mono text-sm">{li.itemNumber}</TableCell>
+                        <TableCell className="tabular-nums text-sm">{li.itemNumber}</TableCell>
                         <TableCell className="text-sm">{li.description}</TableCell>
                         <TableCell>{li.quantity}</TableCell>
                         <TableCell>{li.uom}</TableCell>

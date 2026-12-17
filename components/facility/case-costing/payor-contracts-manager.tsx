@@ -823,7 +823,7 @@ export function PayorContractsManager({ facilityId }: PayorContractsManagerProps
                     <TableBody>
                       {keyedBy(previewContract.cptRates, (r) => r.cptCode).map(({ key, item: rate }) => (
                         <TableRow key={key}>
-                          <TableCell className="font-mono">{rate.cptCode}</TableCell>
+                          <TableCell className="tabular-nums">{rate.cptCode}</TableCell>
                           <TableCell>{rate.description ?? "—"}</TableCell>
                           <TableCell className="text-right">
                             ${rate.rate.toLocaleString(undefined, { minimumFractionDigits: 2 })}

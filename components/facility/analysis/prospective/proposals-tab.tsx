@@ -137,7 +137,7 @@ export function ProposalsTab({
                   <TableCell className="text-muted-foreground">
                     {p.source === "upload" ? "PDF" : "Manual"}
                   </TableCell>
-                  <TableCell className="font-mono">
+                  <TableCell className="tabular-nums">
                     {p.result.scores.overall.toFixed(1)}
                   </TableCell>
                   <TableCell>

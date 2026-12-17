@@ -730,7 +730,7 @@ export function PayorContractTable() {
                       {contract.payorName}
                     </TableCell>
                     <TableCell>{contract.facilityName}</TableCell>
-                    <TableCell className="font-mono text-sm">
+                    <TableCell className="tabular-nums text-sm">
                       {contract.contractNumber}
                     </TableCell>
                     <TableCell>{formatCalendarDate(contract.effectiveDate)}</TableCell>
@@ -893,7 +893,7 @@ export function PayorContractTable() {
                       )}
                       {keyedBy(cptRates, (r) => r.rateKey).map(({ key, item: rate }) => (
                         <TableRow key={key}>
-                          <TableCell className="font-mono font-medium">
+                          <TableCell className="tabular-nums font-medium">
                             {rate.cptCode}
                           </TableCell>
                           <TableCell>{rate.description}</TableCell>

@@ -216,17 +216,17 @@ export function POViewDialog({
                     <TableBody>
                       {lines.map((li) => (
                         <TableRow key={li.id}>
-                          <TableCell className="font-mono text-sm">
+                          <TableCell className="tabular-nums text-sm">
                             {li.itemNumber ?? "-"}
                           </TableCell>
                           <TableCell>{li.description}</TableCell>
                           {hasLotSerial && (
-                            <TableCell className="font-mono text-sm">
+                            <TableCell className="tabular-nums text-sm">
                               {li.lotNumber ?? "-"}
                             </TableCell>
                           )}
                           {hasLotSerial && (
-                            <TableCell className="font-mono text-sm">
+                            <TableCell className="tabular-nums text-sm">
                               {li.serialNumber ?? "-"}
                             </TableCell>
                           )}

@@ -23,7 +23,7 @@ export function getPricingColumns(
       header: "Vendor Item #",
       meta: { filterVariant: "text", filterLabel: "Vendor Item #" },
       cell: ({ row }) => (
-        <span className="font-mono text-sm">{row.original.vendorItemNo}</span>
+        <span className="tabular-nums text-sm">{row.original.vendorItemNo}</span>
       ),
     },
     {

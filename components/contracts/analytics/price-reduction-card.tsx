@@ -100,7 +100,7 @@ export function PriceReductionCard({ contractId }: { contractId: string }) {
               <tbody>
                 {shown.map((r) => (
                   <tr key={r.sku} className="border-b last:border-0">
-                    <td className="py-2 font-mono text-xs">{r.sku}</td>
+                    <td className="py-2 tabular-nums text-xs">{r.sku}</td>
                     <td className="py-2 text-right tabular-nums">{r.qty}</td>
                     <td className="py-2 text-right tabular-nums">
                       {formatCurrency(r.paidUnit)}

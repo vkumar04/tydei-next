@@ -20,7 +20,7 @@ const columns: ColumnDef<StripeInvoiceRow>[] = [
     header: "Invoice",
     meta: { filterVariant: "text", filterLabel: "Invoice" },
     cell: ({ row }) => (
-      <span className="font-mono text-sm">{row.original.id.slice(0, 20)}...</span>
+      <span className="tabular-nums text-sm">{row.original.id.slice(0, 20)}...</span>
     ),
   },
   {

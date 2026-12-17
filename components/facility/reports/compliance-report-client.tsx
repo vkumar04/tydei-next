@@ -293,7 +293,7 @@ export function ComplianceReportClient({ facilityId }: { facilityId: string }) {
                     <span className="text-muted-foreground">
                       {violationTypeLabel(t)}
                     </span>
-                    <span className="font-mono">{formatNumber(n)}</span>
+                    <span className="tabular-nums">{formatNumber(n)}</span>
                   </div>
                 ))}
                 {Object.keys(data.byType).length === 0 ? (
@@ -359,17 +359,17 @@ export function ComplianceReportClient({ facilityId }: { facilityId: string }) {
               <TableBody>
                 {data.audits.map((a) => (
                   <TableRow key={a.cogId}>
-                    <TableCell className="font-mono text-xs">
+                    <TableCell className="tabular-nums text-xs">
                       {a.transactionDate.slice(0, 10)}
                     </TableCell>
                     <TableCell>{a.vendorName ?? "—"}</TableCell>
-                    <TableCell className="font-mono text-xs">
+                    <TableCell className="tabular-nums text-xs">
                       {a.vendorItemNo ?? "—"}
                     </TableCell>
-                    <TableCell className="text-right font-mono">
+                    <TableCell className="text-right tabular-nums">
                       ${a.unitCost.toFixed(2)}
                     </TableCell>
-                    <TableCell className="text-right font-mono">
+                    <TableCell className="text-right tabular-nums">
                       {a.quantity}
                     </TableCell>
                     <TableCell>
