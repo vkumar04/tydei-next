@@ -188,7 +188,7 @@ export function PricingImportDialog({
                         <tbody>
                           {importState.duplicates.slice(0, 20).map((d) => (
                             <tr key={d.vendorItemNo} className="border-b last:border-0">
-                              <td className="py-1 pr-3 font-mono">{d.vendorItemNo}</td>
+                              <td className="py-1 pr-3 tabular-nums">{d.vendorItemNo}</td>
                               <td className="py-1">{d.count}</td>
                             </tr>
                           ))}
@@ -240,7 +240,7 @@ export function PricingImportDialog({
                       <tbody>
                         {keyedBy(importState.mappedRecords.slice(0, 10), (r) => JSON.stringify(r)).map(({ key, item: r }) => (
                           <tr key={key} className="border-b last:border-0">
-                            <td className="py-1 pr-3 font-mono">
+                            <td className="py-1 pr-3 tabular-nums">
                               {r.vendorItemNo}
                             </td>
                             <td className="py-1 pr-3 max-w-[200px] truncate">

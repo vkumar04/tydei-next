@@ -321,7 +321,7 @@ export function ContractPricingTab({
             <TableBody>
               {pagedRows.map((r) => (
                 <TableRow key={r.id}>
-                  <TableCell className="font-mono text-xs">
+                  <TableCell className="tabular-nums text-xs">
                     {r.vendorItemNo}
                   </TableCell>
                   <TableCell className="max-w-[280px] truncate">

@@ -81,10 +81,10 @@ export function COGImportPreview({
           <TableBody>
             {keyedBy(preview, (r) => JSON.stringify(r)).map(({ key, item: r }) => (
               <TableRow key={key}>
-                <TableCell className="font-mono text-xs">
+                <TableCell className="tabular-nums text-xs">
                   {r.inventoryNumber}
                 </TableCell>
-                <TableCell className="font-mono text-xs">
+                <TableCell className="tabular-nums text-xs">
                   {r.vendorItemNo ?? <span className="text-destructive">—</span>}
                 </TableCell>
                 <TableCell className="max-w-[200px] truncate">

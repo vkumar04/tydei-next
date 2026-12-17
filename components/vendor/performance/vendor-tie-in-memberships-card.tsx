@@ -73,7 +73,7 @@ export function VendorTieInMembershipsCard() {
                     @ {bundle.self.rebateContribution}% (you)
                   </span>
                 </span>
-                <span className="font-mono text-muted-foreground">
+                <span className="tabular-nums text-muted-foreground">
                   {formatCurrency(bundle.self.currentSpend)} /{" "}
                   {formatCurrency(bundle.self.minimumSpend)} (
                   {bundleMinimumMetPctLabel(

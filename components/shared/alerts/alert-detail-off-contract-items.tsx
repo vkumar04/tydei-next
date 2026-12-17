@@ -70,7 +70,7 @@ export function AlertDetailOffContractItems({
           <TableBody>
             {items.map((item) => (
               <TableRow key={item.sku}>
-                <TableCell className="font-mono text-xs">{item.sku}</TableCell>
+                <TableCell className="tabular-nums text-xs">{item.sku}</TableCell>
                 <TableCell>{item.name}</TableCell>
                 <TableCell className="text-right">{item.quantity}</TableCell>
                 <TableCell className="text-right">

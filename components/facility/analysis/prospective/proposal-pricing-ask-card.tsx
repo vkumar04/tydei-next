@@ -140,7 +140,7 @@ export function ProposalPricingAskCard({
                 <TableBody>
                   {topLines.map((l) => (
                     <TableRow key={l.itemNumber}>
-                      <TableCell className="font-mono text-xs">
+                      <TableCell className="tabular-nums text-xs">
                         {l.itemNumber}
                       </TableCell>
                       <TableCell className="text-right tabular-nums">

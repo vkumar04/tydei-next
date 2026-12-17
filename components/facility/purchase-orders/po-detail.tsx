@@ -154,7 +154,7 @@ export function PODetailView({ order }: PODetailViewProps) {
                 <div className="flex justify-between"><span className="text-muted-foreground">Procedure Date</span><span>{formatCalendarDate(order.procedureDate)}</span></div>
               )}
               {order.patientMrn && (
-                <div className="flex justify-between"><span className="text-muted-foreground">Patient MRN</span><span className="font-mono">{maskMrn(order.patientMrn)}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">Patient MRN</span><span className="tabular-nums">{maskMrn(order.patientMrn)}</span></div>
               )}
               {order.patientInitials && (
                 <div className="flex justify-between"><span className="text-muted-foreground">Patient Initials</span><span>{order.patientInitials}</span></div>
@@ -296,16 +296,16 @@ export function PODetailView({ order }: PODetailViewProps) {
                 order.lineItems.map((li) => (
                   <TableRow key={li.id}>
                     <TableCell>{li.inventoryDescription}</TableCell>
-                    <TableCell className="font-mono text-sm">
+                    <TableCell className="tabular-nums text-sm">
                       {poLineItemNumber(li) ?? "-"}
                     </TableCell>
                     {hasLotSerial && (
-                      <TableCell className="font-mono text-sm">
+                      <TableCell className="tabular-nums text-sm">
                         {li.lotNumber ?? "-"}
                       </TableCell>
                     )}
                     {hasLotSerial && (
-                      <TableCell className="font-mono text-sm">
+                      <TableCell className="tabular-nums text-sm">
                         {li.serialNumber ?? "-"}
                       </TableCell>
                     )}

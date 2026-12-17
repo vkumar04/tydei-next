@@ -322,7 +322,7 @@ export function POCreateDialog({
                                   <div className="flex-1 min-w-0">
                                     <div className="font-medium">{p.description}</div>
                                     <div className="text-xs text-muted-foreground flex items-center gap-2 mt-1">
-                                      <span className="font-mono">{p.vendorItemNo}</span>
+                                      <span className="tabular-nums">{p.vendorItemNo}</span>
                                       {p.category && (
                                         <span className="px-1.5 py-0.5 bg-muted rounded text-[10px]">
                                           {p.category}
@@ -383,7 +383,7 @@ export function POCreateDialog({
                                   <div className="flex-1 min-w-0">
                                     <div className="font-medium">{p.description}</div>
                                     <div className="text-xs text-muted-foreground flex items-center gap-2 mt-1">
-                                      <span className="font-mono">{p.vendorItemNo}</span>
+                                      <span className="tabular-nums">{p.vendorItemNo}</span>
                                       {p.category && (
                                         <span className="px-1.5 py-0.5 bg-muted rounded text-[10px]">
                                           {p.category}

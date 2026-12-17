@@ -305,7 +305,7 @@ function PricingAnalysisResults({
               <TableBody>
                 {analysis.lines.map((line) => (
                   <TableRow key={line.itemNumber}>
-                    <TableCell className="font-mono text-xs">
+                    <TableCell className="tabular-nums text-xs">
                       {line.itemNumber}
                     </TableCell>
                     <TableCell className="max-w-[260px] truncate">

@@ -202,7 +202,7 @@ export function ProposalCards({
                       {p.name ? (
                         <span className="text-sm font-semibold">{p.name}</span>
                       ) : null}
-                      <span className="font-mono text-sm font-medium text-muted-foreground">
+                      <span className="tabular-nums text-sm font-medium text-muted-foreground">
                         #{p.id.slice(0, 8)}
                       </span>
                       {p.dealScore ? (

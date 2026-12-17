@@ -132,11 +132,11 @@ export function VendorPurchaseLeakageCard({ vendorId }: { vendorId: string }) {
               <TableBody>
                 {data.rows.slice(0, 100).map((r) => (
                   <TableRow key={r.cogId}>
-                    <TableCell className="font-mono text-xs">
+                    <TableCell className="tabular-nums text-xs">
                       {r.transactionDate.slice(0, 10)}
                     </TableCell>
                     <TableCell>{r.facilityName}</TableCell>
-                    <TableCell className="font-mono text-xs">
+                    <TableCell className="tabular-nums text-xs">
                       {r.vendorItemNo ?? "—"}
                       {r.inventoryDescription ? (
                         <div className="text-muted-foreground truncate max-w-[220px]">
@@ -144,10 +144,10 @@ export function VendorPurchaseLeakageCard({ vendorId }: { vendorId: string }) {
                         </div>
                       ) : null}
                     </TableCell>
-                    <TableCell className="text-right font-mono">
+                    <TableCell className="text-right tabular-nums">
                       {r.quantity}
                     </TableCell>
-                    <TableCell className="text-right font-mono">
+                    <TableCell className="text-right tabular-nums">
                       ${r.unitCost.toFixed(2)}
                       {r.contractPrice != null ? (
                         <div className="text-xs text-muted-foreground">
@@ -155,7 +155,7 @@ export function VendorPurchaseLeakageCard({ vendorId }: { vendorId: string }) {
                         </div>
                       ) : null}
                     </TableCell>
-                    <TableCell className="text-right font-mono">
+                    <TableCell className="text-right tabular-nums">
                       {formatCurrency(r.extendedPrice)}
                     </TableCell>
                     <TableCell>{reasonBadge(r.reason)}</TableCell>

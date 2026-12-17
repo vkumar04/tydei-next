@@ -68,7 +68,7 @@ export function VendorCustomerConcentrationCard() {
             <div>
               <div className="mb-1 flex items-center justify-between text-xs">
                 <span className="text-muted-foreground">Top facility share</span>
-                <span className="font-mono">
+                <span className="tabular-nums">
                   {data.topVendorSharePct.toFixed(1)}%
                 </span>
               </div>
@@ -77,7 +77,7 @@ export function VendorCustomerConcentrationCard() {
             <div>
               <div className="mb-1 flex items-center justify-between text-xs">
                 <span className="text-muted-foreground">Top-3 share</span>
-                <span className="font-mono">
+                <span className="tabular-nums">
                   {data.top3SharePct.toFixed(1)}%
                 </span>
               </div>

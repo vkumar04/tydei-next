@@ -164,7 +164,7 @@ export function TieInComplianceCard({
                   <div key={key}>
                     <div className="mb-1 flex items-center justify-between text-xs">
                       <span className="font-medium">{m.name}</span>
-                      <span className="font-mono text-muted-foreground">
+                      <span className="tabular-nums text-muted-foreground">
                         {m.periodStart && m.periodEnd
                           ? `${fmtUsd(m.currentSpend)} of ${fmtUsd(m.proratedMinimum)} prorated · ${fmtUsd(m.minimumSpend)} annual (${bundleMinimumMetPctLabel(m.metPct, m.met)}) · ${formatDateRange(m.periodStart, m.periodEnd)}`
                           : `No open evaluation period · ${fmtUsd(m.minimumSpend)} annual minimum`}

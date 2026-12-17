@@ -117,7 +117,7 @@ export function getCOGColumns({
       header: "PO #",
       meta: { filterVariant: "text", filterLabel: "PO #" },
       cell: ({ row }) => (
-        <span className="font-mono text-sm">
+        <span className="tabular-nums text-sm">
           {row.original.poNumber ?? "\u2014"}
         </span>
       ),
@@ -137,7 +137,7 @@ export function getCOGColumns({
       header: "Item #",
       meta: { filterVariant: "text", filterLabel: "Item #" },
       cell: ({ row }) => (
-        <span className="font-mono text-sm">
+        <span className="tabular-nums text-sm">
           {row.original.inventoryNumber}
         </span>
       ),

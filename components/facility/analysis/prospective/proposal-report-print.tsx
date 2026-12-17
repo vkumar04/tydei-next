@@ -113,7 +113,7 @@ export function ProposalReportPrint({
           <ul className="mt-1 space-y-0.5 text-sm">
             {keyedBy(verdict.reasons, (r) => r.text).map(({ key, item: r }) => (
               <li key={key}>
-                <span className="mr-1.5 inline-block w-3 text-center font-mono font-bold">
+                <span className="mr-1.5 inline-block w-3 text-center tabular-nums font-bold">
                   {TONE_MARKERS[r.tone]}
                 </span>
                 {r.text}
