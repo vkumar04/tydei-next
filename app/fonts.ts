@@ -1,6 +1,6 @@
-import { Chivo, Geist_Mono } from "next/font/google"
+import { Inter, Geist_Mono } from "next/font/google"
 
-export const sans = Chivo({
+export const sans = Inter({
   subsets: ["latin"],
   variable: "--font-sans",
   display: "swap",
